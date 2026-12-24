@@ -46,6 +46,8 @@ class Prefs(private val store: SharedPreferences) {
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
     var captions by flag("captions", false)
+    /** The language of the captions the person chose last. */
+    var tongue by word("tongue", "")
     var quality by word("quality", "")
     var rate by word("rate", "1")
     private var past by word("searches", "")

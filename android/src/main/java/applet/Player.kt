@@ -26,7 +26,9 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
 }
 
 @Immutable data class Offer(val id: String, val label: String, val playable: Boolean = true)
-@Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false)
+@Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false) {
+    fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background)
+}
 
 /**
  * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
@@ -42,6 +44,8 @@ class Player(private val desk: Desk) {
     /** Asked for by hand. A phone on its side fills the window in any case. */
     var full by mutableStateOf(false)
     var crop by mutableStateOf(false)
+    /** The controls are over the picture, so its captions make room for them. */
+    var raised by mutableStateOf(false)
     var panel by mutableStateOf(Panel.NONE)
     /** The comment whose replies are open. */
     var thread by mutableStateOf<Comment?>(null)
@@ -93,7 +97,7 @@ class Player(private val desk: Desk) {
             snapshotFlow { when { !mountedState || stage == Stage.HIDDEN -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
-        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) share() else null }.collect { if (it != null) dress(it) } }
+        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) dress(it.first) } }
     }
 
     /** Whether the website has drawn its chat. Before that its page is an empty white one. */
@@ -124,7 +128,15 @@ class Player(private val desk: Desk) {
     private fun share(): Double = desk.app.stand().frame.let { frame ->
         if (frame.height == 0) 1.0 else (Stand.place(this, frame).height.toDouble() / Stand.page(this, frame)).coerceIn(.05, 1.0)
     }
-    private suspend fun dress(share: Double) = desk.around.tell("dress", args("on" to true, "part" to share))
+    /** How far the picture grows to fill the window. Ads and captions keep their size. */
+    private fun zoom(): Double {
+        val frame = desk.app.stand().frame
+        if (!crop || !Stand.filling(this, frame) || frame.height == 0) return 1.0
+        val shape = if (now.width > 0 && now.height > 0) now.width.toDouble() / now.height else 16.0 / 9
+        val by = frame.width.toDouble() / frame.height / shape
+        return by.coerceAtLeast(1 / by).coerceIn(1.0, 3.0)
+    }
+    private suspend fun dress(share: Double) = desk.around.tell("dress", args("on" to true, "part" to share, "up" to raised, "zoom" to zoom()))
 
     /** Loads the page that plays, so that the first video starts sooner. */
     suspend fun prepare() {
@@ -193,7 +205,23 @@ class Player(private val desk: Desk) {
     fun edge() = tell("head")
     fun rate(to: Double, keep: Boolean = true) { tell("rate", "to" to to); if (keep) desk.prefs.rate = "$to" }
     fun quality(to: String) { desk.prefs.quality = to; tell("quality", "to" to to) }
-    fun captions(id: String) { desk.prefs.captions = id.isNotEmpty(); tell("captions", "id" to id) }
+    fun captions(id: String) {
+        desk.prefs.captions = id.isNotEmpty()
+        if (id.isNotEmpty()) desk.prefs.tongue = tongue(id)
+        choices = choices.of(id)
+        tell("captions", "id" to id)
+    }
+    /** YouTube names captions `.en`, and `a.en` when it made them itself from what is said. */
+    private fun tongue(id: String) = id.substringAfter('.').substringBefore('-').lowercase()
+    /** The captions of this video, with those the person can likely read first: chosen before, the phone's languages, English, what is said. */
+    val captions: List<Offer> get() {
+        val phone = desk.app.activity.resources.configuration.locales.let { all -> List(all.size()) { all[it].language } }
+        val wanted = (listOf(desk.prefs.tongue) + phone + "en").filter(String::isNotEmpty).distinct()
+        return choices.tracks.sortedBy { track ->
+            val at = wanted.indexOf(tongue(track.id))
+            (if (at < 0) wanted.size else at) * 2 + if (track.id.startsWith("a.")) 1 else 0
+        }
+    }
 
     fun sleepIn(minutes: Int) {
         sleeping?.cancel()
@@ -227,7 +255,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch {
             // YouTube also shows captions by itself, after a start without sound.
             withTimeoutOrNull(6_000) { while (choices.id != video || (if (desk.prefs.captions) choices.tracks.isEmpty() else choices.track.isEmpty())) delay(300) } ?: return@launch
-            if (id == video) tell("captions", "id" to if (desk.prefs.captions) choices.tracks.first().id else "")
+            if (id == video) tell("captions", "id" to if (desk.prefs.captions) captions.first().id else "")
         }
     }
 

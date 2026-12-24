@@ -181,9 +181,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             val t = if (player.stage == Stage.SHORTS || filling(player, frame)) 0f else player.folded.value
             val end = min(frame.mini / rest.height.coerceAtLeast(1).toFloat(), frame.mini * 16f / 9f / rest.width.coerceAtLeast(1))
             val low = (frame.height - frame.bottom - frame.tabs - frame.mini).toFloat()
-            val scale = (1f + (end - 1f) * t) * if (player.crop && t == 0f) 1.12f.coerceAtLeast(rest.width / (rest.height * 16f / 9f)) else 1f
-            val aside = if (player.crop && t == 0f) rest.width * (1 - scale) / 2 to rest.height * (1 - scale) / 2 else 0f to 0f
-            return Move(rest, scale, rest.x * (1 - t) + aside.first, rest.y + (low - rest.y) * t + aside.second + if (player.stage == Stage.SHORTS) player.pull else 0f)
+            val scale = 1f + (end - 1f) * t
+            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else 0f)
         }
     }
 }

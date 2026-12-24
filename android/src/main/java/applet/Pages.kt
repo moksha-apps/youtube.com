@@ -177,7 +177,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
         Sheets.Captions -> {
             SheetTitle("Captions")
             Pick("Off", player.choices.track.isEmpty()) { close(); player.captions("") }
-            for (track in player.choices.tracks) Pick(track.label, player.choices.track == track.id) { close(); player.captions(track.id) }
+            for (track in player.captions) Pick(track.label, player.choices.track == track.id) { close(); player.captions(track.id) }
         }
         Sheets.Sleep -> {
             SheetTitle("Sleep timer")

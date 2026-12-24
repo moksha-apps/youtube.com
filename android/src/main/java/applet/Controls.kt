@@ -85,6 +85,8 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id
     val ad = now.ad && now.id == player.id
     LaunchedEffect(open, touched, now.playing, aim == null) { if (open && now.playing && aim == null) { delay(3_200); open = false } }
+    LaunchedEffect(open) { player.raised = open }
+    DisposableEffect(Unit) { onDispose { player.raised = false } }
     LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
 
     Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.size(px(rest.width), px(rest.height))) {
@@ -127,7 +129,21 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     else if (!full && moved.y > 0) scope.launch { player.folded.snapTo((moved.y / (frame.height - rest.y - rest.height)).coerceIn(0f, 1f)) }
                 }
             }
-            .then(if (!full) Modifier else Modifier.pointerInput(player) { detectTransformGestures(panZoomLock = true) { _, _, zoom, _ -> if (zoom > 1.03f) player.crop = true else if (zoom < .97f) player.crop = false } }))
+            .then(if (!full) Modifier else Modifier.pointerInput(player) {
+                // Only two fingers pinch. One finger is left to the gestures above.
+                awaitEachGesture {
+                    awaitFirstDown(false)
+                    var zoom = 1f
+                    do {
+                        val event = awaitPointerEvent()
+                        if (event.changes.count { it.pressed } > 1) {
+                            zoom *= event.calculateZoom()
+                            event.changes.forEach { it.consume() }
+                            if (zoom > 1.15f) player.crop = true else if (zoom < .87f) player.crop = false
+                        }
+                    } while (event.changes.any { it.pressed })
+                }
+            }))
 
         val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
         if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad) Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
@@ -140,7 +156,10 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", color = Color.White) { if (full && player.full) player.full = false else player.fold() }
                         Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
-                        if (player.choices.tracks.isNotEmpty()) IconButton(Glyph.CAPTIONS, "Captions", color = if (player.choices.track.isEmpty()) Color.White else colors.highlight) { desk.sheet = Sheets.Captions }
+                        if (player.choices.tracks.isNotEmpty()) {
+                            val on = player.choices.track.isNotEmpty()
+                            IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) colors.highlight else Color.White) { used(); player.captions(if (on) "" else player.captions.first().id) }
+                        }
                         IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
                     }
                     Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {

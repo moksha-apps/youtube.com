@@ -34,6 +34,10 @@ export const current = () => {
 };
 
 let dressed = true;
+/** The app shows its controls over the bottom of the picture, where the captions are. */
+let raised = false;
+/** How far the picture grows past its frame, when the person fills the window with it. */
+let zoom = 1;
 /** How much of the window's height the picture has, from its top. The rest of the window is the app's own page. */
 let part = 0;
 
@@ -55,6 +59,9 @@ function dress() {
       html.moksha-watch #player-container-id #player{width:100%!important;height:100%!important;padding:0!important}
       html.moksha-watch #movie_player{width:100%!important;height:100%!important}
       html.moksha-fill:not(.moksha-ad) #player-control-container,html.moksha-fill #player-cinematics-container{display:none!important}
+      html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-40px)!important}
+      @media (orientation:landscape){html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-68px)!important}}
+      html.moksha-watch:not(.moksha-ad) #movie_player video{transform:scale(var(--moksha-zoom,1))}
       html.moksha-ad #player-container-id *{visibility:visible!important}`;
     root.append(style);
   }
@@ -62,8 +69,10 @@ function dress() {
   const watch = fill && location.pathname === '/watch';
   const before = root.className + root.style.getPropertyValue('--moksha-part');
   if (part) root.style.setProperty('--moksha-part', `${part * 100}vh`);
+  root.style.setProperty('--moksha-zoom', String(zoom));
   root.classList.toggle('moksha-fill', fill);
   root.classList.toggle('moksha-watch', watch);
+  root.classList.toggle('moksha-raised', fill && raised);
   root.classList.toggle('moksha-ad', fill && !!document.querySelector('#movie_player.ad-showing'));
   if (root.className + root.style.getPropertyValue('--moksha-part') !== before) dispatchEvent(new Event('resize'));
 }
@@ -275,9 +284,12 @@ export const playerControls = {
     setTimeout(report, 0);
     return done;
   },
-  /** Without `on` the website looks as YouTube made it. `part` is the picture's share of the window's height. */
-  dress: ({ on, part: share }: { on: boolean; part: number }) => {
+  /** Without `on` the website looks as YouTube made it. `part` is the picture's share of the window's height, `up` lifts the captions,
+   *  `zoom` enlarges the picture alone. */
+  dress: ({ on, part: share, up, zoom: by }: { on: boolean; part: number; up?: boolean; zoom?: number }) => {
     dressed = on !== false;
+    raised = up === true;
+    zoom = by && by >= 1 && by < 4 ? by : 1;
     if (share > 0 && share <= 1) { part = share; try { sessionStorage.setItem(PART, String(share)); } catch { /* The next document asks again. */ } }
     dress();
     return done;
