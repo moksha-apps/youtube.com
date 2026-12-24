@@ -73,7 +73,7 @@ async function more(key: string, path: string) {
   reject(key, 'failed');
 }
 
-const chipIn = (text: string) => [...document.querySelectorAll('chip-shape button')].find(one => (one as HTMLElement).innerText.trim() === text) as HTMLElement | undefined;
+const chipIn = (text: string) => [...document.querySelectorAll('chip-shape button')].find(one => one.textContent?.trim() === text) as HTMLElement | undefined;
 
 /** Presses one of the website's own filters. */
 async function chip(key: string, path: string, { text }: Json) {
@@ -110,7 +110,13 @@ export function took(answer: Answer) {
 
 /** The button of the open channel's own page. A list on that page can hold buttons of other channels. */
 export const membership = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
-  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || one.innerText)) ?? null;
+  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim())) ?? null;
+
+/** What people search for that begins with the typed text, as YouTube says. */
+export function suggested({ status, body }: Answer) {
+  if (status !== 200 || !Array.isArray(body?.[1])) return;
+  info('suggest', { text: String(body[0]), items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
+}
 
 const running = new Set<string>();
 /** The answer comes through the feeds, so that nothing private is returned by a control. */
@@ -133,6 +139,14 @@ export const lists = {
     if (here() !== '/' || !ownerId() || !data?.contents) return { started: false };
     names.set('/', key);
     publish(key, readPage(data));
+    return { started: true };
+  },
+  /** Types into the website's own search field, which then asks for suggestions itself. */
+  suggest: ({ text }: { text: string }) => {
+    const field = document.querySelector<HTMLInputElement>('input[name=search_query]');
+    if (!field) return { started: false };
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(text).slice(0, 200));
+    field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
     return { started: true };
   },
   /** Goes to a channel, and says whether its button to subscribe is there yet. */

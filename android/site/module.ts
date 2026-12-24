@@ -1,11 +1,12 @@
 import { definePageModule, feed, value, type PageRuntime } from '@moksha/page';
-import { lists, took } from './browse.ts';
+import { lists, suggested, took } from './browse.ts';
 import { commands } from './commands.ts';
 import { settle, writeEvidence } from './evidence.ts';
 import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
 import { listen } from './network.ts';
 import { playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
+import { saveControls, saves } from './saves.ts';
 import { begin, watchControls, watched } from './watch.ts';
 
 /** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
@@ -23,8 +24,10 @@ function start(page: PageRuntime) {
   connect(page);
   listen(answer => {
     settle(answer);
+    if (answer.kind === 'suggest') return suggested(answer);
     took(answer);
     watched(answer);
+    saves(answer);
   });
   startPlayer(page);
 
@@ -56,7 +59,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { ...lists, ...playerControls, ...watchControls },
+  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

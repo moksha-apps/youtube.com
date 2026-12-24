@@ -54,7 +54,16 @@ export function listen(take: (answer: Answer) => void) {
 function pages(take: (answer: Answer) => void) {
   const open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...given: any[]) {
+    const here = location.pathname + location.search;
     const address = new URL(String(given[1]), location.href);
+    if (address.origin === location.origin && address.pathname === '/complete/search') {
+      const sentAt = Date.now();
+      this.addEventListener('load', () => {
+        // The answer is a call with a list in it.
+        try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null }); }
+        catch (error) { console.warn('YouTube: suggestions did not read', error); }
+      });
+    }
     if (address.origin === location.origin && address.searchParams.get('pbj') === '1') {
       const sentAt = Date.now();
       address.searchParams.delete('pbj');

@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import java.util.UUID
 import kotlinx.coroutines.*
@@ -25,12 +26,25 @@ class Actions(private val desk: Desk) {
     fun like(id: String, now: String, to: String) =
         wish("like $id", now, to, "setLike", { args("id" to id, "to" to it) }, "like")
 
+    /** Puts the open video in one of the person's playlists, or takes it out. */
+    fun save(id: String, list: String, now: Boolean, on: Boolean) =
+        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist", { inside(id, list) == it }) { playlists(id) }
+
+    /** What YouTube last said about a playlist and the open video. */
+    private fun inside(id: String, list: String) = desk.around.info("saves:$id").value?.optJSONArray("items").objects()
+        .firstOrNull { it.optString("id") == list }?.optBoolean("on")?.toString()
+
+    /** Opens the website's list of playlists for the open video, and waits until it is there. */
+    suspend fun playlists(id: String) = withTimeoutOrNull(12_000) {
+        while (desk.around.tell("saves", args("id" to id))?.optBoolean("ready") != true) delay(200)
+    } != null
+
     /** With [page] the button of the channel's own page is used, and otherwise that of the open video. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "") =
-        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", if (page.isEmpty()) PLAYER else MAIN)
+        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { page.isEmpty() || meet(page) }
 
     /** A second tap while the first is on its way only changes what is wanted. */
-    private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER) {
+    private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, seen: ((String) -> Boolean)? = null, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
         chosen[key] = to
         wishes[key]?.let { it.to = to; return }
@@ -41,8 +55,13 @@ class Actions(private val desk: Desk) {
             try {
                 while (wish.to != held) {
                     val next = wish.to
-                    if (context == MAIN && !meet(arguments(next).optString("path"))) { result = Outcome.FAILED; break }
+                    if (!ready()) { result = Outcome.FAILED; break }
                     result = submit(context, command, key.substringAfter(' '), arguments(next))
+                    // The website moves its page while it answers, which ends the watch over this write.
+                    // What it answered still counts, once the page is proven to be the same account's again.
+                    if (result == Outcome.UNSURE && seen != null && withTimeoutOrNull(8_000) {
+                            desk.live.playing.take(); while (!seen(next)) delay(200)
+                        } != null) result = Outcome.DONE
                     if (result != Outcome.DONE) break
                     held = next
                 }
@@ -60,14 +79,25 @@ class Actions(private val desk: Desk) {
 
     suspend fun submit(context: String, command: String, target: String, arguments: JSONObject): Outcome {
         val session = desk.live.session
+        val prefs = desk.prefs
         return try {
+            // One that a restart cut off holds back every later one for the same thing. The person has seen
+            // what YouTube shows now and pressed again, so the old one is over.
+            prefs.unsettled(context, command, target)?.let {
+                // `conflict` here means that it never got as far as the press.
+                try { session.markReviewed(it) } catch (failure: ClientFailure) { if (failure.code != FailureCode.conflict) throw failure }
+                prefs.settled(it)
+            }
             val before = session.actionRevision(context, command, target)
             val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
+            prefs.sent(identity)
             val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
             if (receipt.status == "uncertain") session.markReviewed(identity)
+            prefs.settled(identity)
             when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }
         } catch (failure: ClientFailure) {
-            Outcome.FAILED
+            // The page or the account went away in between, so nobody can say whether it was done.
+            if (failure.code in setOf(FailureCode.contextReplaced, FailureCode.ownerChanged, FailureCode.deadline)) Outcome.UNSURE else Outcome.FAILED
         }
     }
 }

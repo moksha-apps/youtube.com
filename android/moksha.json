@@ -4,7 +4,8 @@
   "target": "kotlin",
   "entry": "MainActivity",
   "origins": [
-    "https://m.youtube.com"
+    "https://m.youtube.com",
+    "https://www.youtube.com"
   ],
   "contexts": [
     {
@@ -15,6 +16,11 @@
     {
       "id": "player",
       "startUrl": "https://m.youtube.com/feed/library#player",
+      "lazy": true
+    },
+    {
+      "id": "chat",
+      "startUrl": "https://www.youtube.com/robots.txt",
       "lazy": true
     }
   ],
@@ -84,6 +90,12 @@
     },
     "setFollowing": {
       "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setSaved": {
+      "context": "player",
       "actionClass": "toggle",
       "accountReader": "account",
       "evidenceReader": "writeEvidence"

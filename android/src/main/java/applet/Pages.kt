@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.*
@@ -20,6 +21,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import java.net.URLEncoder
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @Composable
 fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
@@ -48,6 +51,9 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
         }
+        val told = remember { desk.feeds.info("suggest") }
+        val typed = field.text.trim()
+        LaunchedEffect(typed) { if (typed.isNotEmpty()) { delay(120); desk.feeds.tell("suggest", args("text" to typed)) } }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
             items(past, { it }) { one ->
@@ -55,6 +61,15 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     Icon(Glyph.HISTORY, color = muted, size = 20.dp)
                     Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
                     IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.prefs.unsearched(one) }
+                }
+            }
+            // While the next answer is on its way, the last one still fits what is typed.
+            val ideas = told.value?.takeIf { typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONArray("items")
+            items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
+                Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { go(one) }.padding(start = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Glyph.SEARCH, color = muted, size = 20.dp)
+                    Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
+                    IconButton(Glyph.BACK, "Type $one", Modifier.rotate(45f), muted, 18.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
                 }
             }
             if (past.size > 1 && field.text.isBlank()) item { Action("Forget all searches", Modifier.padding(horizontal = 4.dp), Tone.PLAIN) { desk.prefs.unsearched(null) } }
@@ -199,9 +214,21 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }) { sheet ->
     }
 }
 
-/** Where a video can be kept. The website says which playlists there are. */
+/** The person's playlists, as the website lists them for the open video. */
 @Composable
 private fun SaveSheet(desk: Desk, id: String) {
+    val known = remember(id) { desk.around.info("saves:$id") }
+    var late by remember { mutableStateOf(false) }
+    LaunchedEffect(id) { if (!desk.actions.playlists(id)) late = true }
+    DisposableEffect(id) { onDispose { desk.scope.launch { desk.around.tell("savesDone") } } }
     SheetTitle("Save", desk.player.title)
-    Line(Glyph.WEB, "Choose on the website", "Playlists open on YouTube's own page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
+    val lists = known.value?.optJSONArray("items").objects()
+    for (one in lists) {
+        val list = one.optString("id")
+        val told = one.optBoolean("on")
+        val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
+        Line(Glyph.LIST, one.optString("title"), when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }, on) { desk.actions.save(id, list, told, !on) }
+    }
+    if (lists.isEmpty()) if (late) Label("Your playlists did not open.", Modifier.padding(Gutter), color = muted) else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
+    Line(Glyph.WEB, "Make a playlist", "On YouTube's own page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
 }

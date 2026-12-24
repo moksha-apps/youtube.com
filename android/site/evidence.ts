@@ -1,7 +1,7 @@
 import type { Answer } from './network.ts';
 
 /** What one press was meant to change, and what YouTube answered to it. */
-interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: string; pressedAt: number; accepted: boolean | null }
+interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: string[]; pressedAt: number; accepted: boolean | null }
 
 const KEPT = 60;
 const attempts = new Map<string, Attempt>();
@@ -20,7 +20,8 @@ export function settle(answer: Answer) {
   const waiting = active;
   if (!waiting || waiting.accepted !== null || answer.sentAt < waiting.pressedAt || !waiting.kinds.test(answer.kind)) return;
   // Without the question it cannot be told what was changed, so it stays uncertain.
-  if (!answer.asked || !JSON.stringify(answer.asked).includes(waiting.mentions)) return;
+  const asked = answer.asked && JSON.stringify(answer.asked);
+  if (!asked || !waiting.mentions.every(one => asked.includes(one))) return;
   const said = JSON.stringify(answer.body?.actions ?? '');
   const failed = answer.status !== 200 || !!answer.body?.error || answer.body?.status === 'STATUS_FAILED' || /"feedbackResponses":\[\{"isProcessed":false/.test(said);
   waiting.accepted = !failed;

@@ -34,8 +34,8 @@ fun Shell(app: App) {
     Box(Modifier.fillMaxSize().background(paper)) {
         if (desk != null) {
             key(desk) { Screens(desk) }
-            Said(app, desk)
             SheetOf(desk)
+            Said(app, desk)
         }
     }
 }

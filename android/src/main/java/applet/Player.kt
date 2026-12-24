@@ -7,12 +7,13 @@ import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.PagePlace
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
-enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, QUEUE }
+enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, QUEUE, CHAT }
 
 /** What the website's player last said. [at] is this phone's clock, to count on from there. */
 @Immutable
@@ -89,6 +90,21 @@ class Player(private val desk: Desk) {
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
         desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) share() else null }.collect { if (it != null) dress(it) } }
+    }
+
+    /** The website's chat is open only while someone reads it, since it never stops loading. */
+    init {
+        desk.scope.launch {
+            var held = false
+            snapshotFlow { if (panel == Panel.CHAT && stage == Stage.WATCH && id.isNotEmpty()) id to desk.app.palette.dark else null }.collectLatest { open ->
+                try {
+                    if (open == null) { if (held) { live.session.place(CHAT, PagePlace.COVERED); live.session.loadPath(CHAT, "/robots.txt") }; return@collectLatest }
+                    if (!held) { held = true; desk.app.stand().holdChat(live) }
+                    live.session.loadPath(CHAT, "/live_chat?is_popout=1&v=${open.first}" + if (open.second) "&dark_theme=1" else "")
+                    live.session.place(CHAT, PagePlace.TOUCH)
+                } catch (_: ClientFailure) { desk.app.tell("The chat did not open"); panel = Panel.NONE }
+            }
+        }
     }
 
     /** The picture's share of the page that plays, which is as large as the window. */

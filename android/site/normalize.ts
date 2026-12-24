@@ -275,8 +275,11 @@ export function readWatch(data: Json): Json | null {
   const head = find(described, 'videoDescriptionHeaderRenderer') ?? {};
   const body = find(described, 'attributedDescriptionBodyText') ?? find(described, 'descriptionBodyText');
   const likes = line[like === 'LIKE' ? 'likeCountIfLiked' : 'likeCountIfIndifferent']?.likeCount;
-  const teaser = JSON.stringify(main).includes('entry-point') || !!find(main, 'commentsEntryPointHeaderRenderer');
-  const count = text(find(main, 'commentsEntryPointHeaderRenderer')?.commentCount) || text(find(main, 'commentsEntryPointTeaserViewModel')?.commentCount);
+  // The website has two ways to lead to the comments, and gives each video one of them.
+  const entry = all(main, 'carouselTitleViewModel').find(one => /COMMENT/.test(one.teaserType ?? ''));
+  const teaser = find(main, 'commentsEntryPointTeaserViewModel');
+  const header = find(main, 'commentsEntryPointHeaderRenderer');
+  const count = text(header?.commentCount) || text(teaser?.commentCount) || text(entry?.subtitle);
   const chapters = all(panel, 'macroMarkersListItemRenderer').map(item => trim({ title: text(item.title), time: text(item.timeDescription), at: find(item.onTap, 'startTimeSeconds') ?? 0, image: picture(item.thumbnail, 320) })).filter(item => item.title);
   const unique = new Set<string>();
   const list = results.playlist?.playlist;
@@ -288,7 +291,7 @@ export function readWatch(data: Json): Json | null {
         name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
         subscribers: text(bar.subtitle), verified: verified(bar.title), subscribed: state?.subscribed === true,
       }),
-      comments: teaser, commentCount: count.slice(0, 20), live: line.videoType ? /LIVE/.test(line.videoType) : !!results.conversationBar, chat: !!find(results.conversationBar, 'liveChatRenderer') || !!data.contents?.singleColumnWatchNextResults?.conversationBar,
+      comments: !!entry || !!teaser || !!header || JSON.stringify(main).includes('entry-point'), commentCount: count.slice(0, 20), remark: text(teaser?.teaserText).slice(0, 200), live: line.videoType ? /LIVE/.test(line.videoType) : !!results.conversationBar, chat: !!find(results.conversationBar, 'liveChatRenderer') || !!data.contents?.singleColumnWatchNextResults?.conversationBar,
       transcript: panel.some((one: Json) => /transcript/.test(one.panelIdentifier ?? one.targetId ?? '')),
       chapters: chapters.filter(item => !unique.has(`${item.at}`) && unique.add(`${item.at}`)).slice(0, 80),
       next: find(data.playerOverlays, 'autoplay')?.playerOverlayAutoplayRenderer?.videoId,

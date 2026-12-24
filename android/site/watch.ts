@@ -73,26 +73,32 @@ function added(id: string, action: Json) {
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
 
-/** The comment's place on the page, but only when it still is the same comment. */
+const plain = (words: string) => words.replace(/\s+/g, ' ').trim();
+
+/** The comment's place on the page: the same person, and the same words where that person wrote more than once. */
 export function threadOf(commentId: string): Element | null {
   const at = threads.rows.findIndex(row => row.key === commentId);
   if (at < 0) return null;
-  const by = String(threads.rows[at]!.data.by ?? '');
-  const holdsIt = (element: Element | undefined) => !!element && [...element.querySelectorAll('button[aria-label]')].some(button => button.getAttribute('aria-label')!.startsWith(`${by}.`));
+  const { by, body } = threads.rows[at]!.data as { by?: string; body?: { text?: string } };
+  const label = (thread: Element) => plain(thread.querySelector('button[aria-label^="@"], button[class*=CommentRendererContent]')?.getAttribute('aria-label') ?? '');
   const all = deck();
-  return holdsIt(all[at]) ? all[at]! : null;
+  const theirs = all.filter(thread => label(thread).startsWith(`${by}.`));
+  if (theirs.length < 2) return theirs[0] ?? null;
+  const start = plain(body?.text ?? '').slice(0, 24);
+  const same = theirs.filter(thread => label(thread).includes(start));
+  return same.length === 1 ? same[0]! : same.includes(all[at]!) ? all[at]! : null;
 }
 
-const buttonIn = (root: ParentNode | null, label: RegExp) => [...root?.querySelectorAll<HTMLElement>('button') ?? []].find(button => label.test(`${button.getAttribute('aria-label') ?? ''}`) || label.test(button.innerText ?? ''));
+const buttonIn = (root: ParentNode | null, label: RegExp) => [...root?.querySelectorAll<HTMLElement>('button') ?? []].find(button => label.test(`${button.getAttribute('aria-label') ?? ''}`) || label.test((button.textContent ?? '').trim()));
 
 /** Presses until the website asked for more, and says so when it did not. */
-async function until(key: string, press: () => boolean, ms = 12_000) {
+async function until(key: string, press: () => boolean, ms = 20_000) {
   const before = replies(key);
   const end = Date.now() + ms;
   while (Date.now() < end) {
     if (replies(key) > before) return;
     const pressed = press();
-    for (let turn = 0; turn < (pressed ? 25 : 2) && replies(key) <= before; turn++) await wait(100);
+    for (let turn = 0; turn < (pressed ? 40 : 2) && replies(key) <= before; turn++) await wait(100);
   }
   if (replies(key) <= before) reject(key, 'failed');
 }
@@ -102,6 +108,7 @@ const reach = (element: Element | null | undefined) => {
   return !!element;
 };
 
+let asked = '';
 const busy = new Set<string>();
 const once = (key: string, work: () => Promise<void>) => {
   if (busy.has(key)) return { started: false };
@@ -117,10 +124,13 @@ export const watchControls = {
     const key = `comments:${id}`;
     if (holds(key) && threads.video === id) return { started: true };
     return once(key, () => until(key, () => {
-      const entry = document.querySelector<HTMLElement>('comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
-        ?? buttonIn(document, /^View [\d.,KMB]* ?comments?$/i);
-      const open = entry?.closest<HTMLElement>('button') ?? entry?.querySelector<HTMLElement>('button') ?? entry;
+      // A second press closes the panel that the first one opened.
+      if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section')) return true;
+      const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
+        ?? buttonIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i);
+      const open = entry?.closest<HTMLElement>('button, [role=button]') ?? entry?.querySelector<HTMLElement>('button') ?? entry;
       open?.click();
+      if (open) asked = id;
       return !!open;
     }));
   },
@@ -133,7 +143,8 @@ export const watchControls = {
     const key = `replies:${id}`;
     return once(key, () => until(key, () => {
       const thread = threadOf(id);
-      const button = buttonIn(thread, /repl(y|ies)$/i);
+      const button = [...thread?.querySelectorAll<HTMLElement>('ytm-comment-replies-renderer ytm-continuation-item-renderer button') ?? []].at(-1)
+        ?? buttonIn(thread?.querySelector('ytm-comment-replies-renderer') ?? null, /^[^@]*repl(y|ies)$/i);
       reach(button);
       button?.click();
       return !!button;

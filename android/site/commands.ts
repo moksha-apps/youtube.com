@@ -2,6 +2,7 @@ import type { Command } from '@moksha/page';
 import { begin, settled } from './evidence.ts';
 import { membership } from './browse.ts';
 import { current } from './player.ts';
+import { rowOf } from './saves.ts';
 
 /** Fields the host adds to every command, and the account the app asked for. */
 interface Call { target: string; submissionId: string; attemptId: string; owner: string }
@@ -24,7 +25,7 @@ const pressed = (element: Element | null) => element?.getAttribute('aria-pressed
 /** The hidden page is covered, so a press does not wait for the element to be in view. */
 const click = (target: { css: string }, timeoutMs = 0) => ({ op: 'click' as const, target, force: true, timeoutMs });
 
-function once(call: Call, find: Finder, kinds: RegExp, mentions: string) {
+function once(call: Call, find: Finder, kinds: RegExp, ...mentions: string[]) {
   const element = find();
   if (!element) throw new Error('The button is not on the page');
   return {
@@ -43,7 +44,7 @@ function once(call: Call, find: Finder, kinds: RegExp, mentions: string) {
 const leaving = (call: Call & { channel: string }, button: Element) => ({
   steps: [click(locate(button)), click({ css: 'button[aria-label="Unsubscribe"]' }, 4_000)],
   guard: (_: Element | null, completed: number) => {
-    if (completed === 1) begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: /^subscription\/unsubscribe$/, mentions: call.channel });
+    if (completed === 1) begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: /^subscription\/unsubscribe$/, mentions: [call.channel] });
     return true;
   },
   until: () => settled(call.submissionId),
@@ -65,12 +66,20 @@ export const commands: Record<string, Command<any>> = {
     return once(args, () => current() === args.id ? button(label) : null, kinds, args.id);
   },
 
+  /** Puts the open video in a playlist or takes it out, in the website's own list of playlists. */
+  setSaved: (_, args: Call & { id: string; list: string; on: boolean }) => {
+    const row = rowOf(args.id, args.list);
+    if (!row) throw new Error('The playlist is not on the page');
+    if (row.on === args.on) return { satisfied: true };
+    return once(args, () => rowOf(args.id, args.list)?.element ?? null, /^browse\/edit_playlist$/, args.list, args.id);
+  },
+
   /** The same from the channel's own page. There the button of a followed channel opens a menu. */
   setFollowing: (_, args: Call & { channel: string; on: boolean; path: string }) => {
     const here = () => location.pathname + location.search === args.path ? membership() : null;
     const found = here();
     if (!found) throw new Error('The button is not on the page');
-    const follows = !/^subscribe\b/i.test(found.getAttribute('aria-label') || found.innerText);
+    const follows = !/^subscribe\b/i.test(found.getAttribute('aria-label') || (found.textContent ?? '').trim());
     if (follows === args.on) return { satisfied: true };
     if (args.on) return once(args, here, /^subscription\/subscribe$/, args.channel);
     return leaving(args, found);

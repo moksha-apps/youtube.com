@@ -152,9 +152,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private suspend fun react(now: Live, signal: SessionSignal) {
         if (live !== now) return
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified) (if (signal.context == PLAYER) now.playing else now.main).lost()
+            is SessionSignal.Account -> if (!signal.verified && signal.context != CHAT) (if (signal.context == PLAYER) now.playing else now.main).lost()
             is SessionSignal.Website -> {
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.away = signal.visible; if (!signal.visible) now.playing.lost(); return }
+                // A link in the chat left it. The rest of the applet goes on underneath.
+                if (signal.context == CHAT) return
                 now.website = signal.visible
                 now.main.resting = signal.visible
                 if (signal.visible) desk?.player?.pause()

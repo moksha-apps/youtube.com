@@ -55,7 +55,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                     val thread = player.thread
                     Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = if (thread == null) Gutter else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (thread != null) IconButton(Glyph.BACK, "Back to the comments") { player.thread = null }
-                        Label(when (panel) { Panel.ABOUT -> "Description"; Panel.CHAPTERS -> "Chapters"; Panel.QUEUE -> "Up next"; else -> if (thread == null) "Comments" else "Replies" }, Modifier.weight(1f).semantics { heading() }, 18, weight = FontWeight.Bold)
+                        Label(when (panel) { Panel.ABOUT -> "Description"; Panel.CHAPTERS -> "Chapters"; Panel.QUEUE -> "Up next"; Panel.CHAT -> "Live chat"; else -> if (thread == null) "Comments" else "Replies" }, Modifier.weight(1f).semantics { heading() }, 18, weight = FontWeight.Bold)
                         IconButton(Glyph.CLOSE, "Close") { player.thread = null; player.panel = Panel.NONE }
                     }
                     Divider()
@@ -63,6 +63,8 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                         Panel.ABOUT -> About(desk, value)
                         Panel.CHAPTERS -> Chapters(desk, value)
                         Panel.QUEUE -> Queue(desk, value)
+                        // The website's own chat lies over this. See Stand.
+                        Panel.CHAT -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
                         else -> Comments(desk, value)
                     }
                 }
@@ -116,17 +118,23 @@ internal fun Pill(glyph: Glyph, text: String, on: Boolean = false, enabled: Bool
     }
 
 @Composable
-private fun Talk(desk: Desk, value: JSONObject?) {
-    if (value == null || !value.optBoolean("comments") && !value.optBoolean("chat")) return
-    val chat = value.optBoolean("chat")
+private fun Talk(desk: Desk, value: JSONObject?) = Column {
+    if (desk.player.now.live) TalkRow("Live chat") { desk.player.panel = Panel.CHAT }
+    if (value?.optBoolean("comments") == true) TalkRow("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }
+}
+
+@Composable
+private fun TalkRow(name: String, count: String = "", remark: String = "", press: () -> Unit) =
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp))
-        .clickable(role = Role.Button) { if (chat) desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat") else desk.player.panel = Panel.COMMENTS }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        .clickable(role = Role.Button, onClick = press).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Glyph.COMMENT, color = muted, size = 20.dp)
-        Label(if (chat) "Live chat" else "Comments", Modifier.padding(start = 12.dp).weight(1f), 15, weight = FontWeight.Medium)
-        Label(value.optString("commentCount"), size = 13, color = muted)
+        Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
+            Label(name, size = 15, weight = FontWeight.Medium)
+            if (remark.isNotEmpty()) Label(remark, Modifier.padding(top = 2.dp), 13, muted, lines = 2)
+        }
+        Label(count, size = 13, color = muted)
         Icon(Glyph.FORWARD, color = muted, size = 20.dp)
     }
-}
 
 @Composable
 private fun UpNext(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {

@@ -330,9 +330,9 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Uni
             Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
             Label(" · ${it.age}", size = 12, color = muted, lines = 1)
         }
-        var all by remember { mutableStateOf(false) }
+        var all by remember { mutableStateOf(open == null && !child) }
         Linked(desk, it.body, Modifier.clickable { all = !all }.padding(vertical = 3.dp), 14, if (all) Int.MAX_VALUE else 5)
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.heightIn(min = if (open != null) 44.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.LIKE, color = if (it.vote == "like") accent else muted, size = 15.dp)
             Label(it.likes, Modifier.padding(start = 5.dp, end = 14.dp), 12, muted)
             if (it.hearted) Icon(Glyph.HEART, color = colors.error, size = 14.dp)

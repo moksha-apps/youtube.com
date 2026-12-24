@@ -20,7 +20,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The window in pixels, and what the system draws over it. */
-@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f) {
+@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0) {
     val phone get() = min(width, height) < 600 * density
     val wide get() = width > height
     val tabs get() = (56 * density).roundToInt()
@@ -40,6 +40,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         private set
     private var clip: FrameLayout? = null
     private var page: FrameLayout? = null
+    private var chat: FrameLayout? = null
     private var over: View? = null
     private var base: View? = null
     val playerHeld get() = clip?.childCount ?: 0 > 0
@@ -53,7 +54,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
         val bars = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density)
+        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0)
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); measured() }
 
@@ -83,14 +84,22 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
     }
 
+    /** The website's own chat, which goes in the place of the page under the picture. */
+    suspend fun holdChat(live: Live) {
+        val slot = FrameLayout(activity).apply { visibility = INVISIBLE }
+        chat = slot
+        addView(slot, 1, LayoutParams(frame.width.coerceAtLeast(1), (frame.height / 2).coerceAtLeast(1)))
+        live.session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
+    }
+
     fun clear() {
-        listOfNotNull(base, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
-        base = null; clip = null; over = null; page = null
+        listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
+        base = null; chat = null; clip = null; over = null; page = null
     }
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -100,7 +109,15 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val at = player?.let { move(it, frame) } ?: Move(place(null, frame), 1f, 0f, 0f)
         val away = player?.away == true || app.live?.website == true
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, app.state !is State.Open && !away, app.state is State.Open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true)
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
+            if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null)
+    }
+
+    /** Under the picture and the title of the panel, and above the keyboard. */
+    private fun talk(picture: Box4): Box4 {
+        val top = picture.y + picture.height + (TopHeight.value + 1) * frame.density
+        val width = min(frame.width, (840 * frame.density).roundToInt())
+        return Box4((frame.width - width) / 2f, top, width, (frame.height - top - maxOf(frame.bottom, frame.keyboard)).roundToInt().coerceAtLeast(1))
     }
 
     private fun draw(it: Arranged) {
@@ -113,6 +130,13 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             pivotX = 0f; pivotY = 0f
             scaleX = it.scale; scaleY = it.scale
             translationX = it.x; translationY = it.y
+        }
+        chat?.apply {
+            visibility = if (it.chat != null) VISIBLE else INVISIBLE
+            it.chat?.let { at ->
+                if (layoutParams.width != at.width || layoutParams.height != at.height) layoutParams = LayoutParams(at.width, at.height)
+                translationX = at.x; translationY = at.y
+            }
         }
         fill(it.full, it.asked, it.tall)
     }

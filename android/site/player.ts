@@ -112,6 +112,9 @@ function snapshot(): Json {
 /** YouTube's player has played in this document, so it can move to another video without loading again. */
 let warm = false;
 
+/** The video that has played with sound, so that a later silence is somebody's choice. */
+let heard = '';
+
 /** Asks for the video, and remembers that across a new document. */
 function want(next: typeof wanted) {
   wanted = next;
@@ -140,9 +143,12 @@ function report(soon = true) {
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;
+  // Without a tap in its own page YouTube starts a video without sound. The tap was in the app, however long ago.
+  if (now.id && now.id !== heard) {
+    if (now.muted) ask(() => site()?.unMute(), null);
+    else if (now.state === 'playing' && !now.ad) heard = now.id;
+  }
   if (wanted) {
-    // Without a tap in its own page YouTube starts a video without sound. The tap was in the app.
-    if (now.id === wanted.id && now.muted) ask(() => site()?.unMute(), null);
     // The website may pause a video again in its first moment, so it counts as started once it has moved on.
     if (now.id === wanted.id && now.state === 'playing' && !now.ad && video()!.currentTime > wanted.from + 1 || Date.now() > wanted.until) want(null);
     else if (now.id === wanted.id && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !now.ad && !small()) ask(() => site()?.playVideo(), null);
@@ -227,7 +233,7 @@ export const playerControls = {
     const to = new URL(path, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id)) return { done: false };
-    want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 30_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     if (current() !== id) move();
     report();
     return done;

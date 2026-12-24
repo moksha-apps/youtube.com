@@ -139,6 +139,8 @@ class Feeds(private val session: Session, private val context: String, private v
 
 const val MAIN = "main"
 const val PLAYER = "player"
+/** YouTube's own chat of a live video, which only its other address has. */
+const val CHAT = "chat"
 
 /** Follows a record that says nothing about the person. It stays open while the website moves. */
 internal suspend fun Session.follow(context: String, feed: String, take: suspend (JSONObject) -> Unit) {

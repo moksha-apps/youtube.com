@@ -4,10 +4,13 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
+import computer.nirvana.moksha.runtime.Submission
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.withContext
 
 enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), SHORTS("Shorts", Glyph.SHORTS), FOLLOWING("Subscriptions", Glyph.FOLLOWING), YOU("You", Glyph.PERSON) }
 
@@ -48,6 +51,14 @@ class Prefs(private val store: SharedPreferences) {
     private var past by word("searches", "")
     val searches: List<String> get() = past.split('\n').filter(String::isNotEmpty)
     fun searched(text: String) { past = (listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20).joinToString("\n") }
+    /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. */
+    suspend fun sent(write: Submission) = withContext(Dispatchers.IO) {
+        store.edit().putString(name(write.context, write.command, write.target), "${write.submissionId} ${write.attemptId} ${write.beforeRevision}").commit()
+    }
+    fun unsettled(context: String, command: String, target: String) = store.getString(name(context, command, target), null)?.split(' ')
+        ?.let { Submission(context, command, target, it[0], it[1], it[2]) }
+    fun settled(write: Submission) = store.edit().remove(name(write.context, write.command, write.target)).apply()
+    private fun name(context: String, command: String, target: String) = "sent $context $command $target"
     fun unsearched(text: String?) { past = if (text == null) "" else searches.filter { it != text }.joinToString("\n") }
 }
 
