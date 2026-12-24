@@ -203,7 +203,7 @@ fun Notice(shown: Boolean, text: String, actions: @Composable RowScope.() -> Uni
 
 /** A bottom sheet for menus and choices. It keeps the last value on screen while it slides away. */
 @Composable
-fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
+fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
     var last by remember { mutableStateOf<T?>(null) }
     val open = remember { Animatable(0f) }
     LaunchedEffect(value) {
@@ -217,7 +217,9 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
     }
     val shown = value ?: last ?: return
     val dismiss by rememberUpdatedState(close)
-    Dialog({ dismiss() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    val leave by rememberUpdatedState(back)
+    // Only Back reaches the dialog itself: the sheet covers the whole window and takes every touch.
+    Dialog({ leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.setDimAmount(0f)
@@ -244,6 +246,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
                 Box(Modifier.align(Alignment.CenterHorizontally).padding(top = 10.dp, bottom = 6.dp).size(36.dp, 4.dp).background(line, CircleShape))
                 Column(Modifier.weight(1f, false).verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) { content(shown) }
             }
+            over()
         }
     }
 }

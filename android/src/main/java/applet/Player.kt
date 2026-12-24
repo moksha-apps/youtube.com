@@ -77,8 +77,12 @@ class Player(private val desk: Desk) {
     private var mountedState by mutableStateOf(false)
     private var dressedFor = ""
 
+    /** The Short that was swiped away, until the website shows another. */
+    var gone by mutableStateOf("")
+        private set
+
     /** The picture belongs to the video that was asked for. */
-    val shown by derivedStateOf { now.id == id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" || now.ad) }
+    val shown by derivedStateOf { now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
     val title: String get() = if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
     val by: String get() = if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
@@ -92,16 +96,25 @@ class Player(private val desk: Desk) {
         desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) share() else null }.collect { if (it != null) dress(it) } }
     }
 
+    /** Whether the website has drawn its chat. Before that its page is an empty white one. */
+    var talks by mutableStateOf(false)
+        private set
+
     /** The website's chat is open only while someone reads it, since it never stops loading. */
     init {
         desk.scope.launch {
             var held = false
             snapshotFlow { if (panel == Panel.CHAT && stage == Stage.WATCH && id.isNotEmpty()) id to desk.app.palette.dark else null }.collectLatest { open ->
+                talks = false
                 try {
                     if (open == null) { if (held) { live.session.place(CHAT, PagePlace.COVERED); live.session.loadPath(CHAT, "/robots.txt") }; return@collectLatest }
                     if (!held) { held = true; desk.app.stand().holdChat(live) }
                     live.session.loadPath(CHAT, "/live_chat?is_popout=1&v=${open.first}" + if (open.second) "&dark_theme=1" else "")
                     live.session.place(CHAT, PagePlace.TOUCH)
+                    talks = withTimeoutOrNull(30_000) {
+                        while (try { live.session.control(CHAT, "drawn", args("id" to open.first), Json) { JSONObject(it) }.optBoolean("ready") } catch (_: ClientFailure) { false } != true) delay(200)
+                    } != null
+                    if (!talks) { desk.app.tell("The chat did not open"); panel = Panel.NONE }
                 } catch (_: ClientFailure) { desk.app.tell("The chat did not open"); panel = Panel.NONE }
             }
         }
@@ -250,8 +263,17 @@ class Player(private val desk: Desk) {
         if (first != null) begin(first, "/shorts/$first", null) else { id = ""; problem = "none" }
     }
     fun nextShort(forward: Boolean) { problem = ""; tell(if (forward) "nextShort" else "previousShort") }
-    /** The Short that was swiped away is covered until the website shows another. */
-    fun swiped(forward: Boolean) { now = now.copy(state = "opening"); nextShort(forward) }
+    fun swiped(forward: Boolean) {
+        val from = id
+        gone = from
+        problem = ""
+        desk.scope.launch {
+            // At either end of the row the website stays where it is.
+            val moves = desk.around.tell(if (forward) "nextShort" else "previousShort")?.optBoolean("done") != false
+            if (moves) delay(8_000)
+            if (gone == from) gone = ""
+        }
+    }
     fun leaveShorts() { if (stage == Stage.SHORTS) close() }
 
     suspend fun settle(to: Float) = folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))

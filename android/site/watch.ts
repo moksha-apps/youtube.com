@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
 import { GUEST, ownerId, signedOut } from './identity.ts';
 import type { Answer } from './network.ts';
-import { readPage, readWatch, type Row } from './normalize.ts';
+import { readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
 import { find, text, trim, type Json } from './values.ts';
@@ -19,6 +19,12 @@ function opened(id: string, data: Json) {
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
 
+/** A Short names itself, since the website reads the next ones ahead. */
+function shown(data: Json) {
+  const about = readShort(data);
+  if (about) info(`watch:${about.id}`, trim(about));
+}
+
 const named = (path: string) => new URL(path, location.origin).searchParams.get('v') ?? /^\/shorts\/([\w-]{11})/.exec(path)?.[1] ?? null;
 
 let begun = false;
@@ -27,6 +33,7 @@ export function begin(): boolean {
   if (begun || !isPlayer()) return true;
   const id = current();
   const data = (window as Json).ytInitialData;
+  if (data?.overlay && id) { begun = true; if (signedOut(data) === (ownerId() === GUEST)) shown(data); return true; }
   if (!data?.contents) return begun = !id && document.readyState === 'complete';
   begun = true;
   const about = data.currentVideoEndpoint?.watchEndpoint?.videoId;
@@ -37,10 +44,12 @@ export function begin(): boolean {
 /** An answer the page that plays got from YouTube. */
 export function watched(answer: Answer) {
   if (!isPlayer() || !answer.body || signedOut(answer.body) !== (ownerId() === GUEST)) return;
+  if (answer.kind === 'reel/reel_item_watch' || answer.body.overlay) return shown(answer.body);
   const id = named(answer.path);
   if (!id) return;
   if (answer.kind === 'page') return opened(id, answer.body);
-  if (answer.kind !== 'next') return;
+  // A Short's comments come as part of a page, a video's as what is next to it.
+  if (answer.kind !== 'next' && answer.kind !== 'browse') return;
   if (answer.body.contents?.singleColumnWatchNextResults) return opened(id, answer.body);
   for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action);
 }
@@ -125,7 +134,7 @@ export const watchControls = {
     if (holds(key) && threads.video === id) return { started: true };
     return once(key, () => until(key, () => {
       // A second press closes the panel that the first one opened.
-      if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section')) return true;
+      if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
       const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
         ?? buttonIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i);
       const open = entry?.closest<HTMLElement>('button, [role=button]') ?? entry?.querySelector<HTMLElement>('button') ?? entry;

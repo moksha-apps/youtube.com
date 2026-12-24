@@ -221,9 +221,15 @@ const withPlayer = (work: (player: Json, args: any) => void): Control => args =>
 
 const press = (label: string) => {
   want(null);
-  const button = document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
-  button?.click();
-  return { done: !!button };
+  const button = () => document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
+  // At the first and the last Short the button is there but does nothing.
+  if (!button() || button()!.disabled) return { done: false };
+  // While the comments are open, the website closes them instead of moving on.
+  const shut = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].find(one => one.getBoundingClientRect().width > 0);
+  shut?.click();
+  if (shut) setTimeout(() => button()?.click(), 400);
+  else button()?.click();
+  return { done: true };
 };
 
 export const playerControls = {

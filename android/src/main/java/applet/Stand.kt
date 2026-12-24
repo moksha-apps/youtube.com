@@ -99,7 +99,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?, val talks: Boolean)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -110,7 +110,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val away = player?.away == true || app.live?.website == true
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, app.state !is State.Open && !away, app.state is State.Open && !away && player?.picture != true,
             if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
-            if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null)
+            if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null, player?.talks == true)
     }
 
     /** Under the picture and the title of the panel, and above the keyboard. */
@@ -132,7 +132,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             translationX = it.x; translationY = it.y
         }
         chat?.apply {
+            // A page that is out of sight does not draw itself, so until it has it is only clear.
             visibility = if (it.chat != null) VISIBLE else INVISIBLE
+            alpha = if (it.talks) 1f else 0f
             it.chat?.let { at ->
                 if (layoutParams.width != at.width || layoutParams.height != at.height) layoutParams = LayoutParams(at.width, at.height)
                 translationX = at.x; translationY = at.y

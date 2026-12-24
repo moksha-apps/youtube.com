@@ -24,7 +24,7 @@ class Actions(private val desk: Desk) {
     val chosen = mutableStateMapOf<String, String>()
 
     fun like(id: String, now: String, to: String) =
-        wish("like $id", now, to, "setLike", { args("id" to id, "to" to it) }, "like")
+        wish("like $id", now, to, "setLike", { args("id" to id, "to" to it) }, "like") { able(id, "like") }
 
     /** Puts the open video in one of the person's playlists, or takes it out. */
     fun save(id: String, list: String, now: Boolean, on: Boolean) =
@@ -35,22 +35,24 @@ class Actions(private val desk: Desk) {
         .firstOrNull { it.optString("id") == list }?.optBoolean("on")?.toString()
 
     /** Opens the website's list of playlists for the open video, and waits until it is there. */
-    suspend fun playlists(id: String) = withTimeoutOrNull(12_000) {
+    suspend fun playlists(id: String) = withTimeoutOrNull(15_000) {
         while (desk.around.tell("saves", args("id" to id))?.optBoolean("ready") != true) delay(200)
     } != null
 
     /** With [page] the button of the channel's own page is used, and otherwise that of the open video. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "") =
-        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { page.isEmpty() || meet(page) }
+        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able("", "subscription") else meet(page) }
 
     /** A second tap while the first is on its way only changes what is wanted. */
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, seen: ((String) -> Boolean)? = null, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        // What was settled here before is newer than the list the person looks at.
+        val known = chosen[key] ?: now
         chosen[key] = to
         wishes[key]?.let { it.to = to; return }
         val wish = Wish(to).also { wishes[key] = it }
         desk.scope.launch {
-            var held = now
+            var held = known
             var result = Outcome.DONE
             try {
                 while (wish.to != held) {
@@ -70,6 +72,12 @@ class Actions(private val desk: Desk) {
             else if (result == Outcome.UNSURE) desk.app.tell("YouTube has not confirmed this $word")
         }
     }
+
+    /** Waits until the website's own button is there. */
+    private suspend fun able(id: String, what: String) = withTimeoutOrNull(12_000) {
+        while (desk.around.tell("able", args("id" to id, "what" to what))?.optBoolean("ready") != true) delay(200)
+        desk.live.playing.take()
+    } != null
 
     /** Brings the page that browses to a channel, and waits until it can be used there. */
     private suspend fun meet(path: String) = withTimeoutOrNull(12_000) {

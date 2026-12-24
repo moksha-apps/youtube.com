@@ -60,7 +60,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
-            else if (head != null) item("head", whole) { PageHead(desk, page, head, rows) }
+            // A plain page has nothing to say but its title, and that is above it already.
+            else if (head != null && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
             val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
             if (tabs.size > 1) item("tabs", whole) { Chips(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.swap(Place.Page(tabs[at].optString("path"), page.title)) } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }

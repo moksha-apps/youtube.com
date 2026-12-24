@@ -1,5 +1,5 @@
-import type { Command } from '@moksha/page';
-import { begin, settled } from './evidence.ts';
+import type { Command, Control } from '@moksha/page';
+import { already, begin, settled } from './evidence.ts';
 import { membership } from './browse.ts';
 import { current } from './player.ts';
 import { rowOf } from './saves.ts';
@@ -53,24 +53,35 @@ const leaving = (call: Call & { channel: string }, button: Element) => ({
 
 const LIKE = /^like this video/i;
 const DISLIKE = /^dislike this video/i;
+/** A Short's button says only how many like it once it is pressed. */
+const likeButton = () => button(LIKE) ?? [...document.querySelectorAll<HTMLElement>('reel-action-bar-view-model like-button-view-model button')].find(laidOut) ?? null;
+
+const join = () => button(/^subscribe to /i);
+const leave = () => button(/^unsubscribe from /i);
+
+export const commandControls = {
+  /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
+  able: ({ id, what }: { id: string; what: string }) => ({ ready: (!id || current() === id) && !!(what === 'like' ? likeButton() : join() ?? leave()) }),
+} satisfies Record<string, Control>;
 
 export const commands: Record<string, Command<any>> = {
   /** `to` is `like`, `dislike` or `none`. */
   setLike: (_, args: Call & { id: string; to: string }) => {
     if (current() !== args.id) throw new Error('Another video is open');
-    const like = button(LIKE), dislike = button(DISLIKE);
+    const like = likeButton(), dislike = button(DISLIKE);
+    if (!like) throw new Error('The button is not on the page');
     const now = pressed(like) ? 'like' : pressed(dislike) ? 'dislike' : 'none';
-    if (now === args.to) return { satisfied: true };
-    const label = args.to === 'like' ? LIKE : args.to === 'dislike' ? DISLIKE : now === 'like' ? LIKE : DISLIKE;
+    if (now === args.to) return already(args);
+    const target = args.to === 'like' || args.to === 'none' && now === 'like' ? likeButton : () => button(DISLIKE);
     const kinds = args.to === 'like' ? /^like\/like$/ : args.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/;
-    return once(args, () => current() === args.id ? button(label) : null, kinds, args.id);
+    return once(args, () => current() === args.id ? target() : null, kinds, args.id);
   },
 
   /** Puts the open video in a playlist or takes it out, in the website's own list of playlists. */
   setSaved: (_, args: Call & { id: string; list: string; on: boolean }) => {
     const row = rowOf(args.id, args.list);
     if (!row) throw new Error('The playlist is not on the page');
-    if (row.on === args.on) return { satisfied: true };
+    if (row.on === args.on) return already(args);
     return once(args, () => rowOf(args.id, args.list)?.element ?? null, /^browse\/edit_playlist$/, args.list, args.id);
   },
 
@@ -80,17 +91,17 @@ export const commands: Record<string, Command<any>> = {
     const found = here();
     if (!found) throw new Error('The button is not on the page');
     const follows = !/^subscribe\b/i.test(found.getAttribute('aria-label') || (found.textContent ?? '').trim());
-    if (follows === args.on) return { satisfied: true };
+    if (follows === args.on) return already(args);
     if (args.on) return once(args, here, /^subscription\/subscribe$/, args.channel);
     return leaving(args, found);
   },
 
   /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */
   setSubscribed: (_, args: Call & { channel: string; on: boolean }) => {
-    const join = button(/^subscribe to /i), leave = button(/^unsubscribe from /i);
-    if (args.on ? leave : join) return { satisfied: true };
-    if (args.on) return once(args, () => button(/^subscribe to /i), /^subscription\/subscribe$/, args.channel);
-    if (!leave) throw new Error('The button is not on the page');
-    return leaving(args, leave);
+    const found = leave();
+    if (args.on ? found : join()) return already(args);
+    if (args.on) return once(args, join, /^subscription\/subscribe$/, args.channel);
+    if (!found) throw new Error('The button is not on the page');
+    return leaving(args, found);
   },
 };

@@ -1,6 +1,6 @@
 import { definePageModule, feed, value, type PageRuntime } from '@moksha/page';
 import { lists, suggested, took } from './browse.ts';
-import { commands } from './commands.ts';
+import { commandControls, commands } from './commands.ts';
 import { settle, writeEvidence } from './evidence.ts';
 import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
 import { listen } from './network.ts';
@@ -44,6 +44,12 @@ function start(page: PageRuntime) {
   page.onDocument(look);
 }
 
+/** Whether the website's own chat of this video is there to read. */
+const drawn = ({ id }: { id: string }) => ({
+  ready: location.pathname === '/live_chat' && new URLSearchParams(location.search).get('v') === id
+    && !!document.querySelector('yt-live-chat-text-message-renderer, yt-live-chat-message-renderer, yt-live-chat-viewer-engagement-message-renderer'),
+});
+
 export default definePageModule({
   start,
   readers: {
@@ -59,7 +65,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls },
+  controls: { drawn, ...lists, ...playerControls, ...watchControls, ...saveControls, ...commandControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

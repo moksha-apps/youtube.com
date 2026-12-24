@@ -182,7 +182,8 @@ class Reader {
       case 'commentThreadRenderer': return this.push(comment(it.comment?.commentRenderer, it));
       case 'commentRenderer': return this.push(comment(it));
       case 'continuationItemRenderer': this.more = true; return;
-      case 'continuations': this.more = true; return;
+      // YouTube also uses this name for reading the same rows again.
+      case 'continuations': this.more ||= Array.isArray(it) && it.some(one => !one?.reloadContinuationData); return;
       case 'messageRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.text), text: text(it.subtext?.messageSubtextRenderer?.text) }) });
       case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText) }) });
       case 'feedNudgeRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.subtitle) }) });
@@ -257,6 +258,24 @@ export function readPage(data: Json): Page {
     } else reader.walk(data.contents ?? data.continuationContents);
   }
   return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs };
+}
+
+/** What the website shows over a Short. */
+export function readShort(data: Json): Json | null {
+  const over = data?.overlay?.reelPlayerOverlayRenderer;
+  const like = over?.doubleTapLikeButton?.likeButtonRenderer ?? over?.likeButton?.likeButtonRenderer;
+  const id = like?.target?.videoId;
+  if (!isVideo(id)) return null;
+  const bar = find(over, 'reelChannelBarViewModel') ?? {};
+  const follow = find(bar, 'subscribeButtonViewModel')?.subscribeButtonViewModel ?? find(bar, 'subscribeButtonViewModel') ?? {};
+  const said = all(over, 'buttonViewModel').find(one => one.accessibilityId === 'id.reel_comment_button') ?? {};
+  const state = all(data.frameworkUpdates, 'subscriptionStateEntity')[0];
+  const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
+  return {
+    id, title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
+    owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), subscribed: state?.subscribed === true }),
+    comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
+  };
 }
 
 /** Everything around one video that is not its playback. */

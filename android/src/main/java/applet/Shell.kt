@@ -35,10 +35,13 @@ fun Shell(app: App) {
         if (desk != null) {
             key(desk) { Screens(desk) }
             SheetOf(desk)
-            Said(app, desk)
+            if (desk.sheet == null && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }
     }
 }
+
+/** Whether the picture fills the window, so that nothing of the pages below it can be seen. */
+internal fun covering(player: Player, frame: Frame) = player.stage == Stage.SHORTS || Stand.filling(player, frame)
 
 /** 1 when the video's page is away, 0 when it fills the window. Read it only while drawing. */
 private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> 1f }
@@ -159,13 +162,13 @@ private fun colorOf(desk: Desk) = desk.app.palette
 
 /** A short message above the tabs. */
 @Composable
-private fun BoxScope.Said(app: App, desk: Desk) {
+internal fun BoxScope.Said(app: App, desk: Desk) {
     val frame = LocalFrame.current
     val told = app.told
     var last by remember { mutableStateOf(told) }
     if (told != null) last = told
     LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
-    val room = frame.bottom + if (desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
+    val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
     AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room)), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
         Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)

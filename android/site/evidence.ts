@@ -15,6 +15,15 @@ export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted'>) {
   if (attempts.size > KEPT) attempts.delete(attempts.keys().next().value!);
 }
 
+/** YouTube shows already what was asked for. The host confirms nothing without evidence, so the page's own state is it. */
+export function already(attempt: Pick<Attempt, 'target' | 'submissionId' | 'attemptId'>) {
+  begin({ ...attempt, kinds: /^$/, mentions: [] });
+  active!.accepted = true;
+  floor = Math.max(Date.now(), floor + 1);
+  revisions.set(attempt.target, floor);
+  return { satisfied: true };
+}
+
 /** Counts only an answer sent after the press, of the right kind and about the same thing. */
 export function settle(answer: Answer) {
   const waiting = active;

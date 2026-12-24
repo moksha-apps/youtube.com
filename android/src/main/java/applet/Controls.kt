@@ -42,7 +42,9 @@ fun Controls(app: App) {
             else Box(Modifier.offset { IntOffset(0, frame.height - frame.bottom - frame.tabs - frame.mini) }.size(px(frame.mini * 16 / 9), px(frame.mini)).miniTouch(player).semantics { contentDescription = "Open the video"; onClick { player.unfold(); true } })
         }
         Stage.SHORTS -> ShortsControls(desk, frame)
-    } }
+    }
+        if (desk.sheet == null && covering(player, frame) && !player.picture) Said(app, desk)
+    }
 }
 
 /** The still picture of the video, over the player until it has one of its own. */
@@ -58,7 +60,7 @@ private fun Poster(player: Player, frame: Frame) {
 }
 
 @Composable
-private fun Still(id: String, image: String) { if (id.isNotEmpty()) Picture(image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 720, Modifier.fillMaxSize().background(Color.Black), fit = false) }
+private fun Still(id: String, image: String) { if (id.isNotEmpty()) Picture(image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 720, Modifier.fillMaxSize(), bed = Color.Black) }
 
 /** The time as people write it. */
 fun clock(seconds: Double): String {
@@ -237,10 +239,10 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
         AnimatedVisibility(!player.shown || player.id.isEmpty(), enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
                 if (player.problem == "none") Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("No Shorts yet", color = Color.White); Action("Try again", Modifier.padding(top = 12.dp)) { player.shorts() } }
-                else { if (player.id.isNotEmpty()) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize()); Slow { Spinner(color = Color.White, size = 44.dp) } }
+                else { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); Slow { Spinner(color = Color.White, size = 44.dp) } }
             }
         }
-        if (ad || player.problem == "none") return@Box
+        if (ad || player.problem == "none" || player.gone == player.id) return@Box
         Box(Modifier.fillMaxSize().semantics {
             contentDescription = "Short"
             onClick(if (now.playing) "Pause" else "Play") { player.toggle(); true }
@@ -272,14 +274,20 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                     if (player.by.isNotEmpty() || who != null) Row(verticalAlignment = Alignment.CenterVertically) {
                         if (!who?.avatar.isNullOrEmpty()) Picture(who!!.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), CircleShape)
                         Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = who != null) { desk.follow(who!!.path, who.name) }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
+                        if (who != null && who.id.isNotEmpty()) {
+                            val was = owner.optBoolean("subscribed")
+                            val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
+                            Label(if (on) "Subscribed" else "Subscribe", Modifier.padding(start = 12.dp).clip(CircleShape).background(if (on) Color(0x55FFFFFF) else Color.White)
+                                .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "") else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
+                        }
                     }
                     Label(player.title, size = 14, color = Color.White, lines = 2)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val vote = desk.actions.chosen["like ${player.id}"] ?: told
                     Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", "Like") { desk.actions.like(player.id, told, if (vote == "like") "none" else "like") }
-                    Side(Glyph.DISLIKE, "Dislike", vote == "dislike", "Dislike") { desk.actions.like(player.id, told, if (vote == "dislike") "none" else "dislike") }
                     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, false, "Comments") { desk.sheet = Sheets.Talk }
+                    Side(Glyph.SAVE, "Save", false, "Save") { desk.sheet = Sheets.Save(player.id) }
                     Side(Glyph.SHARE, "Share", false, "Share") { desk.share(player.id, player.title) }
                 }
             }

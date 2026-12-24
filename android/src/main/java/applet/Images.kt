@@ -179,7 +179,7 @@ val LocalImages = staticCompositionLocalOf<Images?> { null }
 
 /** Draws a picture cropped to its place. Only drawing runs again when it arrives. */
 @Composable
-fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String = "", fit: Boolean = false) {
+fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String = "", fit: Boolean = false, bed: Color = colors.skeleton) {
     val images = LocalImages.current
     val picture = remember(url, width) { mutableStateOf(images?.ready(url, width)) }
     val shown = remember(url) { Animatable(if (picture.value == null) 0f else 1f) }
@@ -189,7 +189,7 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
             shown.animateTo(1f, Motion.quick())
         }
     }
-    Canvas(modifier.then(if (label.isEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape).background(colors.skeleton)) {
+    Canvas(modifier.then(if (label.isEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape).background(bed)) {
         val image = picture.value ?: return@Canvas
         val scale = (size.width / image.width).let { across -> (size.height / image.height).let { down -> if (fit) minOf(across, down) else maxOf(across, down) } }
         val seen = IntSize((size.width / scale).roundToInt().coerceAtMost(image.width), (size.height / scale).roundToInt().coerceAtMost(image.height))

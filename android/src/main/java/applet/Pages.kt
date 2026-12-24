@@ -140,7 +140,7 @@ private fun Everyone(desk: Desk, edit: Boolean) = Group {
 
 /** Every menu. Each closes before what it chose begins. */
 @Composable
-fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }) { sheet ->
+fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sheet == Sheets.Talk && desk.player.thread != null) desk.player.thread = null else desk.sheet = null }, { Said(desk.app, desk) }) { sheet ->
     val player = desk.player
     val close = { desk.sheet = null }
     when (sheet) {
@@ -210,7 +210,12 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }) { sheet ->
             }
         }
         is Sheets.Save -> SaveSheet(desk, sheet.id)
-        Sheets.Talk -> Box(Modifier.fillMaxWidth().height(520.dp)) { Comments(desk, player.about.value) }
+        Sheets.Talk -> {
+            DisposableEffect(Unit) { onDispose { player.thread = null } }
+            if (player.thread == null) SheetTitle("Comments", player.about.value?.optString("commentCount").orEmpty())
+            else Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(Glyph.BACK, "Back to the comments") { player.thread = null }; Label("Replies", Modifier.semantics { heading() }, 17, weight = FontWeight.Bold) }
+            Box(Modifier.fillMaxWidth().height(520.dp)) { Comments(desk, player.about.value) }
+        }
     }
 }
 
@@ -219,7 +224,8 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }) { sheet ->
 private fun SaveSheet(desk: Desk, id: String) {
     val known = remember(id) { desk.around.info("saves:$id") }
     var late by remember { mutableStateOf(false) }
-    LaunchedEffect(id) { if (!desk.actions.playlists(id)) late = true }
+    var tries by remember { mutableIntStateOf(0) }
+    LaunchedEffect(id, tries) { late = false; if (!desk.actions.playlists(id)) late = true }
     DisposableEffect(id) { onDispose { desk.scope.launch { desk.around.tell("savesDone") } } }
     SheetTitle("Save", desk.player.title)
     val lists = known.value?.optJSONArray("items").objects()
@@ -229,6 +235,6 @@ private fun SaveSheet(desk: Desk, id: String) {
         val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
         Line(Glyph.LIST, one.optString("title"), when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }, on) { desk.actions.save(id, list, told, !on) }
     }
-    if (lists.isEmpty()) if (late) Label("Your playlists did not open.", Modifier.padding(Gutter), color = muted) else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
+    if (lists.isEmpty()) if (late) Line(Glyph.LIST, "Your playlists did not open", "Try again") { tries++ } else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
     Line(Glyph.WEB, "Make a playlist", "On YouTube's own page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
 }

@@ -11,6 +11,18 @@ interface Saved { id: string; title: string; privacy: string; on: boolean }
 let known: { video: string; items: Saved[] } = { video: '', items: [] };
 const tell = () => info(`saves:${known.video}`, { items: known.items });
 
+/** One playlist of the list a Short opens. Its two sides carry the change that a press on each would make. */
+function shortRow(one: Json, video: string): Saved[] {
+  const edits = all(one, 'playlistEditEndpoint');
+  const adds = edits.find(edit => (edit.actions as Json[] | undefined)?.some(act => act.addedVideoId === video));
+  const row = all(one.defaultListItem, 'listItemViewModel')[0];
+  if (!adds || !row) return [];
+  return [{
+    id: String(adds.playlistId), title: text(row.title), privacy: text(row.subtitle).toUpperCase(),
+    on: (one.initialState as Json | undefined)?.isToggled === true,
+  }];
+}
+
 /** YouTube's answer when its list of playlists opens, or when the video goes in or out of one. */
 export function saves({ kind, status, body, asked }: Answer) {
   const video = current();
@@ -21,6 +33,11 @@ export function saves({ kind, status, body, asked }: Answer) {
       id: String(one.playlistId), title: text(one.title), privacy: String(one.privacy ?? ''), on: one.containsSelectedVideos === 'ALL',
     })).slice(0, 200) };
     tell();
+  } else if (kind === 'get_panel') {
+    const items = all(body.content, 'toggleableListItemViewModel').flatMap(one => shortRow(one, video));
+    if (!items.length) return;
+    known = { video, items: items.slice(0, 200) };
+    tell();
   } else if (kind === 'browse/edit_playlist' && known.video === video && body.status !== 'STATUS_FAILED') {
     const list = known.items.find(one => one.id === asked?.playlistId);
     const act = (asked?.actions as Json[] | undefined)?.find(one => (one.addedVideoId ?? one.removedVideoId) === video);
@@ -30,7 +47,9 @@ export function saves({ kind, status, body, asked }: Answer) {
   }
 }
 
-const rows = () => [...document.querySelectorAll<HTMLElement>('button.playlist-add-to-option')];
+// A video's list and a Short's list are drawn differently. The menu before a Short's list uses the same rows, without a state.
+const rows = () => [...document.querySelectorAll<HTMLElement>('button.playlist-add-to-option, bottom-sheet-container yt-list-item-view-model button')]
+  .filter(one => one.matches('.playlist-add-to-option') || /, (not )?selected$/i.test(one.getAttribute('aria-label') ?? ''));
 
 /** One playlist in the website's open list, but only when it still has the name that belongs there. */
 export function rowOf(video: string, list: string): { element: HTMLElement; on: boolean } | null {
@@ -50,9 +69,9 @@ export const saveControls = {
   /** Opens the website's list of playlists one step at a time, and says whether it is there. */
   saves: ({ id }: { id: string }) => {
     if (id !== current()) return { ready: false };
-    if (rows().length && known.video === id) return { ready: true };
+    if (rows().length) return { ready: known.video === id };
     // Each step takes the website a moment, and a second press would undo it.
-    const save = pressable(/^save$/i);
+    const save = pressable(/^save( to playlist)?$/i);
     const step = save ?? pressable(/^more actions$/i);
     const name = save ? 'save' : 'menu';
     if (step && (pressed.name !== name && !(pressed.name === 'save' && Date.now() - pressed.at < 5000) || Date.now() - pressed.at > 5000)) {
