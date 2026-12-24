@@ -1,0 +1,37 @@
+{
+  "appletId": "youtube.com",
+  "revision": "1",
+  "target": "kotlin",
+  "entry": "MainActivity",
+  "origins": [
+    "https://m.youtube.com"
+  ],
+  "contexts": [
+    {
+      "id": "main",
+      "startUrl": "https://m.youtube.com/",
+      "lazy": false
+    }
+  ],
+  "routes": [
+    "home"
+  ],
+  "pageModule": "reader.js",
+  "capabilities": [
+    "diagnostics"
+  ],
+  "feeds": {
+    "page": {
+      "context": "main",
+      "fields": {
+        "title": "string",
+        "body": "string",
+        "link": "string",
+        "linkLabel": "string"
+      }
+    }
+  },
+  "commands": {},
+  "services": [],
+  "classification": "memory"
+}

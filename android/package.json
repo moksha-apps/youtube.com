@@ -1,0 +1,10 @@
+{
+  "name": "youtube-moksha",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "build": "node tools/moksha.mjs build --runtime embedded",
+    "build:lite": "node tools/moksha.mjs build --runtime shared",
+    "check": "node tools/moksha.mjs check"
+  }
+}
