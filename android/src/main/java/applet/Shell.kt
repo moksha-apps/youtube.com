@@ -1,0 +1,217 @@
+package applet
+
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+
+internal val TopHeight = 56.dp
+
+@Composable
+internal fun px(value: Int): Dp = with(LocalDensity.current) { value.toDp() }
+
+/** The applet's pages. The picture of a video lies above this, in a view of its own, and [Controls] above that. */
+@Composable
+fun Shell(app: App) {
+    val desk = app.desk
+    Box(Modifier.fillMaxSize().background(paper)) {
+        if (desk != null) {
+            key(desk) { Screens(desk) }
+            Said(app, desk)
+            SheetOf(desk)
+        }
+    }
+}
+
+/** 1 when the video's page is away, 0 when it fills the window. Read it only while drawing. */
+private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> 1f }
+
+@Composable
+private fun BoxScope.Screens(desk: Desk) {
+    val frame = LocalFrame.current
+    val player = desk.player
+    val small = player.stage == Stage.WATCH || player.stage == Stage.MINI
+    val low = frame.bottom + frame.tabs
+    // Home first, then the page that plays, so that opening a video is quick and the first list is not slower for it.
+    LaunchedEffect(Unit) {
+        snapshotFlow { desk.feeds.list("/").known }.collect { if (it) { delay(1_500); player.prepare() } }
+    }
+    val content = @Composable {
+        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            val place = desk.place
+            if (desk.tab != Tab.SHORTS && place !is Place.Search) TopBar(desk, place)
+            AnimatedContent(place, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) using null }, label = "place") { at ->
+                val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + 12.dp)
+                when (at) {
+                    is Place.Page -> if (desk.tab != Tab.SHORTS || at.path != "/shorts") PageScreen(desk, at, room) else Spacer(Modifier.fillMaxSize().background(Color.Black))
+                    is Place.Search -> SearchScreen(desk, at, room)
+                    is Place.Settings -> SettingsScreen(desk, at, room)
+                    is Place.People -> PeopleScreen(desk, at, room)
+                }
+            }
+        }
+    }
+    val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
+    // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
+    if (player.stage == Stage.WATCH || small && !hidden) WatchPage(desk, Modifier.graphicsLayer {
+        translationY = away(player) * (size.height - low - frame.mini)
+        alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
+    })
+    if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low)).graphicsLayer { alpha = ((away(player) - .4f) / .6f).coerceIn(0f, 1f); translationY = if (away(player) == 0f) size.height * 4 else 0f })
+    TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height })
+}
+
+@Composable
+private fun TopBar(desk: Desk, place: Place) {
+    val frame = LocalFrame.current
+    val name = when (place) {
+        is Place.Page -> if (place.path == "/") "Home" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
+        is Place.Settings -> "Settings"
+        is Place.People -> "Accounts"
+        is Place.Search -> ""
+    }
+    Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
+        Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 24, weight = FontWeight.Bold, lines = 1)
+        if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
+        if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }
+    }
+}
+
+/** The account in use, as a picture or a letter. */
+@Composable
+fun Face(person: Person, modifier: Modifier = Modifier, size: Dp = 32.dp, press: (() -> Unit)? = null) {
+    val touch = if (press == null) Modifier else Modifier.clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Accounts" }
+    Box(modifier.size(size.coerceAtLeast(if (press == null) size else 40.dp)).clip(CircleShape).then(touch), Alignment.Center) {
+        if (person.avatar.isNotEmpty()) Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape)
+        else Box(Modifier.size(size).background(surface, CircleShape), Alignment.Center) { Icon(Glyph.PERSON, color = muted, size = size * .6f) }
+    }
+}
+
+@Composable
+private fun TabBar(desk: Desk, modifier: Modifier) {
+    val frame = LocalFrame.current
+    // Under a Short the bar is black like the picture, so both read as one screen.
+    val black = desk.tab == Tab.SHORTS
+    Column(modifier.fillMaxWidth().background(if (black) Color.Black else card).pointerInput(Unit) { detectTapGestures { } }) {
+        if (!black) Divider()
+        Row(Modifier.fillMaxWidth().height(px(frame.tabs)).selectableGroup(), Arrangement.SpaceEvenly) {
+            for (tab in desk.tabs) {
+                val on = tab == desk.tab
+                val tint = if (black) Color.White.copy(alpha = if (on) 1f else .65f) else if (on) accent else muted
+                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
+                    Icon(tab.glyph, color = tint)
+                    Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+                }
+            }
+        }
+        Spacer(Modifier.height(px(frame.bottom)))
+    }
+}
+
+/** Opens the small bar on a tap or a swipe up, and ends the video on a swipe down. */
+internal fun Modifier.miniTouch(player: Player): Modifier = pointerInput(player) { detectTapGestures { player.unfold() } }.pointerInput(player) {
+    var moved = 0f
+    detectVerticalDragGestures(onDragStart = { moved = 0f }, onDragEnd = { if (moved < -24.dp.toPx()) player.unfold() else if (moved > 24.dp.toPx()) player.close() }) { change, by -> change.consume(); moved += by }
+}
+
+@Composable
+private fun MiniBar(desk: Desk, modifier: Modifier) {
+    val frame = LocalFrame.current
+    val player = desk.player
+    val now = player.now
+    val line = accent
+    Row(modifier.fillMaxWidth().height(px(frame.mini)).background(card).drawWithContent {
+        drawContent()
+        drawRect(colorOf(desk).line, size = size.copy(height = 1f))
+        if (!now.live && now.duration > 0) drawRect(line, androidx.compose.ui.geometry.Offset(0f, size.height - 2.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
+    }.miniTouch(player).semantics { onClick("Open the video") { player.unfold(); true } }, verticalAlignment = Alignment.CenterVertically) {
+        // The picture itself lies above this.
+        Spacer(Modifier.width(px(frame.mini * 16 / 9)))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Label(player.title, size = 14, weight = FontWeight.Medium, lines = 1)
+            Label(player.by, size = 12, color = muted, lines = 1)
+        }
+        IconButton(if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play") { player.toggle() }
+        IconButton(Glyph.CLOSE, "Close the video") { player.close() }
+    }
+}
+
+private fun colorOf(desk: Desk) = desk.app.palette
+
+/** A short message above the tabs. */
+@Composable
+private fun BoxScope.Said(app: App, desk: Desk) {
+    val frame = LocalFrame.current
+    val told = app.told
+    var last by remember { mutableStateOf(told) }
+    if (told != null) last = told
+    LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
+    val room = frame.bottom + if (desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
+    AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room)), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
+        Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)
+            val action = last?.action.orEmpty()
+            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { last?.run?.invoke(); app.told = null }.padding(horizontal = 12.dp), Alignment.Center) {
+                Label(action, size = 14, color = colors.highlight.takeIf { !colors.dark } ?: colors.accent.let { MokshaLight.accent }, weight = FontWeight.Bold)
+            }
+        }
+    }
+}
+
+/** Lies over everything for as long as it is not proven whose page is open. */
+@Composable
+fun Cover(app: App) {
+    val frame = LocalFrame.current
+    Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
+        when (val state = app.state) {
+            is State.Opening -> {
+                Row(Modifier.fillMaxWidth().height(TopHeight).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                    Label("Home", Modifier.weight(1f), 24, weight = FontWeight.Bold)
+                    Face(state.person)
+                }
+                CardBones(3)
+            }
+            is State.SigningIn -> Middle("Sign in with Google", "Google's own page opens here. This applet never sees your password.") {
+                if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
+                Others(app, state.person)
+            }
+            is State.Expired -> Middle("Signed out", "YouTube asks ${state.person.name.ifEmpty { "this account" }} to sign in again.") {
+                Action("Sign in again", tone = Tone.MAIN) { app.signInAgain() }
+                Others(app, state.person)
+            }
+            is State.Broken -> Middle("YouTube did not open", "Check the connection and try again.") {
+                Action("Try again", tone = Tone.MAIN) { app.retry() }
+                Others(app, state.person)
+            }
+            is State.Open -> Unit
+        }
+    }
+}
+
+@Composable
+private fun Middle(title: String, detail: String, actions: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) { Blank(title, detail, actions) }
+
+@Composable
+private fun Others(app: App, person: Person) {
+    val next = app.people.all.firstOrNull { it.handle != person.handle } ?: Person.GUEST
+    if (!person.guest) Action(if (next.guest) "Use as guest" else "Use ${next.name}") { app.switch(next) }
+}

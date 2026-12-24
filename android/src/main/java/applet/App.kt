@@ -1,0 +1,241 @@
+package applet
+
+import android.app.Activity
+import android.content.Context
+import android.util.Log
+import androidx.compose.runtime.*
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.client.SessionSignal
+import computer.nirvana.moksha.runtime.WebsiteSheet
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+
+enum class Theme(val title: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("Moksha light") }
+
+/** What the window shows. [Open] is the only one with anybody's rows in it. */
+sealed interface State {
+    data class Opening(val person: Person) : State
+    data class SigningIn(val person: Person) : State
+    data class Open(val desk: Desk) : State
+    data class Expired(val person: Person) : State
+    data class Broken(val person: Person) : State
+}
+
+data class Told(val text: String, val action: String = "", val at: Long = System.nanoTime(), val run: () -> Unit = {})
+
+/** One open session with the website, in the browser profile of one person. */
+class Live(val session: Session, val person: Person, scope: CoroutineScope) {
+    val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
+    val main = Proof(session, MAIN, this.scope)
+    val playing = Proof(session, PLAYER, this.scope)
+    /** pending, guest or ready, as the page that browses says. */
+    val phase = MutableStateFlow("pending")
+    val guest get() = phase.value == "guest"
+    var website by mutableStateOf(false)
+    internal var asked = false
+}
+
+/** The whole applet: who is using it, how it looks, and the one session that is open. */
+@Stable
+class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
+    private val store = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
+    val people = People(activity)
+    private val look = mutableStateOf(runCatching { Theme.valueOf(store.getString("theme", "SYSTEM")!!) }.getOrDefault(Theme.SYSTEM))
+    var theme: Theme
+        get() = look.value
+        set(value) { look.value = value; store.edit().putString("theme", value.name).apply() }
+    var night by mutableStateOf(false)
+    val palette: Palette get() = when (theme) { Theme.SYSTEM -> if (night) Dark else Light; Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
+
+    var state by mutableStateOf<State>(State.Opening(people.current))
+        private set
+    val desk: Desk? get() = (state as? State.Open)?.desk
+    var live: Live? = null
+        private set
+    var told by mutableStateOf<Told?>(null)
+    private var opening: Job? = null
+    /** Who was in use before somebody started to add an account. */
+    private var before = people.current
+
+    fun tell(text: String, action: String = "", run: () -> Unit = {}) { told = Told(text, action, run = run) }
+
+    fun begin() { scope.launch { if (first) { first = false; sweep() }; enter(people.current) } }
+
+    /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
+    private suspend fun sweep() {
+        for (handle in people.gone) try { if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle)) people.erased(handle) }
+            catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
+    }
+    fun add() { before = people.current; val fresh = people.fresh(); people.started(fresh); enter(fresh, adding = true) }
+    fun switch(person: Person) { if (person.handle != live?.person?.handle || state !is State.Open) { people.current = person; enter(person) } }
+    fun retry() = enter(live?.person ?: people.current)
+    fun signInAgain() { live?.let { live -> state = State.SigningIn(live.person); live.scope.launch { signIn(live) } } }
+
+    /** Forgets an account on this phone. Nothing changes at Google. */
+    fun remove(person: Person) {
+        people.remove(person)
+        owners(person).forEach { owner -> Images.erase(activity.cacheDir, owner); activity.deleteSharedPreferences(settings(owner, person)) }
+        store.edit().remove("owners ${person.handle}").apply()
+        if (live?.person?.handle == person.handle) switch(people.all.firstOrNull() ?: Person.GUEST)
+        tell("Removed from this phone")
+    }
+
+    /** The scopes that were ever used in a profile: one for each channel. */
+    private fun owners(person: Person) = store.getStringSet("owners ${person.handle}", emptySet()).orEmpty()
+
+    /** Closes one person's session completely before another opens, so two people are never open at once. */
+    private fun enter(person: Person, adding: Boolean = false) {
+        opening?.cancel()
+        desk?.close()
+        state = State.Opening(person)
+        val last = live
+        live = null
+        last?.scope?.cancel()
+        stand().clear()
+        last?.session?.close()
+        opening = scope.launch {
+            var opened: Session? = null
+            try {
+                withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
+                opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
+                val now = Live(opened, person, scope)
+                live = now
+                opened.onSignal { signal -> now.scope.launch { react(now, signal) } }
+                stand().hold(now)
+                now.scope.launch { opened.follow(MAIN, "session") { now.phase.value = it.optString("phase", "pending") } }
+                now.scope.launch { settle(now, adding) }
+                now.scope.launch { now.main.held.collect { if (it != null) admit(now, it.owner) } }
+                opened.failure.collect { if (it != null) { Log.w("applet", "session ended ${it.code}"); broken(now) } }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                Log.w("applet", "session did not open", failure)
+                opened?.close()
+                state = State.Broken(person)
+            }
+        }
+    }
+
+    private fun broken(now: Live) {
+        if (live !== now) return
+        desk?.close()
+        state = State.Broken(now.person)
+    }
+
+    /** Waits until the page knows who it is for, and then opens that person's things or asks them to sign in. */
+    private suspend fun settle(now: Live, adding: Boolean) {
+        val phase = withTimeoutOrNull(45_000) { now.phase.first { it != "pending" } } ?: return broken(now)
+        if (phase == "guest" && !now.person.guest) {
+            if (adding) { state = State.SigningIn(now.person); signIn(now) } else state = State.Expired(now.person)
+        } else if (now.main.take() == null && live === now && !now.website) broken(now)
+    }
+
+    /** Google's own pages, in front, in a profile that nobody else uses. */
+    private suspend fun signIn(now: Live) {
+        now.asked = true
+        now.main.resting = true
+        try {
+            now.session.loadPath(MAIN, "/signin?next=%2F")
+            now.session.showWebsite(MAIN, WebsiteSheet("Sign in", "accounts.google.com", stand().paint(palette.paper), stand().paint(palette.accent), "/"))
+            // Google sometimes sends the person to an address of its own, so the signed-in page counts too.
+            now.scope.launch {
+                now.phase.first { it == "ready" }
+                if (live === now && now.asked) runCatching { now.session.showWebsite(MAIN, false) }
+            }
+        } catch (failure: ClientFailure) {
+            Log.w("applet", "sign-in did not open ${failure.code}")
+            broken(now)
+        }
+    }
+
+    private suspend fun react(now: Live, signal: SessionSignal) {
+        if (live !== now) return
+        when (signal) {
+            is SessionSignal.Account -> if (!signal.verified) (if (signal.context == PLAYER) now.playing else now.main).lost()
+            is SessionSignal.Website -> {
+                if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.away = signal.visible; if (!signal.visible) now.playing.lost(); return }
+                now.website = signal.visible
+                now.main.resting = signal.visible
+                if (signal.visible) desk?.player?.pause()
+                else if (now.asked) returned(now)
+                else now.main.lost()
+            }
+            else -> Unit
+        }
+    }
+
+    /** Back from Google's pages. The person has signed in, or has changed their mind. */
+    private suspend fun returned(now: Live) {
+        now.asked = false
+        delay(400)
+        val phase = withTimeoutOrNull(25_000) {
+            var last = now.phase.first { it != "pending" }
+            // The page that was there before still says nobody is signed in, until the new one has loaded.
+            for (turn in 1..12) { if (last == "ready") break; delay(500); last = now.phase.first { it != "pending" } }
+            last
+        }
+        if (live !== now) return
+        if (phase == "ready" && now.main.take() != null) { now.session.flushProfile(); return }
+        if (people.all.none { it.handle == now.person.handle }) enter(before) else state = State.Expired(now.person)
+    }
+
+    /** Opens the things of the proven account. The same account keeps what it had open. */
+    private fun admit(now: Live, owner: String) {
+        if (live !== now || desk?.owner == owner) return
+        desk?.close()
+        val person = now.person
+        val scopes = store.getStringSet("owners ${person.handle}", emptySet()).orEmpty()
+        if (owner !in scopes) store.edit().putStringSet("owners ${person.handle}", scopes + owner).apply()
+        if (!now.guest && !person.guest) { if (people.all.none { it.handle == person.handle }) people.keep(person); people.current = person }
+        val next = Desk(this, now, owner, activity)
+        state = State.Open(next)
+        if (!now.guest) next.scope.launch {
+            val page = next.feeds.info("page:/feed/library")
+            launch {
+                snapshotFlow { page.value?.optJSONObject("head") }.collect { head ->
+                    val name = head?.optString("title").orEmpty()
+                    if (name.isNotEmpty() && !person.guest) people.keep(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar")))
+                }
+            }
+            delay(3_500)
+            next.load(Place.Page("/feed/library"))
+        }
+    }
+
+    fun visible(shown: Boolean) {
+        val now = live ?: return
+        for (proof in listOf(now.main, now.playing)) {
+            proof.resting = !shown || proof === now.main && now.website
+            if (shown && !proof.resting && desk != null && (proof === now.main || stand().playerHeld)) proof.lost()
+        }
+        if (!shown) { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
+    }
+
+    /** YouTube's own list of the channels of this Google account. Another channel is another owner, with its own things. */
+    fun channels() = website("/channel_switcher", "Choose a channel")
+
+    /** The website itself, at the same place, for whatever the applet does not do. */
+    fun website(path: String, title: String) {
+        val now = live ?: return
+        desk?.player?.pause()
+        now.scope.launch {
+            runCatching {
+                now.session.loadPath(MAIN, path)
+                now.session.showWebsite(MAIN, WebsiteSheet(title, "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
+            }
+        }
+    }
+
+    /** Any other address, in a browser that knows nothing of this session. */
+    fun browse(url: String) { live?.let { now -> now.scope.launch { runCatching { now.session.openLink(MAIN, url) }.onFailure { tell("This link did not open") } } } }
+
+    /** Ends what is open before the window goes. */
+    fun end() { desk?.close(); live?.session?.close(); live = null }
+
+    companion object {
+        fun settings(owner: String, person: Person) = "desk-${digest(owner + person.handle)}"
+        /** Once in each process. */
+        private var first = true
+    }
+}

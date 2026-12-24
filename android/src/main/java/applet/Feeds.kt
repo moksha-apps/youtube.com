@@ -1,0 +1,155 @@
+package applet
+
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.contracts.Bounds
+import computer.nirvana.moksha.contracts.Query
+import computer.nirvana.moksha.sdk.FeedState
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import org.json.JSONObject
+
+/** One list of the website, joined from the parts the page sends. YouTube's order is kept. */
+@Stable
+class Listing(val key: String) {
+    var rows by mutableStateOf<List<Entry>>(emptyList())
+        internal set
+    /** An answer has come, so an empty list is really empty. */
+    var known by mutableStateOf(false)
+        internal set
+    var more by mutableStateOf(false)
+        internal set
+    var loading by mutableStateOf(false)
+        internal set
+    /** "", "limit", "changed", "account" or "failed". */
+    var problem by mutableStateOf("")
+        internal set
+    internal var run = ""
+    internal var held = 0
+    internal var waiting: Job? = null
+}
+
+/** One record of the website, such as what it says about a video. Null until it has been read. */
+@Stable
+class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null); internal set }
+
+/** What one page of the website holds for the proven [owner]. Rows of anybody else are never taken. */
+class Feeds(private val session: Session, private val context: String, private val owner: String, private val proof: Proof, private val scope: CoroutineScope) {
+    private val lists = LinkedHashMap<String, Listing>()
+    private val infos = LinkedHashMap<String, Info>()
+    private val watches = HashMap<String, Job>()
+    private val reading = Semaphore(3)
+
+    fun list(key: String): Listing = lists.getOrPut(key) {
+        Listing(key).also { list -> watches[key] = scope.launch { reopen("timeline", key) { update(list, it) } } }
+    }
+
+    fun info(key: String): Info = infos.getOrPut(key) {
+        Info(key).also { info -> watches["info $key"] = scope.launch { reopen("info", key) { if (info.value?.toString() != it.toString()) info.value = it; true } } }
+    }
+
+    fun forget(key: String) {
+        lists.remove(key)?.waiting?.cancel()
+        infos.remove(key)
+        watches.remove(key)?.cancel()
+        watches.remove("info $key")?.cancel()
+    }
+
+    /** Asks the page for something that comes back through this list. */
+    fun ask(list: Listing, control: String, arguments: JSONObject) {
+        if (list.loading) return
+        list.loading = true
+        list.problem = ""
+        list.waiting = scope.launch {
+            val started = tell(control, arguments)
+            if (started?.optBoolean("started") != true && !list.known) {
+                // The page may still be on its way.
+                for (turn in 1..30) { delay(400); if (tell(control, arguments)?.optBoolean("started") == true) break }
+            }
+            delay(20_000)
+            list.loading = false
+            if (!list.known || list.more) list.problem = "failed"
+        }
+    }
+
+    suspend fun tell(control: String, arguments: JSONObject = JSONObject()): JSONObject? =
+        try { session.control(context, control, arguments, Json) { JSONObject(it) } } catch (_: ClientFailure) { null }
+
+    /** Follows one record. The host ends a private watch when the page moves, so each new proof opens it again. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun reopen(feed: String, key: String, take: suspend (JSONObject) -> Boolean) = proof.held.collectLatest { held ->
+        if (held == null || held.owner != owner) return@collectLatest
+        for (wait in WAITS) {
+            try {
+                session.observe(query(feed, key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                    watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.mapLatest { state ->
+                        (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let { take(it.optJSONObject("value") ?: it) } != false
+                    }.firstOrNull { !it }
+                }
+            } catch (e: ClientFailure) { }
+            delay(wait)
+        }
+    }
+
+    /** False when some of its rows could not be read. */
+    private suspend fun update(list: Listing, meta: JSONObject): Boolean {
+        val run = meta.getString("run")
+        val parts = meta.getInt("batches")
+        val fresh = run != list.run
+        val from = if (fresh) 0 else list.held
+        val added = coroutineScope { (from until parts).map { async { read("${list.key}/$run/$it") } }.awaitAll() }
+        if (added.any { it == null }) return false
+        val rows = added.flatMap { it!! }
+        if (fresh || rows.isNotEmpty()) {
+            val before = if (fresh) emptyList() else list.rows
+            list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key } }
+        }
+        list.run = run
+        list.held = parts
+        list.more = meta.optBoolean("more")
+        list.problem = meta.optString("problem")
+        list.known = list.known || list.problem.isEmpty()
+        list.waiting?.cancel()
+        list.loading = false
+        return true
+    }
+
+    private suspend fun read(key: String): List<Entry>? = reading.withPermit {
+        try {
+            session.observe(query("batch", key), Bounds(0, 150)) { it }.use { watch ->
+                withTimeoutOrNull(6_000) {
+                    val state = watch.states.first { it is FeedState.Closed || it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size >= it.total }
+                    if (state !is FeedState.Rows) null else withContext(Dispatchers.Default) { Read.rows(state.items.map { it.id to JSONObject(it.value) }) }
+                }
+            }
+        } catch (_: ClientFailure) { null }
+    }
+
+    private fun query(feed: String, key: String) =
+        Query(context, if (context == PLAYER) "player" + feed.replaceFirstChar(Char::uppercase) else feed, mapOf("feedKey" to key), "account", emptyList(), "private")
+
+    private companion object { val WAITS = listOf(300L, 700L, 1_500L, 3_000L, 8_000L, 8_000L, 8_000L) }
+}
+
+const val MAIN = "main"
+const val PLAYER = "player"
+
+/** Follows a record that says nothing about the person. It stays open while the website moves. */
+internal suspend fun Session.follow(context: String, feed: String, take: suspend (JSONObject) -> Unit) {
+    while (true) {
+        try {
+            observe(Query(context, feed, emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
+                    (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let { take(it.optJSONObject("value") ?: it) }
+                }
+            }
+        } catch (_: ClientFailure) { }
+        delay(500)
+    }
+}

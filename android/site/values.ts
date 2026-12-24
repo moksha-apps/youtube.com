@@ -1,0 +1,100 @@
+/** Anything YouTube sends. Its shape changes without notice, so every read allows for a missing part. */
+export type Json = any;
+
+export const text = (value: Json): string => {
+  if (value == null) return '';
+  if (typeof value === 'string') return value;
+  if (typeof value.content === 'string') return value.content;
+  if (typeof value.simpleText === 'string') return value.simpleText;
+  if (Array.isArray(value.runs)) return value.runs.map((run: Json) => run?.text ?? '').join('');
+  return '';
+};
+
+/** The first value under `key`, however deep. For parts YouTube wraps differently from page to page. */
+export function find(node: Json, key: string, depth = 14): Json {
+  if (!node || typeof node !== 'object' || depth < 0) return undefined;
+  if (!Array.isArray(node) && node[key] !== undefined) return node[key];
+  for (const part of Object.values(node)) {
+    const found = find(part, key, depth - 1);
+    if (found !== undefined) return found;
+  }
+  return undefined;
+}
+
+export function all(node: Json, key: string, into: Json[] = [], depth = 18): Json[] {
+  if (!node || typeof node !== 'object' || depth < 0) return into;
+  if (!Array.isArray(node) && node[key] !== undefined) into.push(node[key]);
+  for (const part of Object.values(node)) all(part, key, into, depth - 1);
+  return into;
+}
+
+/** The smallest picture at least `width` wide, or the widest there is. */
+export function picture(value: Json, width: number): string {
+  const sources: Json[] = value?.sources ?? value?.thumbnails ?? value?.image?.sources ?? [];
+  let best: Json;
+  for (const source of sources) {
+    if (!source?.url) continue;
+    const wide = source.width ?? 0;
+    if (!best || (best.width ?? 0) < width ? wide >= (best?.width ?? 0) : wide >= width && wide < best.width) best = source;
+  }
+  const url = String(best?.url ?? '');
+  return url.startsWith('//') ? `https:${url}` : url;
+}
+
+/** Leaves out empty fields, since a record that crosses to the screen has a size limit. */
+export function trim<T extends Json>(value: T): T {
+  for (const key of Object.keys(value as object)) {
+    const part = (value as Json)[key];
+    if (part === undefined || part === null || part === '' || part === false || Array.isArray(part) && !part.length) delete (value as Json)[key];
+  }
+  return value;
+}
+
+const ID = /^[\w-]{11}$/;
+export const isVideo = (id: unknown): id is string => typeof id === 'string' && ID.test(id);
+
+/** Where an endpoint leads: a path on YouTube, or a full address anywhere else. */
+export function target(endpoint: Json): string {
+  if (!endpoint) return '';
+  const at = endpoint.innertubeCommand ?? endpoint;
+  const watch = at.watchEndpoint;
+  if (watch?.videoId) {
+    const query = new URLSearchParams({ v: watch.videoId });
+    if (watch.playlistId) query.set('list', watch.playlistId);
+    if (watch.startTimeSeconds) query.set('t', `${watch.startTimeSeconds}`);
+    return `/watch?${query}`;
+  }
+  if (at.reelWatchEndpoint?.videoId) return `/shorts/${at.reelWatchEndpoint.videoId}`;
+  const url: string = at.urlEndpoint?.url ?? at.commandMetadata?.webCommandMetadata?.url ?? '';
+  if (at.browseEndpoint) return at.browseEndpoint.canonicalBaseUrl || (url.startsWith('/') ? url : at.browseEndpoint.browseId?.startsWith('UC') ? `/channel/${at.browseEndpoint.browseId}` : '');
+  if (!url) return '';
+  try {
+    const to = new URL(url, 'https://m.youtube.com');
+    if (to.pathname === '/redirect' && to.searchParams.get('q')) return to.searchParams.get('q')!;
+    if (to.hostname === 'm.youtube.com' || to.hostname === 'www.youtube.com' || to.hostname === 'youtube.com') return to.pathname + to.search;
+    return to.protocol === 'https:' || to.protocol === 'http:' ? to.href : '';
+  } catch { return ''; }
+}
+
+export interface Rich { text: string; links?: [number, number, string][] }
+
+/** Text with the links inside it, as start, length and where each leads. */
+export function rich(value: Json, max = 6000): Rich {
+  const whole = text(value);
+  const links: [number, number, string][] = [];
+  if (Array.isArray(value?.runs)) {
+    let at = 0;
+    for (const run of value.runs) {
+      const size = run?.text?.length ?? 0;
+      const to = target(run?.navigationEndpoint);
+      if (to) links.push([at, size, to]);
+      at += size;
+    }
+  }
+  for (const run of value?.commandRuns ?? []) {
+    const to = target(run?.onTap);
+    if (to) links.push([run.startIndex ?? 0, run.length ?? 0, to]);
+  }
+  const kept = links.filter(([start, size]) => start + size <= max).slice(0, 80);
+  return kept.length ? { text: whole.slice(0, max), links: kept } : { text: whole.slice(0, max) };
+}

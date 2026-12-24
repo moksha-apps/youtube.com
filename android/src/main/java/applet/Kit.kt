@@ -37,22 +37,24 @@ import kotlinx.coroutines.launch
 // The applet's shared pieces: colours, spacing, motion, controls and loading shapes.
 // Screens arrange these. Change the colours and shapes here to give the applet its own look.
 
-class Palette(val dark: Boolean, canvas: Long, background: Long, chip: Long,
-              text: Long, meta: Long, border: Long, highlight: Long) {
-    val paper = Color(canvas)
-    val card = Color(background)
-    val surface = Color(chip)
-    val ink = Color(text)
-    val muted = Color(meta)
-    val line = Color(border)
-    val accent = Color(highlight)
-    val onAccent = if (dark) Color(0xff0c1f1a) else Color.White
-}
+/** Every colour of one theme. Text on a filled button has its own colour, so each pair stays readable. */
+class Palette(val dark: Boolean, val paper: Color, val card: Color, val surface: Color, val ink: Color, val muted: Color, val line: Color,
+              val accent: Color, val onAccent: Color, val link: Color, val highlight: Color, val onHighlight: Color,
+              val pressed: Color, val disabled: Color, val onDisabled: Color, val error: Color, val skeleton: Color, val scrim: Color)
 
-internal val Light = Palette(false, 0xfff8f6ef, 0xffffffff, 0xffecebe3, 0xff242625, 0xff5f635f, 0xffe3e0d5, 0xff29534a)
-internal val Dark = Palette(true, 0xff141615, 0xff1e2120, 0xff2a2e2c, 0xffecefec, 0xffa3aaa6, 0xff323735, 0xff8fcdbd)
+internal val Light = Palette(false, Color(0xFFF8F8FA), Color(0xFFFFFFFF), Color(0xFFEFEFF4), Color(0xFF17171B), Color(0xFF555561), Color(0xFFDDDDE4),
+    Color(0xFF771D28), Color.White, Color(0xFFA03609), Color(0xFFF5D477), Color(0xFF24190A),
+    Color(0xFFEAE0E3), Color(0xFFE5E5EB), Color(0xFF585860), Color(0xFFAD1626), Color(0xFFE1E1E8), Color(0x66000000))
+internal val Dark = Palette(true, Color(0xFF111114), Color(0xFF202025), Color(0xFF2A2A31), Color(0xFFF6F6FA), Color(0xFFBABAC6), Color(0xFF404049),
+    Color(0xFFFFABB2), Color(0xFF2B090E), Color(0xFFFFAC77), Color(0xFFE9BC56), Color(0xFF211506),
+    Color(0xFF403039), Color(0xFF33333C), Color(0xFFB7B7C3), Color(0xFFFF999D), Color(0xFF35353D), Color(0x99000000))
+/** Moksha's own beige, maroon, orange and yellow. */
+internal val MokshaLight = Palette(false, Color(0xFFFDF6E3), Color(0xFFFFFBF0), Color(0xFFEEE8D5), Color(0xFF1E1419), Color(0xFF5E5157), Color(0xFFE0D9C3),
+    Color(0xFF5E1A14), Color.White, Color(0xFFB5410F), Color(0xFFD9A441), Color(0xFF22100C),
+    Color(0xFFF2E1C8), Color(0xFFE9E0CB), Color(0xFF62544B), Color(0xFFA12222), Color(0xFFE8DDC3), Color(0x661E1419))
 
 private val palettes = staticCompositionLocalOf { Light }
+internal val colors: Palette @Composable get() = palettes.current
 internal val paper: Color @Composable get() = palettes.current.paper
 internal val card: Color @Composable get() = palettes.current.card
 internal val surface: Color @Composable get() = palettes.current.surface
@@ -61,6 +63,7 @@ internal val muted: Color @Composable get() = palettes.current.muted
 internal val line: Color @Composable get() = palettes.current.line
 internal val accent: Color @Composable get() = palettes.current.accent
 internal val onAccent: Color @Composable get() = palettes.current.onAccent
+internal val link: Color @Composable get() = palettes.current.link
 
 @Composable
 fun Themed(palette: Palette, content: @Composable () -> Unit) =
@@ -104,7 +107,7 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
     }
     override fun ContentDrawScope.draw() {
         drawContent()
-        if (level.value > 0f) drawRect(currentValueOf(palettes).ink, alpha = .09f * level.value)
+        if (level.value > 0f) drawRect(currentValueOf(palettes).ink, alpha = .1f * level.value)
     }
 }
 
@@ -124,10 +127,9 @@ enum class Tone { MAIN, SOFT, PLAIN }
 /** One button for every action with words. MAIN is the one next step on a screen. */
 @Composable
 fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, enabled: Boolean = true, action: () -> Unit) {
-    val fill by animateColorAsState(when (tone) { Tone.MAIN -> accent; Tone.PLAIN -> Color.Transparent; Tone.SOFT -> surface }, Motion.quick())
-    val tint = when (tone) { Tone.MAIN -> onAccent; Tone.PLAIN -> accent; Tone.SOFT -> ink }
-    Box(modifier.graphicsLayer { alpha = if (enabled) 1f else .45f }
-        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(14.dp)).background(fill)
+    val fill by animateColorAsState(if (!enabled && tone != Tone.PLAIN) colors.disabled else when (tone) { Tone.MAIN -> accent; Tone.PLAIN -> Color.Transparent; Tone.SOFT -> surface }, Motion.quick())
+    val tint = if (!enabled) colors.onDisabled else when (tone) { Tone.MAIN -> onAccent; Tone.PLAIN -> accent; Tone.SOFT -> ink }
+    Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(14.dp)).background(fill)
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = if (tone == Tone.PLAIN) 12.dp else 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {
         Label(text, color = tint, weight = FontWeight.Medium, align = TextAlign.Center)
@@ -223,8 +225,9 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, content: @Composable ColumnSco
         }
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
+        val scrim = colors.scrim
         Box(Modifier.fillMaxSize()) {
-            Spacer(Modifier.fillMaxSize().drawBehind { drawRect(Color.Black, alpha = .5f * open.value) }
+            Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = scrim.alpha * open.value) }
                 .pointerInput(Unit) { detectTapGestures { dismiss() } })
             val shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
             Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth()
@@ -271,13 +274,13 @@ fun Loading(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -
 fun Bone(width: Float, modifier: Modifier = Modifier, size: Int = 15) {
     val height = with(LocalDensity.current) { (size * 1.35f).sp.toDp() }
     Box(modifier.fillMaxWidth(width).height(height), contentAlignment = Alignment.CenterStart) {
-        Spacer(Modifier.fillMaxWidth().height(height * .6f).background(line, RoundedCornerShape(5.dp)))
+        Spacer(Modifier.fillMaxWidth().height(height * .6f).background(colors.skeleton, RoundedCornerShape(5.dp)))
     }
 }
 
 @Composable
 fun BoneShape(width: Dp, height: Dp, modifier: Modifier = Modifier, shape: Shape = RoundedCornerShape(12.dp)) =
-    Spacer(modifier.size(width, height).background(line, shape))
+    Spacer(modifier.size(width, height).background(colors.skeleton, shape))
 
 /** A thin line for work that leaves the content in place. It always takes the same space. */
 @Composable
@@ -286,7 +289,7 @@ fun Working(active: Boolean, modifier: Modifier = Modifier, rail: Boolean = true
     LaunchedEffect(active) {
         if (active) { delay(250); shown.animateTo(1f, tween(150)) } else shown.animateTo(0f, tween(200))
     }
-    val color = accent
+    val color = link
     val edge = if (rail) line else Color.Transparent
     Box(modifier.fillMaxWidth().height(2.dp).drawBehind { drawRect(edge, Offset(0f, size.height - 1f), Size(size.width, 1f)) }) {
         if (active || shown.value > 0f) {

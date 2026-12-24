@@ -1,0 +1,141 @@
+import type { Control } from '@moksha/page';
+import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
+import { initialData, type Answer } from './network.ts';
+import { readPage, type Page } from './normalize.ts';
+import { accept, holds, info, reject, replies } from './store.ts';
+import type { Json } from './values.ts';
+
+const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
+const here = () => location.pathname + location.search;
+
+/** Which list each address of the website fills. */
+const names = new Map<string, string>();
+/** What each page said about itself, and the filter that is in use on it. */
+const facts = new Map<string, Json>();
+const filters = new Map<string, string>();
+/** Lists whose next answer takes the place of what they hold. */
+const replaced = new Set<string>();
+
+function publish(key: string, page: Page) {
+  const { head, chips, tabs } = page;
+  facts.set(key, { head, chips, tabs });
+  filters.delete(key);
+  replaced.delete(key);
+  info(`page:${key}`, facts.get(key));
+  accept(key, page.rows, page.more, false);
+}
+
+/** Moves the website inside its own document, the way its own links do. Nothing is loaded again. */
+export function go(path: string) {
+  if (here() === path) return;
+  history.pushState({}, '', path);
+  dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+}
+
+const allowed = (path: unknown): path is string => typeof path === 'string' && /^\/(?!\/)/.test(path) && new URL(path, ORIGIN).origin === ORIGIN;
+
+async function load(key: string, path: string) {
+  const owner = ownerId();
+  if (!owner) return reject(key, 'account');
+  let reply: Response;
+  try { reply = await fetch(path, { credentials: 'same-origin' }); }
+  catch { return reject(key, 'failed'); }
+  if (!reply.ok) return reject(key, reply.status === 429 ? 'limit' : 'failed');
+  const html = await reply.text();
+  // The website may have changed account while this was on its way.
+  if (ownerIn(html) !== owner || ownerId() !== owner) return reject(key, 'account');
+  const data = initialData(html);
+  if (!data) return reject(key, 'changed');
+  publish(key, readPage(data));
+}
+
+/** Lets the website ask for its next rows itself, by reaching the end of its own list. */
+async function more(key: string, path: string) {
+  const before = replies(key);
+  names.set(path, key);
+  const moved = here() !== path;
+  go(path);
+  const until = Date.now() + 12_000;
+  if (moved) await wait(500);
+  // The website forgets a filter when it leaves the page.
+  const filter = moved && filters.get(key);
+  if (filter) return chip(key, path, { text: filter });
+  while (Date.now() < until) {
+    if (replies(key) > before) return;
+    const end = document.scrollingElement ?? document.documentElement;
+    if (document.querySelector('ytm-continuation-item-renderer, .spinner')) {
+      end.scrollTop = Math.max(0, end.scrollHeight - innerHeight * 2.5);
+      await wait(60);
+      end.scrollTop = end.scrollHeight;
+    }
+    for (let turn = 0; turn < 12 && replies(key) <= before; turn++) await wait(100);
+  }
+  reject(key, 'failed');
+}
+
+const chipIn = (text: string) => [...document.querySelectorAll('chip-shape button')].find(one => (one as HTMLElement).innerText.trim() === text) as HTMLElement | undefined;
+
+/** Presses one of the website's own filters. */
+async function chip(key: string, path: string, { text }: Json) {
+  const before = replies(key);
+  names.set(path, key);
+  go(path);
+  const until = Date.now() + 12_000;
+  while (!chipIn(text) && Date.now() < until) await wait(100);
+  const found = chipIn(text);
+  if (!found) return reject(key, 'failed');
+  replaced.add(key);
+  found.click();
+  while (replies(key) <= before && Date.now() < until) await wait(100);
+  if (replies(key) <= before) { replaced.delete(key); return reject(key, 'failed'); }
+  filters.set(key, text);
+  const known = facts.get(key);
+  if (known) {
+    facts.set(key, { ...known, chips: known.chips.map((one: Json) => ({ ...one, on: one.text === text })) });
+    info(`page:${key}`, facts.get(key));
+  }
+}
+
+/** An answer to the page's own request for rows. */
+export function took(answer: Answer) {
+  const key = names.get(answer.path);
+  // The first rows of a list came with [load]. The website reads them again when it moves there.
+  if (answer.kind === 'page' || !key || !holds(key) || answer.path !== here()) return;
+  if (answer.status !== 200 || !answer.body) return reject(key, answer.status === 429 ? 'limit' : 'failed');
+  if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
+  const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
+  const page = readPage(answer.body);
+  if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
+}
+
+/** The button of the open channel's own page. A list on that page can hold buttons of other channels. */
+export const membership = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
+  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || one.innerText)) ?? null;
+
+const running = new Set<string>();
+/** The answer comes through the feeds, so that nothing private is returned by a control. */
+const once = (work: (key: string, path: string, rest: Json) => Promise<void>): Control => ({ key, path, ...rest }: { key: string; path: string }) => {
+  if (typeof key !== 'string' || !key || !allowed(path)) throw new Error('A list needs a name and an address');
+  const name = `${work.name} ${key}`;
+  if (running.has(name)) return { started: false };
+  running.add(name);
+  void work(key, path, rest).catch(() => reject(key, 'failed')).finally(() => running.delete(name));
+  return { started: true };
+};
+
+export const lists = {
+  load: once(load),
+  more: once(more),
+  chip: once(chip),
+  /** Home is already in the document the website started with, so it needs no request. */
+  first: ({ key }: { key: string }) => {
+    const data = (window as Json).ytInitialData;
+    if (here() !== '/' || !ownerId() || !data?.contents) return { started: false };
+    names.set('/', key);
+    publish(key, readPage(data));
+    return { started: true };
+  },
+  /** Goes to a channel, and says whether its button to subscribe is there yet. */
+  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!membership() }; },
+  go: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { at: here() }; },
+} satisfies Record<string, Control>;

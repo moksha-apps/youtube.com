@@ -1,0 +1,272 @@
+package applet
+
+import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.*
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.PagePlace
+import kotlinx.coroutines.*
+import org.json.JSONObject
+
+/** Where the picture is. MINI is the bar above the tabs. */
+enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
+/** What covers the list below the picture. */
+enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, QUEUE }
+
+/** What the website's player last said. [at] is this phone's clock, to count on from there. */
+@Immutable
+data class Now(val id: String = "", val state: String = "idle", val time: Double = 0.0, val duration: Double = 0.0, val buffered: Double = 0.0, val live: Boolean = false,
+               val start: Double = 0.0, val end: Double = 0.0, val head: Boolean = false, val ad: Boolean = false, val rate: Double = 1.0, val quality: String = "", val muted: Boolean = false,
+               val width: Int = 0, val height: Int = 0, val title: String = "", val by: String = "", val error: String = "", val at: Long = 0) {
+    val playing get() = state == "playing"
+    val busy get() = state == "buffering" || state == "opening"
+    fun time(clock: Long = SystemClock.elapsedRealtime()) = if (playing && !ad) (time + (clock - at) / 1000.0 * rate).coerceAtMost(if (live) end.coerceAtLeast(time) else duration.coerceAtLeast(time)) else time
+}
+
+@Immutable data class Offer(val id: String, val label: String, val playable: Boolean = true)
+@Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false)
+
+/**
+ * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
+ * It starts a video when the person chose one, when the queue they started moves on, or when they swipe to a Short.
+ */
+@Stable
+class Player(private val desk: Desk) {
+    private val live = desk.live
+    var stage by mutableStateOf(Stage.HIDDEN)
+        private set
+    /** 0 is the open page, 1 the small bar. A finger moves it, so it is not the same as [stage]. */
+    val folded = Animatable(1f)
+    /** Asked for by hand. A phone on its side fills the window in any case. */
+    var full by mutableStateOf(false)
+    var crop by mutableStateOf(false)
+    var panel by mutableStateOf(Panel.NONE)
+    /** The comment whose replies are open. */
+    var thread by mutableStateOf<Comment?>(null)
+    /** How far a finger has moved a Short, in pixels. */
+    var pull by mutableFloatStateOf(0f)
+    var picture by mutableStateOf(false)
+    var id by mutableStateOf("")
+        private set
+    var path by mutableStateOf("")
+        private set
+    /** What the row said, until the player knows more. */
+    var seed by mutableStateOf<Video?>(null)
+        private set
+    var now by mutableStateOf(Now())
+        private set
+    var choices by mutableStateOf(Choices())
+        private set
+    var problem by mutableStateOf("")
+        private set
+    /** The website's own page of the player is in front. */
+    var away by mutableStateOf(false)
+    val queue = mutableStateListOf<Video>()
+    /** Seconds until the next video starts by itself, or null. */
+    var countdown by mutableStateOf<Int?>(null)
+        private set
+    /** When the sleep timer pauses the video, by this phone's clock. 0 is never and -1 is at the end of the video. */
+    var sleep by mutableLongStateOf(0)
+        private set
+    private var sleeping: Job? = null
+    private var counting: Job? = null
+    private var starting: Job? = null
+    private var mounted = false
+    private var mountedState by mutableStateOf(false)
+    private var dressedFor = ""
+
+    /** The picture belongs to the video that was asked for. */
+    val shown by derivedStateOf { now.id == id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" || now.ad) }
+    val title: String get() = if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
+    val by: String get() = if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
+    val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
+    val about get() = desk.around.info("watch:$id")
+
+    init {
+        desk.scope.launch {
+            snapshotFlow { when { !mountedState || stage == Stage.HIDDEN -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
+                .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
+        }
+        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) share() else null }.collect { if (it != null) dress(it) } }
+    }
+
+    /** The picture's share of the page that plays, which is as large as the window. */
+    private fun share(): Double = desk.app.stand().frame.let { frame ->
+        if (frame.height == 0) 1.0 else (Stand.place(this, frame).height.toDouble() / Stand.page(this, frame)).coerceIn(.05, 1.0)
+    }
+    private suspend fun dress(share: Double) = desk.around.tell("dress", args("on" to true, "part" to share))
+
+    /** Loads the page that plays, so that the first video starts sooner. */
+    suspend fun prepare() {
+        if (mounted) return
+        mounted = true
+        desk.app.stand().holdPlayer(live)
+        mountedState = true
+        desk.scope.launch { live.session.follow(PLAYER, "playback", ::heard) }
+        desk.scope.launch { live.session.follow(PLAYER, "choices") { choices = choices(it) } }
+        live.playing.lost()
+    }
+
+    fun open(path: String, video: Video? = null, from: Double? = null) {
+        val next = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1) ?: return
+        if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
+        begin(next, path, video)
+        val before = stage
+        crop = false
+        stage = Stage.WATCH
+        desk.scope.launch { if (before == Stage.HIDDEN) folded.snapTo(1f); settle(0f) }
+        if (from != null) desk.scope.launch { snapshotFlow { now.playing && now.id == next }.collect { if (it) { seek(from); cancel() } } }
+    }
+
+    fun play(video: Video) = open(video.path + if (video.set.isNotEmpty()) "&list=${video.set}" else "", video)
+
+    private fun begin(next: String, path: String, video: Video?) {
+        counting?.cancel()
+        countdown = null
+        val same = next == id && now.id == next
+        this.path = path
+        seed = video ?: seed?.takeIf { it.id == next }
+        problem = ""
+        if (same && now.state != "ended" && now.state != "failed") { tell("play"); return }
+        id = next
+        thread = null
+        if (panel != Panel.QUEUE) panel = Panel.NONE
+        dressedFor = ""
+        starting?.cancel()
+        starting = desk.scope.launch {
+            prepare()
+            val end = SystemClock.elapsedRealtime() + 30_000
+            while (SystemClock.elapsedRealtime() < end) {
+                if (stage != Stage.SHORTS) dress(share())
+                if (desk.around.tell("open", args("path" to path))?.optBoolean("done") == true) break
+                delay(250)
+            }
+            while (SystemClock.elapsedRealtime() < end) { if (now.id == next && now.state != "opening" && now.state != "idle") return@launch; delay(200) }
+            if (id == next) problem = "This video is taking long to start"
+        }
+    }
+
+    fun again() { val (at, from) = path to seed; val was = id; id = ""; begin(was, at, from) }
+
+    private fun tell(control: String, vararg pairs: Pair<String, Any?>) { desk.scope.launch { desk.around.tell(control, args(*pairs)) } }
+
+    /** The button answers at once. The player's own word follows. */
+    fun toggle() { if (now.playing || now.busy) pause() else play() }
+    fun play() { counting?.cancel(); countdown = null; if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
+    fun pause() { if (stage == Stage.HIDDEN) return; if (now.playing) now = now.copy(time = now.time(), state = "paused"); tell("pause") }
+    fun seek(to: Double) {
+        val at = if (now.live) to.coerceIn(now.start, now.end) else to.coerceIn(0.0, now.duration.coerceAtLeast(0.0))
+        now = now.copy(time = at, at = SystemClock.elapsedRealtime())
+        tell("seek", "to" to at)
+    }
+    fun step(seconds: Int) = seek(now.time() + seconds)
+    fun edge() = tell("head")
+    fun rate(to: Double, keep: Boolean = true) { tell("rate", "to" to to); if (keep) desk.prefs.rate = "$to" }
+    fun quality(to: String) { desk.prefs.quality = to; tell("quality", "to" to to) }
+    fun captions(id: String) { desk.prefs.captions = id.isNotEmpty(); tell("captions", "id" to id) }
+
+    fun sleepIn(minutes: Int) {
+        sleeping?.cancel()
+        sleep = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60_000L else minutes.toLong()
+        if (minutes > 0) sleeping = desk.scope.launch { delay(minutes * 60_000L); pause(); sleep = 0; desk.app.tell("The sleep timer paused the video") }
+    }
+
+    private suspend fun heard(it: JSONObject) {
+        val before = now
+        now = Now(it.optString("id").takeIf { _ -> !it.isNull("id") }.orEmpty(), it.optString("state"), it.optDouble("time", 0.0), it.optDouble("duration", 0.0), it.optDouble("buffered", 0.0), it.optBoolean("live"),
+            it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
+            it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"),
+            // How old the news is, by the clock both sides share.
+            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000))
+        // The website moves to another Short, or to another video of a playlist, by itself.
+        if (stage == Stage.SHORTS && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null }
+        if (stage == Stage.HIDDEN && now.playing) tell("leave")
+        if (now.id != id || now.ad) return
+        if (now.playing && dressedFor != id) dressUp()
+        if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) ended()
+    }
+
+    /** The person's own speed, quality and captions, once for each video. */
+    private fun dressUp() {
+        dressedFor = id
+        problem = ""
+        if (stage == Stage.SHORTS) { tell("loop", "on" to true); return }
+        desk.prefs.rate.toDoubleOrNull()?.let { if (it != now.rate && !now.live) tell("rate", "to" to it) }
+        if (desk.prefs.quality.isNotEmpty()) tell("quality", "to" to desk.prefs.quality)
+        val video = id
+        desk.scope.launch {
+            // YouTube also shows captions by itself, after a start without sound.
+            withTimeoutOrNull(6_000) { while (choices.id != video || (if (desk.prefs.captions) choices.tracks.isEmpty() else choices.track.isEmpty())) delay(300) } ?: return@launch
+            if (id == video) tell("captions", "id" to if (desk.prefs.captions) choices.tracks.first().id else "")
+        }
+    }
+
+    private fun ended() {
+        if (sleep == -1L) { sleep = 0; return }
+        if (stage == Stage.SHORTS || !desk.prefs.autoplay && queue.isEmpty()) return
+        val next = next() ?: return
+        counting = desk.scope.launch {
+            for (left in 5 downTo 1) { countdown = left; delay(1_000) }
+            countdown = null
+            if (queue.firstOrNull() == next) queue.removeAt(0)
+            play(next)
+        }
+    }
+    fun stay() { counting?.cancel(); countdown = null }
+
+    /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
+    fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at + 1) }
+        ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
+
+    private fun ofList(): Pair<List<Video>, Int>? {
+        val list = about.value?.optJSONObject("list") ?: return null
+        val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
+        return items to items.indexOfFirst { it.id == id }
+    }
+    fun skip() { val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); play(next) }
+
+    fun shorts(start: String? = null) {
+        val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
+        full = false
+        stage = Stage.SHORTS
+        desk.scope.launch { folded.snapTo(0f) }
+        if (first != null) begin(first, "/shorts/$first", null) else { id = ""; problem = "none" }
+    }
+    fun nextShort(forward: Boolean) { problem = ""; tell(if (forward) "nextShort" else "previousShort") }
+    /** The Short that was swiped away is covered until the website shows another. */
+    fun swiped(forward: Boolean) { now = now.copy(state = "opening"); nextShort(forward) }
+    fun leaveShorts() { if (stage == Stage.SHORTS) close() }
+
+    suspend fun settle(to: Float) = folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))
+    fun fold() { if (stage == Stage.WATCH) { full = false; stage = Stage.MINI; desk.scope.launch { settle(1f) } } }
+    fun unfold() { if (stage == Stage.MINI) { stage = Stage.WATCH; desk.scope.launch { settle(0f) } } }
+
+    /** Ends the video. The page that played it stays, without a video in it. */
+    fun close() {
+        if (stage == Stage.HIDDEN) return
+        starting?.cancel(); counting?.cancel(); sleeping?.cancel()
+        countdown = null; sleep = 0; full = false
+        stage = Stage.HIDDEN
+        id = ""; path = ""; seed = null; now = Now(); problem = ""
+        queue.clear()
+        live.scope.launch { try { live.session.control(PLAYER, "leave", JSONObject(), Json) { it } } catch (_: ClientFailure) { } }
+    }
+
+    /** The app is not on the screen any more. */
+    fun stopped() { counting?.cancel(); countdown = null; pause() }
+
+    /** True when Back was for the player. */
+    fun back(): Boolean = when {
+        full -> { full = false; true }
+        thread != null -> { thread = null; true }
+        panel != Panel.NONE -> { panel = Panel.NONE; true }
+        stage == Stage.WATCH -> { fold(); true }
+        else -> false
+    }
+
+    private fun choices(it: JSONObject) = Choices(it.optString("id"), it.optString("quality"), it.optDouble("rate", 1.0),
+        it.optJSONArray("qualities").objects().map { one -> Offer(one.optString("id"), one.optString("label"), one.optBoolean("playable", true)) },
+        it.optJSONArray("rates").let { all -> if (all == null) emptyList() else List(all.length()) { at -> all.optDouble(at) } },
+        it.optJSONArray("tracks").objects().map { one -> Offer(one.optString("id"), one.optString("name")) }, it.optString("track"), it.optBoolean("background"))
+}

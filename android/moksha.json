@@ -11,6 +11,11 @@
       "id": "main",
       "startUrl": "https://m.youtube.com/",
       "lazy": false
+    },
+    {
+      "id": "player",
+      "startUrl": "https://m.youtube.com/feed/library#player",
+      "lazy": true
     }
   ],
   "routes": [
@@ -18,20 +23,72 @@
   ],
   "pageModule": "reader.js",
   "capabilities": [
+    "storage",
+    "media",
+    "files",
     "diagnostics"
   ],
   "feeds": {
-    "page": {
+    "session": {
+      "context": "main"
+    },
+    "playback": {
+      "context": "player"
+    },
+    "choices": {
+      "context": "player"
+    },
+    "info": {
       "context": "main",
-      "fields": {
-        "title": "string",
-        "body": "string",
-        "link": "string",
-        "linkLabel": "string"
-      }
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "timeline": {
+      "context": "main",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "batch": {
+      "context": "main",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "playerInfo": {
+      "context": "player",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "playerTimeline": {
+      "context": "player",
+      "cache": "private",
+      "accountReader": "account"
+    },
+    "playerBatch": {
+      "context": "player",
+      "cache": "private",
+      "accountReader": "account"
     }
   },
-  "commands": {},
+  "commands": {
+    "setLike": {
+      "context": "player",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setSubscribed": {
+      "context": "player",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setFollowing": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    }
+  },
   "services": [],
   "classification": "memory"
 }

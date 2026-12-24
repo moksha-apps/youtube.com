@@ -1,0 +1,85 @@
+import type { PageRuntime } from '@moksha/page';
+import type { Row } from './normalize.ts';
+import type { Json } from './values.ts';
+
+/**
+ * What the page holds for one list. The app reads `batches` parts in order from the `batch` feed,
+ * under `<list>/<run>/<number>`.
+ */
+interface List { run: string; batches: number; more: boolean; problem: string; replies: number; known: Set<string> }
+
+const LISTS_MAX = 40;
+const ROWS_MAX = 40;
+const BYTES_MAX = 150_000;
+const lists = new Map<string, List>();
+const told = new Map<string, string>();
+let runs = 0;
+let page: PageRuntime | null = null;
+
+export function connect(runtime: PageRuntime) { page = runtime; }
+
+/** The same feed has another name in each page, because the host proves the account of each page by itself. */
+const both = (name: string) => [name, `player${name[0]!.toUpperCase()}${name.slice(1)}`];
+
+export function info(key: string, value: Json) {
+  const encoded = JSON.stringify(value);
+  if (told.get(key) === encoded) return;
+  told.delete(key);
+  told.set(key, encoded);
+  if (told.size > LISTS_MAX) told.delete(told.keys().next().value!);
+  for (const name of both('info')) page?.feed(name, key).set(value);
+}
+
+export const holds = (key: string) => lists.has(key);
+export const replies = (key: string) => lists.get(key)?.replies ?? 0;
+
+function announce(key: string, { run, batches, more, problem, replies }: List) {
+  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies });
+}
+
+function open(key: string): List {
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', replies: replies(key), known: new Set() };
+  lists.delete(key);
+  lists.set(key, fresh);
+  if (lists.size > LISTS_MAX) lists.delete(lists.keys().next().value!);
+  return fresh;
+}
+
+/** The host takes a limited amount at once, so a long reply is given in parts. */
+function send(key: string, current: List, rows: Row[]) {
+  let part: Row[] = [];
+  let bytes = 0;
+  const flush = () => {
+    if (!part.length) return;
+    const at = `${key}/${current.run}/${current.batches++}`;
+    for (const name of both('batch')) page?.feed(name, at).publish(part.map(({ key: id, ...value }) => ({ key: id, value })), { complete: true });
+    part = [];
+    bytes = 0;
+  };
+  for (const row of rows) {
+    const size = JSON.stringify(row).length * 1.15;
+    if (part.length >= ROWS_MAX || bytes + size > BYTES_MAX) flush();
+    part.push(row);
+    bytes += size;
+  }
+  flush();
+}
+
+/** Starts a list, or adds to it. */
+export function accept(key: string, rows: Row[], more: boolean, append: boolean) {
+  const current = append ? lists.get(key) ?? open(key) : open(key);
+  const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
+  current.replies++;
+  current.problem = '';
+  // An answer with nothing new would only be asked for again.
+  current.more = more && (!append || fresh.length > 0);
+  send(key, current, fresh);
+  announce(key, current);
+}
+
+export function reject(key: string, problem: 'failed' | 'limit' | 'changed' | 'account') {
+  const current = lists.get(key) ?? open(key);
+  current.replies++;
+  current.problem = problem;
+  announce(key, current);
+}

@@ -1,0 +1,176 @@
+package applet
+
+import android.content.Context
+import android.content.SharedPreferences
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+
+enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), SHORTS("Shorts", Glyph.SHORTS), FOLLOWING("Subscriptions", Glyph.FOLLOWING), YOU("You", Glyph.PERSON) }
+
+/** A screen in a tab's history. It keeps its own scroll position, so going back finds the list as it was left. */
+@Stable sealed class Place {
+    val list = LazyGridState()
+    /** A list of the website, by its address. */
+    class Page(val path: String, val title: String = "") : Place()
+    class Search(val start: String = "") : Place() { var text by mutableStateOf(start) }
+    class Settings : Place()
+    class People : Place()
+}
+
+/** The choices of one account on this phone. */
+class Prefs(private val store: SharedPreferences) {
+    private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
+        private val state = mutableStateOf(store.getBoolean(name, start))
+        override var value: Boolean
+            get() = state.value
+            set(now) { state.value = now; store.edit().putBoolean(name, now).apply() }
+        override fun component1() = value
+        override fun component2(): (Boolean) -> Unit = { value = it }
+    }
+    private fun word(name: String, start: String) = object : MutableState<String> {
+        private val state = mutableStateOf(store.getString(name, start) ?: start)
+        override var value: String
+            get() = state.value
+            set(now) { state.value = now; store.edit().putString(name, now).apply() }
+        override fun component1() = value
+        override fun component2(): (String) -> Unit = { value = it }
+    }
+    var shorts by flag("shorts", true)
+    var autoplay by flag("autoplay", true)
+    var picture by flag("picture", true)
+    var captions by flag("captions", false)
+    var quality by word("quality", "")
+    var rate by word("rate", "1")
+    private var past by word("searches", "")
+    val searches: List<String> get() = past.split('\n').filter(String::isNotEmpty)
+    fun searched(text: String) { past = (listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20).joinToString("\n") }
+    fun unsearched(text: String?) { past = if (text == null) "" else searches.filter { it != text }.joinToString("\n") }
+}
+
+/**
+ * Everything one account sees and has open. Another account or channel gets a new one, so nothing can stay behind.
+ */
+@Stable
+class Desk(val app: App, val live: Live, val owner: String, context: Context) {
+    val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
+    val feeds = Feeds(live.session, MAIN, owner, live.main, scope)
+    val around = Feeds(live.session, PLAYER, owner, live.playing, scope)
+    val images = Images(context.cacheDir, owner, scope)
+    val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person), Context.MODE_PRIVATE))
+    val player = Player(this)
+    val actions = Actions(this)
+    /** The page's own opaque name for the account. Every write carries it, and the page refuses another. */
+    private val myself = feeds.info("me")
+    val me: String get() = myself.value?.optString("owner").orEmpty()
+
+    var tab by mutableStateOf(Tab.HOME)
+        private set
+    private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
+    private val roots = mapOf(Tab.HOME to Place.Page("/"), Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
+    val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
+    val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
+    val tabs: List<Tab> get() = Tab.entries.filter { it != Tab.SHORTS || prefs.shorts }
+
+    /** The menu or choice shown over everything. */
+    var sheet by mutableStateOf<Sheets?>(null)
+
+    fun show(next: Tab) {
+        if (next == tab) { if (stacks.getValue(tab).isNotEmpty()) stacks.getValue(tab).clear() else top++ ; return }
+        val before = tab
+        tab = next
+        if (next == Tab.SHORTS) player.shorts() else if (before == Tab.SHORTS) player.leaveShorts()
+    }
+    /** Counts requests to go back to the start of the list. */
+    var top by mutableIntStateOf(0)
+        private set
+
+    fun open(place: Place) {
+        if (tab == Tab.SHORTS) show(Tab.HOME)
+        if (player.stage == Stage.WATCH) player.fold()
+        val stack = stacks.getValue(tab)
+        stack.add(place)
+        if (stack.size > 12) stack.removeAt(0)
+    }
+
+    fun back(): Boolean {
+        val stack = stacks.getValue(tab)
+        if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
+        if (tab != Tab.HOME) { show(Tab.HOME); return true }
+        return false
+    }
+
+    /** Follows a link of the website to the screen that shows it. */
+    fun follow(path: String, title: String = "") {
+        val short = Regex("^/shorts/([\\w-]{11})").find(path)?.groupValues?.get(1)
+        when {
+            path.isEmpty() -> Unit
+            path.startsWith("/watch?") -> player.open(path)
+            short != null -> if (prefs.shorts) { tab = Tab.SHORTS; player.shorts(short) } else player.open("/watch?v=$short")
+            path == "/" -> show(Tab.HOME)
+            path.startsWith("/") -> open(Place.Page(path, title))
+            else -> app.browse(path)
+        }
+    }
+
+    fun load(page: Place.Page, again: Boolean = false) {
+        val list = feeds.list(page.path)
+        feeds.info("page:${page.path}")
+        if (list.known && !again || list.loading) return
+        feeds.ask(list, if (page.path == "/" && !again) "first" else "load", args("key" to page.path, "path" to page.path))
+    }
+
+    fun more(page: Place.Page) {
+        val list = feeds.list(page.path)
+        if (list.known && list.more && !list.loading && list.problem.isEmpty()) feeds.ask(list, "more", args("key" to page.path, "path" to page.path))
+    }
+
+    /** Shows another tab of the same page in its place. */
+    fun swap(place: Place) {
+        val stack = stacks.getValue(tab)
+        if (stack.isEmpty()) stack.add(place) else stack[stack.lastIndex] = place
+    }
+
+    /** Uses one of the website's own filters. */
+    fun choose(page: Place.Page, text: String) {
+        val list = feeds.list(page.path)
+        if (!list.loading) feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
+    }
+
+    fun play(video: Video) {
+        if (video.unavailable) app.tell("This video is not available") else { player.play(video); player.panel = Panel.NONE }
+    }
+
+    /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
+    fun playAll(videos: List<Video>, list: String) {
+        val first = videos.firstOrNull { !it.unavailable } ?: return
+        player.queue.clear()
+        if (list.isEmpty()) player.queue.addAll(videos.filter { !it.unavailable && it.id != first.id }.map { it.copy(set = "") })
+        player.play(first.copy(set = list))
+    }
+
+    fun close() {
+        player.close()
+        scope.cancel()
+        images.trim()
+    }
+}
+
+/** What a sheet offers. */
+@Stable sealed interface Sheets {
+    data class VideoMenu(val video: Video) : Sheets
+    data object Quality : Sheets
+    data object Speed : Sheets
+    data object Captions : Sheets
+    data object More : Sheets
+    data object Accounts : Sheets
+    data object Sleep : Sheets
+    data object Preferred : Sheets
+    data object Talk : Sheets
+    data class Save(val id: String) : Sheets
+    data class Leave(val channel: String, val now: Boolean, val page: String) : Sheets
+    data class Forget(val person: Person) : Sheets
+}

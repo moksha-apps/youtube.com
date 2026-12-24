@@ -1,0 +1,165 @@
+package applet
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.graphics.Color
+import android.view.View
+import android.widget.FrameLayout
+import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import computer.nirvana.moksha.runtime.SiteOptions
+import kotlin.math.min
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+
+/** The window in pixels, and what the system draws over it. */
+@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f) {
+    val phone get() = min(width, height) < 600 * density
+    val wide get() = width > height
+    val tabs get() = (56 * density).roundToInt()
+    val mini get() = (60 * density).roundToInt()
+}
+@Immutable data class Box4(val x: Float, val y: Float, val width: Int, val height: Int)
+@Immutable data class Move(val rest: Box4, val scale: Float, val x: Float, val y: Float)
+
+/**
+ * The window's views. From the bottom: the applet's pages over the website that browses, the website that plays, the
+ * controls over the picture, and a cover for every moment when nobody is proven. The page that plays never moves to
+ * another parent, because its picture would stop.
+ */
+class Stand(private val activity: Activity, private val scope: CoroutineScope) : FrameLayout(activity) {
+    lateinit var app: App
+    var frame by mutableStateOf(Frame())
+        private set
+    private var clip: FrameLayout? = null
+    private var page: FrameLayout? = null
+    private var over: View? = null
+    private var base: View? = null
+    val playerHeld get() = clip?.childCount ?: 0 > 0
+    private val cover by lazy { compose { Cover(app) } }
+
+    fun start() {
+        addView(cover)
+        ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> measured(insets); insets }
+        scope.launch { snapshotFlow { arrange() }.collect(::draw) }
+    }
+
+    private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
+        val bars = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density)
+    }
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); measured() }
+
+    private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
+        // Mounting moves this view. What it shows must survive that.
+        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalImages provides app.desk?.images, LocalFrame provides frame, content = content) } }
+    }
+
+    /** New views for a new session. Those of the last one are gone by now. */
+    suspend fun hold(live: Live) {
+        val slot = FrameLayout(activity)
+        val screen = compose { Shell(app) }
+        val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE }
+        val controls = compose { Controls(app) }
+        base = slot; clip = picture; over = controls
+        addView(slot, 0); addView(picture, 1); addView(controls, 2)
+        live.session.mount(MAIN, slot, screen, app.palette.paper.toArgb()) { android.util.Log.w("applet", "website: $it") }
+    }
+
+    suspend fun holdPlayer(live: Live) {
+        val slot = FrameLayout(activity)
+        val into = clip ?: return
+        page = slot
+        into.addView(slot, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
+        // A page with no size does not lay out, so it has one before it is seen.
+        live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
+    }
+
+    fun clear() {
+        listOfNotNull(base, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
+        base = null; clip = null; over = null; page = null
+    }
+
+    fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
+
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean)
+
+    /** Everything here is read in a snapshot, so any change of it draws again. */
+    private fun arrange(): Arranged {
+        val player = app.desk?.player
+        val stage = player?.stage ?: Stage.HIDDEN
+        val full = player != null && filling(player, frame)
+        val at = player?.let { move(it, frame) } ?: Move(place(null, frame), 1f, 0f, 0f)
+        val away = player?.away == true || app.live?.website == true
+        return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, app.state !is State.Open && !away, app.state is State.Open && !away && player?.picture != true,
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true)
+    }
+
+    private fun draw(it: Arranged) {
+        cover.visibility = if (it.covered) VISIBLE else GONE
+        over?.visibility = if (it.controls) VISIBLE else GONE
+        clip?.apply {
+            visibility = if (it.shown) VISIBLE else INVISIBLE
+            if (layoutParams.width != it.rest.width || layoutParams.height != it.rest.height) layoutParams = LayoutParams(it.rest.width, it.rest.height)
+            this@Stand.page?.apply { if (layoutParams.height != it.page) layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, it.page) }
+            pivotX = 0f; pivotY = 0f
+            scaleX = it.scale; scaleY = it.scale
+            translationX = it.x; translationY = it.y
+        }
+        fill(it.full, it.asked, it.tall)
+    }
+
+    private var filled = false
+    private fun fill(on: Boolean, asked: Boolean, tall: Boolean) {
+        val turn = when { asked && !tall -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; asked -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
+        if (activity.requestedOrientation != turn) activity.requestedOrientation = turn
+        if (on == filled) return
+        filled = on
+        val bars = WindowCompat.getInsetsController(activity.window, this)
+        bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        if (on) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+        activity.window.let { if (on) it.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else it.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+    }
+
+    companion object {
+        /** A phone on its side shows the video alone, since no room is left for its page. */
+        fun filling(player: Player, frame: Frame) = player.picture || player.full && player.stage == Stage.WATCH || player.stage == Stage.WATCH && frame.wide && frame.phone
+
+        /** Where the picture rests when it is not the small one. */
+        fun place(player: Player?, frame: Frame): Box4 {
+            if (player != null && filling(player, frame)) return Box4(0f, 0f, frame.width, frame.height)
+            if (player?.stage == Stage.SHORTS) return Box4(0f, 0f, frame.width, frame.height - frame.bottom - frame.tabs)
+            val width = if (frame.phone) min(frame.width, frame.height) else frame.width
+            val height = if (player?.tall == true) min(width * 1.25f, frame.height * .6f) else min(width * 9f / 16f, frame.height * .5f)
+            return Box4(0f, frame.top.toFloat(), width, height.roundToInt().coerceAtLeast(1))
+        }
+
+        /**
+         * How tall the page that plays is. It has the window's size and the picture is cut out of its top. YouTube
+         * takes a page much smaller than the screen for picture-in-picture and pauses it. In a real
+         * picture-in-picture window the page is as small as that window, so YouTube still decides there.
+         */
+        fun page(player: Player, frame: Frame) = if (player.stage == Stage.SHORTS || filling(player, frame)) place(player, frame).height else frame.height
+
+        /** Where the picture is while it goes between its place and the small bar. */
+        fun move(player: Player, frame: Frame): Move {
+            val rest = place(player, frame)
+            val t = if (player.stage == Stage.SHORTS || filling(player, frame)) 0f else player.folded.value
+            val end = min(frame.mini / rest.height.coerceAtLeast(1).toFloat(), frame.mini * 16f / 9f / rest.width.coerceAtLeast(1))
+            val low = (frame.height - frame.bottom - frame.tabs - frame.mini).toFloat()
+            val scale = (1f + (end - 1f) * t) * if (player.crop && t == 0f) 1.12f.coerceAtLeast(rest.width / (rest.height * 16f / 9f)) else 1f
+            val aside = if (player.crop && t == 0f) rest.width * (1 - scale) / 2 to rest.height * (1 - scale) / 2 else 0f to 0f
+            return Move(rest, scale, rest.x * (1 - t) + aside.first, rest.y + (low - rest.y) * t + aside.second + if (player.stage == Stage.SHORTS) player.pull else 0f)
+        }
+    }
+}
+
+internal val LocalFrame = compositionLocalOf { Frame() }

@@ -1,0 +1,200 @@
+package applet
+
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.os.Build
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.util.LruCache
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
+import java.nio.ByteBuffer
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.security.SecureRandom
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.SecretKeySpec
+import kotlin.math.roundToInt
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+internal fun digest(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+
+/** The servers YouTube keeps its pictures on. */
+private val SERVERS = setOf("i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i9.ytimg.com", "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com", "lh3.googleusercontent.com", "www.gstatic.com")
+
+/**
+ * The pictures of one account. They are fetched without cookies, decoded at the size they are drawn, and kept in a
+ * folder of that account alone. What somebody looked at says much about them, so the files are encrypted.
+ */
+class Images(cache: File, owner: String, private val scope: CoroutineScope) {
+    private val memory = object : LruCache<String, ImageBitmap>(MEMORY_MAX) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
+    private val root = File(cache, "pictures")
+    private val folder = File(root, digest(owner))
+    private val vault by lazy { Vault(File(folder, "key")) }
+    private val loading = HashMap<String, Deferred<ImageBitmap?>>()
+    private val fetching = Semaphore(8)
+    private val decoding = Semaphore(2)
+
+    init { scope.launch(Dispatchers.IO) { tidy(folder, DISK_MAX); root.listFiles()?.forEach { if (it != folder) tidy(it, DISK_MAX / 2) } } }
+
+    /** Nearly equal widths share one decoded picture. */
+    private fun name(url: String, width: Int) = "$url ${(width + 63) / 64 * 64}"
+
+    fun ready(url: String, width: Int): ImageBitmap? = if (url.isEmpty()) null else memory.get(name(url, width))
+
+    suspend fun load(url: String, width: Int): ImageBitmap? {
+        if (url.isEmpty()) return null
+        val name = name(url, width)
+        memory.get(name)?.let { return it }
+        // A row can leave the screen while its picture arrives. The picture is kept, since the row often comes back.
+        val work = loading.getOrPut(name) { scope.async { try { read(url, (width + 63) / 64 * 64)?.also { memory.put(name, it) } } finally { loading.remove(name) } } }
+        return work.await()
+    }
+
+    /** Fetches what is about to be scrolled to. */
+    fun soon(url: String, width: Int) { if (url.isNotEmpty() && ready(url, width) == null) scope.launch { load(url, width) } }
+
+    fun trim() = memory.evictAll()
+
+    private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        val file = File(folder, digest(url))
+        val kept = runCatching { file.takeIf { it.exists() }?.let { vault.open(it.readBytes()) }?.also { file.setLastModified(System.currentTimeMillis()) } }.getOrNull()
+        val bytes = kept ?: fetching.withPermit { fetch(url) }?.also { fresh -> scope.launch(Dispatchers.IO) { keep(file, fresh) } } ?: return@withContext null
+        decoding.withPermit { runCatching { decode(bytes, width).apply { prepareToDraw() }.asImageBitmap() }.onFailure { file.delete() }.getOrNull() }
+    }
+
+    private fun keep(file: File, bytes: ByteArray) {
+        runCatching {
+            folder.mkdirs()
+            val part = File.createTempFile("part", null, folder)
+            part.writeBytes(vault.seal(bytes))
+            part.renameTo(file)
+        }
+    }
+
+    private suspend fun fetch(url: String): ByteArray? {
+        val uri = Uri.parse(url)
+        if (uri.scheme != "https" || uri.userInfo != null || uri.host !in SERVERS) return null
+        repeat(2) { attempt ->
+            try {
+                val connection = URL(url).openConnection() as HttpURLConnection
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 12_000
+                connection.instanceFollowRedirects = false
+                connection.setRequestProperty("Accept", "image/webp,image/*")
+                val status = connection.responseCode
+                // A body read to its end leaves the connection open for the next picture.
+                if (status == 200 && connection.contentLengthLong <= BYTES_MAX) return connection.inputStream.use { it.readBytes() }
+                connection.disconnect()
+                if (status < 500) return null
+            } catch (_: java.io.IOException) { if (attempt == 0) delay(400) }
+        }
+        return null
+    }
+
+    private fun decode(bytes: ByteArray, width: Int): Bitmap {
+        if (Build.VERSION.SDK_INT >= 28) return ImageDecoder.decodeBitmap(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+            val scale = width.toFloat() / info.size.width
+            if (scale < 1f) decoder.setTargetSize(width, (info.size.height * scale).roundToInt().coerceAtLeast(1))
+        }
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        var step = 1
+        while (bounds.outWidth / (step * 2) >= width) step *= 2
+        return BitmapFactory.decodeByteArray(bytes, 0, bytes.size, BitmapFactory.Options().apply { inSampleSize = step })
+    }
+
+    companion object {
+        private const val MEMORY_MAX = 16 shl 20
+        private const val DISK_MAX = 64L shl 20
+        private const val BYTES_MAX = 12L shl 20
+
+        private fun tidy(folder: File, most: Long) {
+            var held = 0L
+            for (file in folder.listFiles()?.filter { it.name != "key" }?.sortedByDescending { it.lastModified() } ?: return) { held += file.length(); if (held > most) file.delete() }
+        }
+
+        /** Without its key file nothing of a folder can be read again, so that goes first. */
+        fun erase(cache: File, owner: String) = File(File(cache, "pictures"), digest(owner)).let { File(it, "key").delete(); it.deleteRecursively() }
+    }
+}
+
+/** Encrypts files with a key of their own, which the phone's keystore keeps sealed. */
+private class Vault(private val file: File) {
+    private val random = SecureRandom()
+    private val key: SecretKey by lazy {
+        val kept = runCatching { file.takeIf { it.exists() }?.let { cipher(Cipher.DECRYPT_MODE, master(), it.readBytes()) } }.getOrNull()
+        SecretKeySpec(kept ?: ByteArray(16).also { fresh ->
+            random.nextBytes(fresh)
+            file.parentFile?.mkdirs()
+            val lock = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, master()) }
+            file.writeBytes(lock.iv + lock.doFinal(fresh))
+        }, "AES")
+    }
+
+    fun seal(bytes: ByteArray): ByteArray {
+        val start = ByteArray(12).also(random::nextBytes)
+        return start + Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, key, GCMParameterSpec(128, start)) }.doFinal(bytes)
+    }
+
+    fun open(bytes: ByteArray): ByteArray = cipher(Cipher.DECRYPT_MODE, key, bytes)
+
+    private fun cipher(mode: Int, key: SecretKey, bytes: ByteArray): ByteArray =
+        Cipher.getInstance(MODE).apply { init(mode, key, GCMParameterSpec(128, bytes, 0, 12)) }.doFinal(bytes, 12, bytes.size - 12)
+
+    private companion object {
+        const val MODE = "AES/GCM/NoPadding"
+        const val NAME = "pictures"
+        @Synchronized fun master(): SecretKey {
+            val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            (store.getKey(NAME, null) as? SecretKey)?.let { return it }
+            return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+                init(KeyGenParameterSpec.Builder(NAME, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+            }.generateKey()
+        }
+    }
+}
+
+val LocalImages = staticCompositionLocalOf<Images?> { null }
+
+/** Draws a picture cropped to its place. Only drawing runs again when it arrives. */
+@Composable
+fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape = RectangleShape, label: String = "", fit: Boolean = false) {
+    val images = LocalImages.current
+    val picture = remember(url, width) { mutableStateOf(images?.ready(url, width)) }
+    val shown = remember(url) { Animatable(if (picture.value == null) 0f else 1f) }
+    LaunchedEffect(url, width) {
+        if (picture.value == null && images != null) {
+            picture.value = images.load(url, width)
+            shown.animateTo(1f, Motion.quick())
+        }
+    }
+    Canvas(modifier.then(if (label.isEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape).background(colors.skeleton)) {
+        val image = picture.value ?: return@Canvas
+        val scale = (size.width / image.width).let { across -> (size.height / image.height).let { down -> if (fit) minOf(across, down) else maxOf(across, down) } }
+        val seen = IntSize((size.width / scale).roundToInt().coerceAtMost(image.width), (size.height / scale).roundToInt().coerceAtMost(image.height))
+        val drawn = IntSize((seen.width * scale).roundToInt(), (seen.height * scale).roundToInt())
+        drawImage(image, IntOffset((image.width - seen.width) / 2, (image.height - seen.height) / 2), seen,
+            IntOffset(((size.width - drawn.width) / 2).roundToInt(), ((size.height - drawn.height) / 2).roundToInt()), drawn, alpha = shown.value, filterQuality = FilterQuality.Low)
+    }
+}

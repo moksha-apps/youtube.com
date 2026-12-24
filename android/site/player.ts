@@ -1,0 +1,273 @@
+import type { Control, PageRuntime } from '@moksha/page';
+import { go } from './browse.ts';
+import { isVideo, text, type Json } from './values.ts';
+
+const ROLE = 'moksha-role';
+const WANTED = 'moksha-wanted';
+const PART = 'moksha-part';
+const STYLE = 'moksha-player';
+const STATES: Record<number, string> = { [-1]: 'idle', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'ready' };
+
+/**
+ * One page browses and the other plays. The manifest opens the player's page at an address that ends in `#player`,
+ * and the browser tab remembers it while the website moves around.
+ */
+export const isPlayer = () => {
+  try {
+    if (location.hash === '#player') sessionStorage.setItem(ROLE, 'player');
+    return sessionStorage.getItem(ROLE) === 'player';
+  } catch { return location.hash === '#player'; }
+};
+
+const video = (): HTMLVideoElement | null => document.querySelector('#movie_player video');
+/** The website's own player. Every call goes through its public functions. */
+const site = (): Json | null => {
+  const found = document.querySelector('#movie_player') as Json;
+  return typeof found?.getPlayerState === 'function' ? found : null;
+};
+const ask = <T>(read: () => T, otherwise: T): T => { try { return read() ?? otherwise; } catch { return otherwise; } };
+
+/** The video the page address names. */
+export const current = () => {
+  const id = location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : /^\/shorts\/([\w-]{11})/.exec(location.pathname)?.[1];
+  return isVideo(id) ? id : null;
+};
+
+let dressed = true;
+/** How much of the window's height the picture has, from its top. The rest of the window is the app's own page. */
+let part = 0;
+
+/**
+ * Lets the picture fill the part of the window that the app shows, and hides the rest of the page. During an ad the
+ * website's own controls stay, because skipping or opening an ad is between the person and YouTube.
+ */
+function dress() {
+  const root = document.documentElement;
+  if (!root) return;
+  if (!document.getElementById(STYLE)) {
+    const style = document.createElement('style');
+    style.id = STYLE;
+    style.textContent = `
+      html.moksha-fill,html.moksha-fill body{background:#000!important}
+      html.moksha-fill body *:not(#movie_player):not(#movie_player *){visibility:hidden!important}
+      html.moksha-fill #movie_player{visibility:visible!important;background:#000!important}
+      html.moksha-watch #player-container-id{position:fixed!important;inset:var(--moksha-top,0px) 0 auto 0!important;width:100vw!important;height:var(--moksha-part,min(56.25vw,50vh))!important;padding:0!important;margin:0!important;z-index:9999!important;transform:none!important}
+      html.moksha-watch #player-container-id #player{width:100%!important;height:100%!important;padding:0!important}
+      html.moksha-watch #movie_player{width:100%!important;height:100%!important}
+      html.moksha-fill:not(.moksha-ad) #player-control-container,html.moksha-fill #player-cinematics-container{display:none!important}
+      html.moksha-ad #player-container-id *{visibility:visible!important}`;
+    root.append(style);
+  }
+  const fill = dressed && current() !== null;
+  const watch = fill && location.pathname === '/watch';
+  const before = root.className + root.style.getPropertyValue('--moksha-part');
+  if (part) root.style.setProperty('--moksha-part', `${part * 100}vh`);
+  root.classList.toggle('moksha-fill', fill);
+  root.classList.toggle('moksha-watch', watch);
+  root.classList.toggle('moksha-ad', fill && !!document.querySelector('#movie_player.ad-showing'));
+  if (root.className + root.style.getPropertyValue('--moksha-part') !== before) dispatchEvent(new Event('resize'));
+}
+
+/**
+ * The browser keeps the system's bar at the bottom out of what it calls visible, and moves that part down when the page
+ * scrolls. The picture goes with it, since the app shows the top of the page.
+ */
+function pin() {
+  const top = visualViewport?.offsetTop ?? 0;
+  document.documentElement?.style.setProperty('--moksha-top', `${top}px`);
+}
+
+/** YouTube sees a picture-in-picture window, where it may hold a video back. That is its own decision. */
+const small = () => ask(() => site()?.getVisibilityState(), 0) === 7;
+
+let runtime: PageRuntime | null = null;
+let last = '';
+let lastAt = 0;
+let choices = '';
+/** The video a person asked for. The website may need a moment to start it. */
+let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number } | null = null;
+
+function snapshot(): Json {
+  const player = site(), media = video();
+  const id = current();
+  if (!player || !id) return { id, state: id ? 'opening' : 'idle' };
+  const data: Json = ask(() => player.getVideoData(), {});
+  // While the website moves on, its player is empty or still holds the video before.
+  if (data.video_id !== id) return { id, state: 'opening' };
+  const at: Json = ask(() => player.getProgressState(), {});
+  const ad = player.classList.contains('ad-showing');
+  const refused = ask(() => player.getPlayerResponse()?.playabilityStatus, null) as Json;
+  const error = refused && refused.status !== 'OK' ? String(refused.reason || refused.messages?.[0] || refused.status) : data.errorCode ? String(data.errorCode) : '';
+  const live = data.isLive === true;
+  return {
+    id, state: error && !(media && media.readyState > 1) ? 'failed' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
+    time: at.current ?? 0, duration: at.duration ?? 0, buffered: at.loaded ?? 0,
+    live, start: live ? at.seekableStart ?? 0 : 0, end: live ? at.seekableEnd ?? 0 : 0, head: live && at.isAtLiveHead === true,
+    ad, rate: ask(() => player.getPlaybackRate(), 1), quality: ask(() => player.getPlaybackQuality(), ''),
+    muted: ask(() => player.isMuted(), false), width: media?.videoWidth ?? 0, height: media?.videoHeight ?? 0,
+    title: String(data.title ?? ''), by: String(data.author ?? ''), error,
+  };
+}
+
+/** YouTube's player has played in this document, so it can move to another video without loading again. */
+let warm = false;
+
+/** Asks for the video, and remembers that across a new document. */
+function want(next: typeof wanted) {
+  wanted = next;
+  try { if (next) sessionStorage.setItem(WANTED, JSON.stringify(next)); else sessionStorage.removeItem(WANTED); } catch { /* It is only asked for once then. */ }
+}
+
+/**
+ * Moves to the video that is wanted. While YouTube is still starting it does not hear about a move inside its
+ * document, or puts its first address back. The first video therefore loads as a page of its own.
+ */
+function move() {
+  if (!wanted) return;
+  const { path } = wanted;
+  want({ ...wanted, movedAt: Date.now(), moves: wanted.moves + 1 });
+  if (warm && wanted.moves === 1) go(path); else if (current() !== wanted.id || wanted.moves > 1) location.assign(path);
+}
+
+/** A move that led nowhere is made again as a page of its own, twice at most. */
+function persist() {
+  if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (current() !== wanted.id || snapshot().state === 'opening')) move();
+}
+
+function report(soon = true) {
+  if (!isPlayer()) return;
+  dress();
+  persist();
+  const now = snapshot();
+  if (now.state === 'playing') warm = true;
+  if (wanted) {
+    // Without a tap in its own page YouTube starts a video without sound. The tap was in the app.
+    if (now.id === wanted.id && now.muted) ask(() => site()?.unMute(), null);
+    // The website may pause a video again in its first moment, so it counts as started once it has moved on.
+    if (now.id === wanted.id && now.state === 'playing' && !now.ad && video()!.currentTime > wanted.from + 1 || Date.now() > wanted.until) want(null);
+    else if (now.id === wanted.id && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !now.ad && !small()) ask(() => site()?.playVideo(), null);
+  }
+  const { time, buffered, start, end, ...state } = now;
+  const steady = JSON.stringify(state);
+  const since = Date.now() - lastAt;
+  if (steady === last && (!soon || since < 250) && since < 1000) return;
+  if (steady !== last || now.state === 'playing' || soon || since > 5000) {
+    last = steady;
+    lastAt = Date.now();
+    runtime?.feed('playback').set({ ...now, sentAt: lastAt });
+    if (now.state === 'playing' || now.state === 'paused') offer(now.id);
+  }
+}
+
+/** The captions of this video, as YouTube describes them. The website loads its caption part only when one is shown. */
+const captions = (): Json[] => ask(() => site()?.getPlayerResponse()?.captions?.playerCaptionsTracklistRenderer?.captionTracks, []);
+
+/** What can be chosen for this video. */
+function offer(id: string) {
+  const player = site();
+  if (!player) return;
+  const tracks = captions();
+  const track: Json = ask(() => player.getOption('captions', 'track'), {});
+  const data: Json[] = ask(() => player.getAvailableQualityData(), []);
+  const value = {
+    id, quality: ask(() => player.getPlaybackQuality(), ''), rate: ask(() => player.getPlaybackRate(), 1),
+    qualities: (data.length ? data : ask(() => player.getAvailableQualityLevels(), [] as Json[]).map((quality: string) => ({ quality })))
+      .map((one: Json) => ({ id: one.quality, label: one.qualityLabel ?? one.quality, playable: one.isPlayable !== false }))
+      .filter((one: Json, at: number, all: Json[]) => one.id && one.id !== 'auto' && all.findIndex(other => other.id === one.id) === at),
+    rates: ask(() => player.getAvailablePlaybackRates(), [1]),
+    tracks: tracks.map(one => ({ code: one.languageCode, name: text(one.name) || one.languageCode, auto: one.kind === 'asr', id: one.vssId ?? '' })),
+    track: track?.vss_id ?? '',
+    background: ask(() => player.getVideoData().backgroundable, false) === true,
+  };
+  const encoded = JSON.stringify(value);
+  if (encoded === choices) return;
+  choices = encoded;
+  runtime?.feed('choices').set(value);
+}
+
+export function startPlayer(page: PageRuntime) {
+  runtime = page;
+  if (!isPlayer()) return;
+  try {
+    part = Number(sessionStorage.getItem(PART)) || 0;
+    const before = JSON.parse(sessionStorage.getItem(WANTED) ?? 'null');
+    if (before && before.until > Date.now()) wanted = before;
+  } catch { /* A new page of the player starts without a video. */ }
+  // The app offers the next video itself, with time to say no. The website must not also move on.
+  try { localStorage.setItem('yt-player-autonavstate', '1'); } catch { /* The app stops at the end in any case. */ }
+  for (const event of ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
+    document.addEventListener(event, target => { if ((target.target as Element | null)?.nodeName === 'VIDEO') report(); }, true);
+  visualViewport?.addEventListener('scroll', pin);
+  visualViewport?.addEventListener('resize', pin);
+  setInterval(() => report(false), 250);
+  page.onDocument(() => report());
+  report();
+}
+
+const done = { done: true };
+const withPlayer = (work: (player: Json, args: any) => void): Control => args => {
+  const player = site();
+  if (!player) return { done: false };
+  work(player, args ?? {});
+  setTimeout(report, 0);
+  return done;
+};
+
+const press = (label: string) => {
+  want(null);
+  const button = document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
+  button?.click();
+  return { done: !!button };
+};
+
+export const playerControls = {
+  /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. */
+  open: ({ path }: { path: string }) => {
+    if (!isPlayer() || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
+    const to = new URL(path, location.origin);
+    const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
+    if (!isVideo(id)) return { done: false };
+    want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 30_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    if (current() !== id) move();
+    report();
+    return done;
+  },
+  play: withPlayer(player => player.playVideo()),
+  pause: args => { want(null); return withPlayer(player => player.pauseVideo())(args, document); },
+  seek: withPlayer((player, { to }) => player.seekTo(Number(to), true)),
+  head: withPlayer(player => player.seekToLiveHead()),
+  rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
+  /** An empty name lets YouTube choose again. */
+  quality: withPlayer((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
+  captions: withPlayer((player, { id }) => {
+    const video = current();
+    if (id) player.loadModule('captions');
+    // The website's caption part needs a moment to load, and has its own list.
+    const set = (left: number) => {
+      if (current() !== video) return;
+      const found = id && (ask(() => player.getOption('captions', 'tracklist', { includeAsr: true }), []) as Json[]).find(one => one.vss_id === id);
+      if (found || !id) player.setOption('captions', 'track', found || {});
+      else if (left) setTimeout(set, 250, left - 1);
+    };
+    set(20);
+  }),
+  mute: withPlayer((player, { on }) => on ? player.mute() : player.unMute()),
+  loop: withPlayer((player, { on }) => player.setLoopVideo(on === true)),
+  nextShort: () => press('Next video'),
+  previousShort: () => press('Previous video'),
+  /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
+  leave: () => {
+    want(null);
+    ask(() => site()?.pauseVideo(), null);
+    if (current()) go('/feed/library');
+    setTimeout(report, 0);
+    return done;
+  },
+  /** Without `on` the website looks as YouTube made it. `part` is the picture's share of the window's height. */
+  dress: ({ on, part: share }: { on: boolean; part: number }) => {
+    dressed = on !== false;
+    if (share > 0 && share <= 1) { part = share; try { sessionStorage.setItem(PART, String(share)); } catch { /* The next document asks again. */ } }
+    dress();
+    return done;
+  },
+} satisfies Record<string, Control>;

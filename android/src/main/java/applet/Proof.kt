@@ -1,0 +1,45 @@
+package applet
+
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.sdk.Session
+import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+
+/** Whose page it is, by the opaque name the host gives. [turn] is new each time, so readers know to start again. */
+data class Held(val owner: String, val turn: Long)
+
+/**
+ * Whether one page of the website is proven to be somebody's right now. The host ends the proof whenever that page
+ * moves, and each page is proven by itself.
+ */
+class Proof(private val session: Session, private val context: String, private val scope: CoroutineScope) {
+    private val current = MutableStateFlow<Held?>(null)
+    val held: StateFlow<Held?> = current.asStateFlow()
+    private val taking = Mutex()
+    private var turns = 0L
+
+    /** Nothing is proven while the applet is hidden or the person uses the website. */
+    var resting = false
+        set(value) { field = value; if (value) current.value = null }
+
+    fun lost() {
+        current.value = null
+        if (!resting) scope.launch { take(Long.MAX_VALUE) }
+    }
+
+    suspend fun take(within: Long = 20_000): Held? = withTimeoutOrNull(within) {
+        taking.withLock {
+            current.value?.let { return@withTimeoutOrNull it }
+            while (!resting) {
+                val owner = try { session.accountScope(context) } catch (_: ClientFailure) { null }
+                if (owner != null) return@withTimeoutOrNull Held(owner, ++turns).also { current.value = it }
+                delay(100)
+            }
+            null
+        }
+    }
+}

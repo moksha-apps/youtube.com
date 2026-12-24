@@ -1,0 +1,232 @@
+package applet
+
+import android.content.Intent
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/** The page of the open video. It leaves room for the picture, which another view draws. */
+@Composable
+fun WatchPage(desk: Desk, modifier: Modifier) {
+    val frame = LocalFrame.current
+    val player = desk.player
+    val rest = Stand.place(player, frame)
+    val about = remember(player.id) { player.about }
+    val value = about.value
+    val related = remember(player.id) { desk.around.list("related:${player.id}") }
+    val state = remember(player.id) { LazyListState() }
+    LaunchedEffect(player.id) {
+        snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && related.known && related.more && !related.loading && related.problem.isEmpty() }
+            .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
+    }
+    Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
+        Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Color.Black))
+        Spacer(Modifier.fillMaxWidth().height(px(rest.height)).background(Color.Black))
+        Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
+            LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
+                item("title") { Head(desk, value) }
+                item("owner") { Owner(desk, value) }
+                item("buttons") { Buttons(desk, value) }
+                item("talk") { Talk(desk, value) }
+                if (player.queue.isNotEmpty() || value?.optJSONObject("list") != null) item("queue") { UpNext(desk, value) }
+                val rows = if (desk.prefs.shorts) related.rows else related.rows.filter { it !is ShortVideo && !(it is Strip && it.shorts) }
+                items(rows, { it.key }, { it::class }) { Row(desk, it, !frame.phone) }
+                if (!related.known && related.problem.isEmpty()) item("bones") { if (value == null && player.now.state == "failed") Spacer(Modifier) else RowBones(5) }
+                else if (related.problem.isNotEmpty()) item("problem") { Problem(related.problem, false) { related.problem = "" } }
+                else if (related.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+            }
+            AnimatedContent(player.panel, transitionSpec = { slideInVertically(Motion.page()) { it / 3 } + fadeIn(Motion.quick()) togetherWith slideOutVertically(Motion.page()) { it / 3 } + fadeOut(Motion.quick()) using null }, label = "panel") { panel ->
+                if (panel != Panel.NONE) Column(Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
+                    val thread = player.thread
+                    Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = if (thread == null) Gutter else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (thread != null) IconButton(Glyph.BACK, "Back to the comments") { player.thread = null }
+                        Label(when (panel) { Panel.ABOUT -> "Description"; Panel.CHAPTERS -> "Chapters"; Panel.QUEUE -> "Up next"; else -> if (thread == null) "Comments" else "Replies" }, Modifier.weight(1f).semantics { heading() }, 18, weight = FontWeight.Bold)
+                        IconButton(Glyph.CLOSE, "Close") { player.thread = null; player.panel = Panel.NONE }
+                    }
+                    Divider()
+                    when (panel) {
+                        Panel.ABOUT -> About(desk, value)
+                        Panel.CHAPTERS -> Chapters(desk, value)
+                        Panel.QUEUE -> Queue(desk, value)
+                        else -> Comments(desk, value)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Head(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth().clickable(enabled = value != null, onClickLabel = "Show the description") { desk.player.panel = Panel.ABOUT }.padding(horizontal = Gutter, vertical = 12.dp)) {
+    val player = desk.player
+    val title = value?.optString("title").orEmpty().ifEmpty { player.title }
+    if (title.isEmpty()) Loading { Bone(.95f, size = 18); Bone(.6f, size = 18) } else Label(title, Modifier.semantics { heading() }, 18, weight = FontWeight.Bold, lines = 3)
+    val facts = if (value == null) player.seed?.facts.orEmpty() else listOf(value.optString("views"), value.optString("age")).filter(String::isNotEmpty).joinToString(" · ")
+    Row(Modifier.padding(top = 4.dp)) { Label(facts.ifEmpty { " " }, size = 13, color = muted, lines = 1); if (value != null) Label("  more", size = 13, weight = FontWeight.Bold) }
+}
+
+@Composable
+private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+    val it = value?.optJSONObject("owner")
+    val who = it?.let(Read::owner) ?: desk.player.seed?.by ?: Who(desk.player.by, "", "")
+    Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = who.path.isNotEmpty(), role = Role.Button) { desk.follow(who.path, who.name) }, verticalAlignment = Alignment.CenterVertically) {
+        Picture(who.avatar, 128, Modifier.size(40.dp), CircleShape)
+        Column(Modifier.padding(horizontal = 12.dp)) { Label(who.name, size = 15, weight = FontWeight.Medium, lines = 1); Label(it?.optString("subscribers").orEmpty(), size = 12, color = muted, lines = 1) }
+    }
+    if (it != null && who.id.isNotEmpty()) Follow(desk, who.id, it.optBoolean("subscribed"))
+}
+
+@Composable
+private fun Buttons(desk: Desk, value: JSONObject?) {
+    val player = desk.player
+    val id = player.id
+    val told = when (value?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
+    val vote = desk.actions.chosen["like $id"] ?: told
+    LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        item { Pill(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", value != null, "Like") { desk.actions.like(id, told, if (vote == "like") "none" else "like") } }
+        item { Pill(Glyph.DISLIKE, "", vote == "dislike", value != null, "Dislike") { desk.actions.like(id, told, if (vote == "dislike") "none" else "dislike") } }
+        item { Pill(Glyph.SHARE, "Share") { desk.share(id, player.title) } }
+        item { Pill(Glyph.SAVE, "Save", enabled = value != null) { desk.sheet = Sheets.Save(id) } }
+        if (value?.optJSONArray("chapters").objects().isNotEmpty()) item { Pill(Glyph.LIST, "Chapters") { player.panel = Panel.CHAPTERS } }
+        item { Pill(Glyph.WEB, "Website") { desk.app.website(player.path, player.title) } }
+    }
+}
+
+@Composable
+internal fun Pill(glyph: Glyph, text: String, on: Boolean = false, enabled: Boolean = true, name: String = text, press: () -> Unit) =
+    Row(Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (on) accent else surface).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics { contentDescription = name; if (on) selected = true }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        val tint = if (!enabled) colors.onDisabled else if (on) onAccent else ink
+        Icon(glyph, color = tint, size = 20.dp)
+        if (text.isNotEmpty()) Label(text, Modifier.padding(start = 8.dp), 14, tint, FontWeight.Medium, 1)
+    }
+
+@Composable
+private fun Talk(desk: Desk, value: JSONObject?) {
+    if (value == null || !value.optBoolean("comments") && !value.optBoolean("chat")) return
+    val chat = value.optBoolean("chat")
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp))
+        .clickable(role = Role.Button) { if (chat) desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat") else desk.player.panel = Panel.COMMENTS }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(Glyph.COMMENT, color = muted, size = 20.dp)
+        Label(if (chat) "Live chat" else "Comments", Modifier.padding(start = 12.dp).weight(1f), 15, weight = FontWeight.Medium)
+        Label(value.optString("commentCount"), size = 13, color = muted)
+        Icon(Glyph.FORWARD, color = muted, size = 20.dp)
+    }
+}
+
+@Composable
+private fun UpNext(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val list = value?.optJSONObject("list")
+    Icon(Glyph.QUEUE, color = muted, size = 20.dp)
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Label("Next: ${desk.player.next()?.title.orEmpty()}", size = 14, weight = FontWeight.Medium, lines = 1)
+        Label(if (desk.player.queue.isNotEmpty()) "Your queue · ${desk.player.queue.size}" else list?.optString("title").orEmpty(), size = 12, color = muted, lines = 1)
+    }
+    Icon(Glyph.FORWARD, color = muted, size = 20.dp)
+}
+
+@Composable
+private fun About(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(Gutter).padding(bottom = px(LocalFrame.current.bottom))) {
+    Label(value?.optString("title").orEmpty(), size = 18, weight = FontWeight.Bold)
+    Label(listOf(value?.optString("views").orEmpty(), value?.optString("date").orEmpty()).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 6.dp, bottom = 14.dp), 13, muted)
+    val words = Read.words(value?.optJSONObject("text"))
+    if (words.text.isEmpty()) Label("No description", color = muted) else androidx.compose.foundation.text.selection.SelectionContainer { Linked(desk, words, size = 15) }
+}
+
+@Composable
+private fun Chapters(desk: Desk, value: JSONObject?) {
+    val all = value?.optJSONArray("chapters").objects()
+    val now by remember(all) { derivedStateOf { all.indexOfLast { it.optDouble("at") <= desk.player.now.time() } } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
+        itemsIndexed(all) { at, one ->
+            Row(Modifier.fillMaxWidth().background(if (at == now) surface else Color.Transparent).clickable(role = Role.Button) { desk.player.seek(one.optDouble("at")) }.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Picture(one.optString("image"), 256, Modifier.width(112.dp).aspectRatio(16f / 9f), RoundedCornerShape(8.dp))
+                Column(Modifier.padding(start = 12.dp)) { Label(one.optString("title"), size = 14, weight = FontWeight.Medium, lines = 2); Label(one.optString("time"), size = 13, color = link) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Queue(desk: Desk, value: JSONObject?) {
+    val player = desk.player
+    val list = value?.optJSONObject("list")
+    val items = remember(list) { list?.optJSONArray("items").objects().mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list!!.optString("id")) }.getOrNull() } }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
+        if (player.queue.isNotEmpty()) {
+            item { Row(Modifier.padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) { Label("Your queue", Modifier.weight(1f), 15, weight = FontWeight.Bold); Action("Clear", tone = Tone.PLAIN) { player.queue.clear() } } }
+            itemsIndexed(player.queue.toList(), { at, it -> "$at ${it.id}" }) { at, video ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { VideoRow(desk, video) { repeat(at + 1) { player.queue.removeAt(0) }; desk.play(video) } }
+                    Column {
+                        IconButton(Glyph.REMOVE, "Take ${video.title} out", color = muted, size = 20.dp) { player.queue.removeAt(at) }
+                        if (at > 0) IconButton(Glyph.PREVIOUS, "Move ${video.title} up", Modifier.rotate(90f), muted, 20.dp) { player.queue.add(at - 1, player.queue.removeAt(at)) }
+                    }
+                }
+            }
+        }
+        if (items.isNotEmpty()) {
+            item { Label(list?.optString("title").orEmpty(), Modifier.padding(Gutter, 12.dp), 15, weight = FontWeight.Bold) }
+            items(items, { "list ${it.key}" }) { VideoRow(desk, it, it.id == player.id) }
+        }
+    }
+}
+
+@Composable
+internal fun Comments(desk: Desk, value: JSONObject?) {
+    val player = desk.player
+    val id = player.id
+    val thread = player.thread
+    val list = remember(id) { desk.around.list("comments:$id") }
+    val state = rememberLazyListState()
+    val held by desk.live.playing.held.collectAsState()
+    LaunchedEffect(id, held) { if (!list.known) desk.around.ask(list, "comments", args("id" to id)) }
+    LaunchedEffect(id) {
+        snapshotFlow { state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 } && list.known && list.more && !list.loading && list.problem.isEmpty() }
+            .collect { if (it) desk.around.ask(list, "moreComments", args("id" to id)) }
+    }
+    if (thread != null) return Replies(desk, thread)
+    LazyColumn(Modifier.fillMaxSize(), state, PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it) { player.thread = it } }
+        if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
+        else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet") }
+        else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+    }
+}
+
+@Composable
+private fun Replies(desk: Desk, thread: Comment) {
+    val list = remember(thread.key) { desk.around.list("replies:${thread.key}") }
+    LaunchedEffect(thread.key) { if (!list.known) desk.around.ask(list, "replies", args("id" to thread.key)) }
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
+        item("thread") { CommentRow(desk, thread); Divider() }
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true) }
+        if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, false) { desk.around.ask(list, "replies", args("id" to thread.key)) } }
+        else if (list.more) item("more") { Action("Show more replies", Modifier.padding(start = 40.dp), Tone.PLAIN) { desk.around.ask(list, "replies", args("id" to thread.key)) } }
+    }
+}
+
+@Composable
+private fun CommentBones() = Loading { repeat(6) { Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp)) { BoneShape(36.dp, 36.dp, shape = CircleShape); Column(Modifier.padding(start = 12.dp)) { Bone(.35f, size = 12); Bone(.95f, size = 14); Bone(.6f, size = 14) } } } }
+
+/** Offers the address of a video to other apps. */
+fun Desk.share(id: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$id").putExtra(Intent.EXTRA_SUBJECT, title)
+    app.activity.startActivity(Intent.createChooser(send, "Share video"))
+}

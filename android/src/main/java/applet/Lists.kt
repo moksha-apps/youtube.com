@@ -1,0 +1,441 @@
+package applet
+
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/** How wide one column of videos may become before there is room for another. */
+private val COLUMN = 420.dp
+
+/** Any list of the website: its header, filters and rows, with paging, and a way out of every problem. */
+@Composable
+fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
+    if (desk.live.guest && page.path in setOf("/feed/subscriptions", "/feed/library", "/feed/history")) return GuestPage(desk, page, room)
+    val list = remember(page) { desk.feeds.list(page.path) }
+    val info = remember(page) { desk.feeds.info("page:${page.path}") }
+    LaunchedEffect(page) { desk.load(page) }
+    if (!desk.deep) LaunchedEffect(desk.top) { if (desk.top > 0) page.list.animateScrollToItem(0) }
+    LaunchedEffect(page) {
+        snapshotFlow { page.list.layoutInfo.let { it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
+    }
+    Pull(list.loading && list.known && page.list.firstVisibleItemIndex == 0, { desk.load(page, again = true) }) {
+        Rows(desk, page, list, info.value, room)
+    }
+}
+
+@Composable
+private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
+    val head = info?.optJSONObject("head")
+    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
+    val shorts = desk.prefs.shorts
+    val rows = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
+        LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
+            val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+            if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
+            else if (head != null) item("head", whole) { PageHead(desk, page, head, rows) }
+            val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
+            if (tabs.size > 1) item("tabs", whole) { Chips(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.swap(Place.Page(tabs[at].optString("path"), page.title)) } }
+            val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
+            if (chips.size > 1) item("chips", whole) { Chips(chips.map { it.optString("text") to it.optBoolean("on") }) { at -> desk.choose(page, chips[at].optString("text")) } }
+            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
+                Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() }
+            }
+            if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
+            else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
+            else if (rows.isEmpty()) item("empty", whole) { Blank("Nothing here yet") }
+            else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+        }
+    }
+}
+
+private fun withoutShorts(row: Entry): Entry? = when {
+    row is ShortVideo || row is Strip && row.shorts -> null
+    row is Strip -> row.items.filter { it !is ShortVideo }.let { if (it.isEmpty()) null else row.copy(items = it) }
+    else -> row
+}
+
+@Composable
+private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Column(Modifier.fillMaxSize().padding(room)) {
+    Blank(when (page.path) { "/feed/subscriptions" -> "New videos from your channels"; else -> "Your history and playlists" }, "Sign in to see them here.") { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
+    if (page.path == "/feed/library") Group(modifier = Modifier.padding(horizontal = Gutter)) { Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) } }
+}
+
+@Composable
+internal fun Problem(problem: String, alone: Boolean, again: () -> Unit) {
+    val text = when (problem) {
+        "limit" -> "YouTube asks for a short break"
+        "changed" -> "This page looks different now, and it cannot be shown here yet"
+        "account" -> "The account changed while this was loading"
+        else -> "This did not load"
+    }
+    if (alone) Blank(text) { Action("Try again", tone = Tone.MAIN, action = again) } else Note(text, Modifier.padding(Gutter)) { Action("Try again", tone = Tone.PLAIN, action = again) }
+}
+
+// ---- Movement -------------------------------------------------------------
+
+/** Pulling down at the top asks for the list again. */
+@Composable
+private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val far = with(LocalDensity.current) { 72.dp.toPx() }
+    val pulled = remember { Animatable(0f) }
+    val now by rememberUpdatedState(refresh)
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, asked) { if (asked && !busy) { kotlinx.coroutines.delay(400); asked = false } ; if (!asked) pulled.animateTo(0f, Motion.quick()) }
+    val link = remember(far) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0 || pulled.value <= 0f || asked) return Offset.Zero
+                val take = maxOf(available.y, -pulled.value)
+                scope.launch { pulled.snapTo((pulled.value + take).coerceAtLeast(0f)) }
+                return Offset(0f, take)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y <= 0 || source != NestedScrollSource.UserInput || asked) return Offset.Zero
+                scope.launch { pulled.snapTo((pulled.value + available.y * .45f).coerceAtMost(far * 1.4f)) }
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pulled.value >= far) { asked = true; now(); pulled.animateTo(far * .8f, Motion.quick()) } else if (!asked) pulled.animateTo(0f, Motion.quick())
+                return Velocity.Zero
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().nestedScroll(link)) {
+        Box(Modifier.graphicsLayer { translationY = pulled.value }) { content() }
+        if (pulled.value > 1f || asked) Box(Modifier.align(Alignment.TopCenter).graphicsLayer { translationY = pulled.value * .5f - 18.dp.toPx(); alpha = (pulled.value / far).coerceIn(0f, 1f) }) { Spinner(asked, { pulled.value / far }) }
+    }
+}
+
+/** A turning arc. While a finger pulls, it follows the finger. */
+@Composable
+fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = accent, size: Dp = 28.dp) {
+    val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spinner")
+    Canvas(Modifier.size(size).semantics { contentDescription = "Loading" }) {
+        val wide = 3.dp.toPx()
+        drawArc(color, (turn?.value ?: part() * 200f) - 90f, 270f * part().coerceIn(.05f, 1f), false, Offset(wide / 2, wide / 2), Size(this.size.width - wide, this.size.height - wide), style = androidx.compose.ui.graphics.drawscope.Stroke(wide, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    }
+}
+
+@Composable
+fun Chips(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) = LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    itemsIndexed(all) { at, (text, on) ->
+        Box(Modifier.heightIn(min = 48.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Tab) { if (!on) choose(at) }.semantics { selected = on }, Alignment.Center) {
+            Box(Modifier.height(34.dp).background(if (on) ink else surface, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.Center) { Label(text, size = 14, color = if (on) paper else ink, weight = FontWeight.Medium, lines = 1) }
+        }
+    }
+}
+
+// ---- Rows -----------------------------------------------------------------
+
+@Composable
+fun Row(desk: Desk, row: Entry, compact: Boolean, after: () -> List<Video> = { emptyList() }) = when (row) {
+    is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    is ShortVideo -> ShortCard(desk, row, Modifier.padding(2.dp).fillMaxWidth())
+    is Playlist -> PlaylistRow(desk, row)
+    is Channel -> ChannelRow(desk, row)
+    is Post -> PostCard(desk, row)
+    is Comment -> CommentRow(desk, row)
+    is Title -> TitleRow(row.title, if (row.path.isEmpty()) null else ({ desk.follow(row.path, row.title) }))
+    is Strip -> StripRow(desk, row)
+    is Remark -> Blank(row.title, row.text)
+}
+
+@Composable
+private fun TitleRow(title: String, open: (() -> Unit)?) = Row(Modifier.fillMaxWidth().then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClick = open)).heightIn(min = 48.dp).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Label(title, Modifier.weight(1f).semantics { heading() }, 18, weight = FontWeight.Bold)
+    if (open != null) Icon(Glyph.FORWARD, color = muted, size = 20.dp)
+}
+
+/** The picture of a video with its length and how much was watched. */
+@Composable
+fun Thumb(video: Video, modifier: Modifier, corner: Dp = 12.dp, width: Int = 480) = Box(modifier.aspectRatio(16f / 9f)) {
+    Picture(video.image, width, Modifier.fillMaxSize(), RoundedCornerShape(corner))
+    val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
+    if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp), if (video.live) Color(0xFFC2121F) else Color(0xCC000000))
+    if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(3.dp).clip(CircleShape).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(accent)) }
+}
+
+@Composable
+internal fun Badge(text: String, modifier: Modifier = Modifier, back: Color = Color(0xCC000000)) =
+    Label(text, modifier.background(back, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp), 12, Color.White, FontWeight.Medium, 1)
+
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit) = combinedClickable(onClickLabel = label, onLongClickLabel = "More", onLongClick = hold, onClick = tap)
+
+@Composable
+fun VideoCard(desk: Desk, video: Video) {
+    val menu = { desk.sheet = Sheets.VideoMenu(video) }
+    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video) }.padding(bottom = 18.dp)) {
+        Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720)
+        Row(Modifier.padding(start = Gutter, top = 10.dp)) {
+            if (video.by.avatar.isNotEmpty()) Picture(video.by.avatar, 88, Modifier.padding(end = 12.dp).size(38.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, CircleShape, "Open ${video.by.name}")
+            Column(Modifier.weight(1f)) {
+                Label(video.title, size = 16, weight = FontWeight.Medium, lines = 2)
+                Label(listOf(video.by.name, video.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+                if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = 1)
+            }
+            IconButton(Glyph.MORE, "More about ${video.title}", color = muted, size = 20.dp) { menu() }
+        }
+    }
+}
+
+@Composable
+fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: () -> Unit = { desk.play(video) }) {
+    val menu = { desk.sheet = Sheets.VideoMenu(video) }
+    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
+        Thumb(video, Modifier.width(152.dp), 10.dp, 384)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, weight = FontWeight.Medium, lines = 2)
+            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12, muted, lines = 1)
+            if (video.facts.isNotEmpty()) Label(video.facts, size = 12, color = muted, lines = 1)
+        }
+        IconButton(Glyph.MORE, "More about ${video.title}", color = muted, size = 20.dp) { menu() }
+    }
+}
+
+@Composable
+fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
+    Picture(short.image, 360, Modifier.fillMaxSize())
+    Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))).padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 8.dp)) {
+        Label(short.title, size = 13, color = Color.White, weight = FontWeight.Medium, lines = 2)
+        if (short.views.isNotEmpty()) Label(short.views, size = 12, color = Color(0xE6FFFFFF), lines = 1)
+    }
+}
+
+@Composable
+fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
+    if (list.mix && list.first.isNotEmpty()) desk.player.open("/watch?v=${list.first}&list=${list.id}") else desk.follow("/playlist?list=${list.id}", list.title)
+}.padding(horizontal = Gutter, vertical = 6.dp)) {
+    Box(Modifier.width(152.dp).aspectRatio(16f / 9f)) {
+        Picture(list.image, 384, Modifier.fillMaxSize(), RoundedCornerShape(10.dp))
+        Badge(list.count.ifEmpty { if (list.mix) "Mix" else "Playlist" }, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+    }
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Label(list.title, size = 14, weight = FontWeight.Medium, lines = 2)
+        for (line in list.lines.take(2)) Label(line, Modifier.padding(top = 2.dp), 12, muted, lines = 1)
+    }
+}
+
+@Composable
+fun ChannelRow(desk: Desk, channel: Channel) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(channel.who.path, channel.who.name) }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+    Picture(channel.who.avatar, 176, Modifier.size(56.dp), CircleShape)
+    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        Label(channel.who.name, size = 16, weight = FontWeight.Medium, lines = 1)
+        Label(listOf(channel.handle, channel.subscribers).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted, lines = 1)
+    }
+    Icon(Glyph.FORWARD, color = muted, size = 20.dp)
+}
+
+@Composable
+private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+    if (strip.title.isNotEmpty()) TitleRow(strip.title, if (strip.path.isEmpty()) null else ({ desk.follow(strip.path, strip.title) }))
+    LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(strip.items, { it.key }, { it::class }) { one ->
+            when (one) {
+                is ShortVideo -> ShortCard(desk, one, Modifier.width(156.dp))
+                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one) }) { desk.play(one) }) {
+                    Thumb(one, Modifier.fillMaxWidth(), width = 480)
+                    Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
+                    Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
+                }
+                is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { if (one.mix && one.first.isNotEmpty()) desk.player.open("/watch?v=${one.first}&list=${one.id}") else desk.follow("/playlist?list=${one.id}", one.title) }) {
+                    Box { Picture(one.image, 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(12.dp)); if (one.count.isNotEmpty()) Badge(one.count, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
+                    Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
+                    one.lines.firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
+                }
+                is Channel -> Column(Modifier.width(88.dp).clickable(role = Role.Button) { desk.follow(one.who.path, one.who.name) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                    Picture(one.who.avatar, 176, Modifier.size(64.dp), CircleShape)
+                    Label(one.who.name, Modifier.padding(top = 6.dp), 12, lines = 1)
+                }
+                is Post -> Box(Modifier.width(300.dp)) { PostCard(desk, one) }
+                else -> Unit
+            }
+        }
+    }
+}
+
+/** Text whose links open here when this applet can show them. */
+@Composable
+fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 14, lines: Int = Int.MAX_VALUE) {
+    val tint = link
+    val text = remember(words, tint) {
+        buildAnnotatedString {
+            append(words.text)
+            for ((start, length, to) in words.links) if (start >= 0 && length > 0 && start + length <= words.text.length && to.isNotEmpty())
+                addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint))) { Regex("^#(\\d+)$").find(to)?.let { desk.player.seek(it.groupValues[1].toDouble()) } ?: desk.follow(to) }, start, start + length)
+        }
+    }
+    BasicText(text, modifier, TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.42f).sp), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+}
+
+@Composable
+fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(card).border(1.dp, line, RoundedCornerShape(16.dp)).padding(bottom = 8.dp)) {
+    Row(Modifier.clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Picture(post.by.avatar, 88, Modifier.size(36.dp), CircleShape)
+        Column(Modifier.padding(start = 10.dp)) { Label(post.by.name, size = 14, weight = FontWeight.Medium, lines = 1); Label(post.age + if (post.members) " · Members only" else "", size = 12, color = muted) }
+    }
+    var all by remember { mutableStateOf(false) }
+    if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
+    if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
+    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
+    for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp)) { Label(choice.text, Modifier.weight(1f), 14); if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted) }
+    if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 14.dp), 12, muted)
+    post.video?.let { VideoRow(desk, it) }
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Fact(Glyph.LIKE, post.likes, post.vote == "like")
+        Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { desk.app.website("/post/${post.key.removePrefix("post ")}", "Post") }) { Fact(Glyph.COMMENT, post.comments.ifEmpty { "Comments" }) }
+    }
+}
+
+@Composable
+private fun Fact(glyph: Glyph, text: String, on: Boolean = false) = Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Icon(glyph, color = if (on) accent else muted, size = 18.dp); Label(text, Modifier.padding(start = 6.dp), 13, muted)
+}
+
+@Composable
+fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 40.dp else Gutter, end = Gutter, top = 10.dp, bottom = 6.dp)) {
+    Picture(it.by.avatar, 88, Modifier.size(if (child) 28.dp else 36.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(it.by.path, it.by.name) }, CircleShape, "Open ${it.by.name}")
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        if (it.pinned.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 4.dp), 12, muted, lines = 1) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
+            Label(" · ${it.age}", size = 12, color = muted, lines = 1)
+        }
+        var all by remember { mutableStateOf(false) }
+        Linked(desk, it.body, Modifier.clickable { all = !all }.padding(vertical = 3.dp), 14, if (all) Int.MAX_VALUE else 5)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.LIKE, color = if (it.vote == "like") accent else muted, size = 15.dp)
+            Label(it.likes, Modifier.padding(start = 5.dp, end = 14.dp), 12, muted)
+            if (it.hearted) Icon(Glyph.HEART, color = colors.error, size = 14.dp)
+            if (it.replies > 0 && open != null) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open).padding(horizontal = 10.dp), Alignment.Center) { Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", size = 13, color = link, weight = FontWeight.Bold) }
+        }
+    }
+}
+
+/** One line of a menu or of settings. */
+@Composable
+fun Line(glyph: Glyph?, text: String, detail: String = "", on: Boolean? = null, enabled: Boolean = true, press: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(enabled = enabled, role = if (on == null) Role.Button else Role.Switch, onClick = press).semantics { if (on != null) toggleableState = if (on) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off }
+        .heightIn(min = 54.dp).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    if (glyph != null) Icon(glyph, Modifier.padding(end = 16.dp), if (enabled) ink else colors.onDisabled, 22.dp)
+    Column(Modifier.weight(1f)) { Label(text, size = 15, color = if (enabled) ink else colors.onDisabled); if (detail.isNotEmpty()) Label(detail, size = 13, color = muted) }
+    if (on != null) Switch(on)
+}
+
+@Composable
+private fun Switch(on: Boolean) {
+    val at by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "switch")
+    val (yes, no, dot) = Triple(accent, muted, if (on) onAccent else paper)
+    Canvas(Modifier.padding(start = 12.dp).size(44.dp, 26.dp)) {
+        drawRoundRect(no, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = 1f - at)
+        drawRoundRect(yes, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = at)
+        drawCircle(dot, size.height * .36f, Offset(size.height / 2 + (size.width - size.height) * at, size.height / 2))
+    }
+}
+
+// ---- Heads ----------------------------------------------------------------
+
+@Composable
+private fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    val person = desk.app.people.all.find { it.handle == desk.live.person.handle } ?: desk.live.person
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.sheet = Sheets.Accounts }.padding(Gutter), verticalAlignment = Alignment.CenterVertically) {
+        Face(person, size = 64.dp)
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
+            Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, size = 20, weight = FontWeight.Bold, lines = 1)
+            Label(person.detail.ifEmpty { "Switch account" }, size = 13, color = muted, lines = 1)
+        }
+        Icon(Glyph.DOWN, color = muted)
+    }
+    Group(modifier = Modifier.padding(horizontal = Gutter)) {
+        Line(Glyph.HISTORY, "History") { desk.open(Place.Page("/feed/history", "History")) }
+        Line(Glyph.CLOCK, "Watch later") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
+        Line(Glyph.LIKE, "Liked videos") { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
+        Line(Glyph.LIST, "Playlists") { desk.open(Place.Page("/feed/playlists", "Playlists")) }
+        Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) }
+    }
+}
+
+@Composable
+private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = when (head.optString("kind")) {
+    "playlist" -> Column(Modifier.fillMaxWidth().padding(Gutter)) {
+        val videos = rows.filterIsInstance<Video>()
+        val image = head.optString("image").ifEmpty { videos.firstOrNull()?.image.orEmpty() }
+        if (image.isNotEmpty()) Picture(image, 720, Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(16.dp))
+        Label(head.optString("title"), Modifier.padding(top = 14.dp), 22, weight = FontWeight.Bold)
+        Label(listOf(head.optString("by"), head.optString("count"), head.optString("privacy").replaceFirstChar(Char::uppercase)).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 4.dp), 13, muted)
+        if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(top = 8.dp), 14, lines = 3)
+        if (videos.isNotEmpty()) Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
+            val id = head.optString("id")
+            Action("Play all", Modifier.weight(1f), Tone.MAIN) { desk.playAll(videos, id) }
+            Action("Shuffle", Modifier.weight(1f)) { desk.playAll(videos.shuffled(), "") }
+        }
+    }
+    else -> Column(Modifier.fillMaxWidth()) {
+        if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(if (LocalFrame.current.wide) 8f else 4.4f), RoundedCornerShape(14.dp))
+        Row(Modifier.padding(Gutter), verticalAlignment = Alignment.CenterVertically) {
+            if (head.optString("avatar").isNotEmpty()) Picture(head.optString("avatar"), 192, Modifier.padding(end = 16.dp).size(72.dp), CircleShape)
+            Column(Modifier.weight(1f)) {
+                Label(head.optString("title"), size = 22, weight = FontWeight.Bold, lines = 2)
+                val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
+                Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+            }
+        }
+        if (head.optString("text").isNotEmpty()) { var all by remember { mutableStateOf(false) }; Label(head.optString("text"), Modifier.clickable { all = !all }.padding(horizontal = Gutter, vertical = 4.dp), 14, muted, lines = if (all) Int.MAX_VALUE else 2) }
+        val channel = head.optString("id")
+        if (channel.isNotEmpty()) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path)
+    }
+}
+
+/** Subscribe, or leave after one question. [page] is the channel's page, when that is what is open. */
+@Composable
+fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modifier, page: String = "") {
+    val on = desk.actions.chosen["subscribed $channel"]?.let { it == "true" } ?: now
+    Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN) { if (on) desk.sheet = Sheets.Leave(channel, now, page) else desk.actions.subscribe(channel, now, true, page) }
+}
+
+// ---- Placeholders ---------------------------------------------------------
+
+@Composable
+fun CardBones(count: Int) = Loading {
+    repeat(count) {
+        BoneShape(10.dp, 10.dp, Modifier.fillMaxWidth().padding(horizontal = 12.dp).layout { measured, space -> val wide = space.maxWidth; val it = measured.measure(Constraints.fixed(wide, wide * 9 / 16)); layout(wide, it.height) { it.place(0, 0) } })
+        Row(Modifier.padding(Gutter, 10.dp, Gutter, 18.dp)) {
+            BoneShape(38.dp, 38.dp, shape = CircleShape)
+            Column(Modifier.padding(start = 12.dp)) { Bone(.9f, size = 16); Bone(.55f, size = 13) }
+        }
+    }
+}
+
+@Composable
+fun RowBones(count: Int) = Loading {
+    repeat(count) { Row(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { BoneShape(152.dp, 85.dp, shape = RoundedCornerShape(10.dp)); Column(Modifier.padding(start = 12.dp)) { Bone(.95f, size = 14); Bone(.7f, size = 14); Bone(.5f, size = 12) } } }
+}

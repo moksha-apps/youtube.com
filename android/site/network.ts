@@ -1,0 +1,87 @@
+import type { Json } from './values.ts';
+
+/** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to. */
+export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json }
+
+const KIND = /\/youtubei\/v1\/([\w/]+)/;
+/** Only these say in their question what they change, and a write is confirmed only for the thing it names. */
+const WRITES = /^(like|subscription|browse\/edit_playlist|playlist|comment|feedback|live_chat\/send|notification\/modify|flag)/;
+const READS = /^(browse|search|next|guide|reel|account|notification|player$)/;
+
+/** What a write asked for, without the part that says who asks. The website packs its questions. */
+async function question(request: Request | null, body: unknown): Promise<Json> {
+  try {
+    let raw: string;
+    if (typeof body === 'string') raw = body;
+    else {
+      const bytes = body instanceof Uint8Array ? body : new Uint8Array(await request!.arrayBuffer());
+      const packed = bytes[0] === 0x1f && bytes[1] === 0x8b;
+      const whole = new Response(bytes as BodyInit);
+      raw = await (packed ? new Response(whole.body!.pipeThrough(new DecompressionStream('gzip'))) : whole).text();
+    }
+    const { context: _, ...asked } = JSON.parse(raw);
+    return asked;
+  } catch { return null; }
+}
+
+/**
+ * Reads a copy of what YouTube answers its own page. Nothing is added to a request and nothing is sent again.
+ * It has to be in place before the website's first script, which is when a page module starts.
+ */
+export function listen(take: (answer: Answer) => void) {
+  const own = window.fetch;
+  window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const kind = KIND.exec(address)?.[1];
+    if (!kind || !READS.test(kind) && !WRITES.test(kind)) return own.call(window, input, init);
+    const sentAt = Date.now();
+    const path = location.pathname + location.search;
+    const asked = WRITES.test(kind) ? question(input instanceof Request ? input.clone() : null, init?.body) : Promise.resolve(null);
+    const reply = own.call(window, input, init);
+    reply.then(async response => {
+      const copy = response.clone();
+      let body: Json = null;
+      try { body = await copy.json(); } catch { /* A failure page is not JSON. */ }
+      try { take({ kind, status: response.status, body, sentAt, path, asked: await asked }); }
+      catch (error) { console.warn('YouTube: an answer did not read', kind, error); }
+    }, () => { /* The website sees its own failure. */ });
+    return reply;
+  } as typeof window.fetch;
+  pages(take);
+}
+
+/** A move inside the website reads the data of the new page from the page's own address, with `pbj=1`. */
+function pages(take: (answer: Answer) => void) {
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...given: any[]) {
+    const address = new URL(String(given[1]), location.href);
+    if (address.origin === location.origin && address.searchParams.get('pbj') === '1') {
+      const sentAt = Date.now();
+      address.searchParams.delete('pbj');
+      this.addEventListener('load', () => {
+        try {
+          const reply = this.responseType === 'json' ? this.response : JSON.parse(this.responseText.replace(/^\)\]\}'/, ''));
+          const parts: Json[] = Array.isArray(reply) ? reply : [reply];
+          // The reply also holds a token of the website. Only the page's data is taken from it.
+          const body = parts.find(part => part?.response)?.response;
+          if (body) take({ kind: 'page', status: this.status, body, sentAt, path: address.pathname + address.search, asked: null });
+        } catch (error) { console.warn('YouTube: a page did not read', error); }
+      });
+    }
+    return (open as any).apply(this, given);
+  } as typeof open;
+}
+
+const LETTERS: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
+
+/** The data YouTube writes into each document it sends. */
+export function initialData(html: string): Json {
+  const start = html.indexOf('ytInitialData = ');
+  if (start < 0) return null;
+  let raw = html.slice(start + 16, html.indexOf('</script>', start)).trim().replace(/;$/, '');
+  if (raw.startsWith("'")) {
+    raw = raw.slice(1, raw.lastIndexOf("'"))
+      .replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([\s\S]))/g, (_, hex, wide, letter) => hex || wide ? String.fromCharCode(parseInt(hex || wide, 16)) : LETTERS[letter] ?? letter);
+  }
+  try { return JSON.parse(raw); } catch { return null; }
+}

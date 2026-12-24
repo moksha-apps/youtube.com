@@ -1,0 +1,65 @@
+import { definePageModule, feed, value, type PageRuntime } from '@moksha/page';
+import { lists, took } from './browse.ts';
+import { commands } from './commands.ts';
+import { settle, writeEvidence } from './evidence.ts';
+import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
+import { listen } from './network.ts';
+import { playerControls, startPlayer } from './player.ts';
+import { connect, info } from './store.ts';
+import { begin, watchControls, watched } from './watch.ts';
+
+/** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
+const shared = {
+  /** A page's own record: its title, tabs and filters, or what a video says about itself. */
+  info: feed({ shape: 'value', keyed: true }),
+  /** How far a list has come. */
+  timeline: feed({ shape: 'value', keyed: true }),
+  /** One part of a list. */
+  batch: feed({ keyed: true }),
+};
+
+function start(page: PageRuntime) {
+  if (page.location.origin !== ORIGIN) return;
+  connect(page);
+  listen(answer => {
+    settle(answer);
+    took(answer);
+    watched(answer);
+  });
+  startPlayer(page);
+
+  let phase = '';
+  const look = () => {
+    const owner = ownerId();
+    const next = owner === null ? 'pending' : owner === GUEST ? 'guest' : 'ready';
+    if (next !== phase) page.feed('session').set({ phase: phase = next });
+    if (owner !== null) info('me', { owner: account() });
+    return owner !== null && begin();
+  };
+  // YouTube writes who is signed in while the document is read, a little before it is complete.
+  const early = setInterval(() => { if (look()) clearInterval(early); }, 50);
+  page.onDocument(look);
+}
+
+export default definePageModule({
+  start,
+  readers: {
+    ...shared,
+    playerInfo: shared.info,
+    playerTimeline: shared.timeline,
+    playerBatch: shared.batch,
+    /** Whether someone is signed in, without saying who. */
+    session: feed({ shape: 'value' }),
+    playback: feed({ shape: 'value' }),
+    choices: feed({ shape: 'value' }),
+    account: value(account),
+    writeEvidence: value(writeEvidence),
+  },
+  commands,
+  controls: { ...lists, ...playerControls, ...watchControls },
+  // Every command names the account it was asked for, so none can run for another.
+  allowCommand: (_, __, args) => {
+    const owner = (args as { owner?: unknown } | null)?.owner;
+    return typeof owner === 'string' && owner !== GUEST && account() === owner;
+  },
+});

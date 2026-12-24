@@ -2,6 +2,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <application android:icon="@mipmap/ic_launcher" android:label="YouTube${labelSuffix}" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
-        <activity android:name="applet.MainActivity" android:exported="true" />
+        <activity android:name="applet.MainActivity" android:exported="true" android:supportsPictureInPicture="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode|keyboardHidden|keyboard|density"
+            android:windowSoftInputMode="adjustResize" />
     </application>
 </manifest>

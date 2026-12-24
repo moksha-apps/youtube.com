@@ -1,0 +1,296 @@
+package applet
+
+import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+private val Shade = Color(0x73000000)
+
+/** What lies over the picture. Where nothing is drawn, touches go to the view below. */
+@Composable
+fun Controls(app: App) {
+    val desk = app.desk ?: return
+    val player = desk.player
+    val frame = LocalFrame.current
+    // The window gives its whole size to what is directly in it, and touches beside the picture belong to the page.
+    Box(Modifier.fillMaxSize()) { when (player.stage) {
+        Stage.HIDDEN -> Unit
+        Stage.MINI, Stage.WATCH -> {
+            Poster(player, frame)
+            if (player.stage == Stage.WATCH) WatchControls(desk, frame)
+            else Box(Modifier.offset { IntOffset(0, frame.height - frame.bottom - frame.tabs - frame.mini) }.size(px(frame.mini * 16 / 9), px(frame.mini)).miniTouch(player).semantics { contentDescription = "Open the video"; onClick { player.unfold(); true } })
+        }
+        Stage.SHORTS -> ShortsControls(desk, frame)
+    } }
+}
+
+/** The still picture of the video, over the player until it has one of its own. */
+@Composable
+private fun Poster(player: Player, frame: Frame) {
+    AnimatedVisibility(!player.shown, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+        val rest = Stand.place(player, frame)
+        Box(Modifier.size(px(rest.width), px(rest.height)).graphicsLayer {
+            val at = Stand.move(player, frame)
+            transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y
+        }.background(Color.Black)) { Still(player.id, player.seed?.image.orEmpty()) }
+    }
+}
+
+@Composable
+private fun Still(id: String, image: String) { if (id.isNotEmpty()) Picture(image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 720, Modifier.fillMaxSize().background(Color.Black), fit = false) }
+
+/** The time as people write it. */
+fun clock(seconds: Double): String {
+    val all = seconds.toLong().coerceAtLeast(0)
+    val (hours, minutes, rest) = Triple(all / 3600, all / 60 % 60, all % 60)
+    return if (hours > 0) "%d:%02d:%02d".format(hours, minutes, rest) else "%d:%02d".format(minutes, rest)
+}
+
+@Composable
+private fun WatchControls(desk: Desk, frame: Frame) {
+    val player = desk.player
+    val now = player.now
+    val rest = Stand.place(player, frame)
+    val full = Stand.filling(player, frame)
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var touched by remember { mutableLongStateOf(0) }
+    var jump by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
+    var fast by remember { mutableStateOf(false) }
+    /** Where a finger has put the time, before it is let go. */
+    var aim by remember { mutableStateOf<Double?>(null) }
+    val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id
+    val ad = now.ad && now.id == player.id
+    LaunchedEffect(open, touched, now.playing, aim == null) { if (open && now.playing && aim == null) { delay(3_200); open = false } }
+    LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
+
+    Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.size(px(rest.width), px(rest.height))) {
+        // During an ad every touch belongs to YouTube's own player.
+        if (!ad) Box(Modifier.fillMaxSize().semantics { contentDescription = "Video"; onClick("Show the controls") { open = !open; true } }
+            .pointerInput(player, full) {
+                detectTapGestures(
+                    onTap = { open = !open; touched = SystemClock.elapsedRealtime() },
+                    onDoubleTap = { at -> val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) 10 else -10); jump = ahead to SystemClock.elapsedRealtime() } },
+                    onLongPress = { if (player.now.playing && !player.now.live) { fast = true; player.rate(2.0, keep = false) } })
+            }
+            .pointerInput(player) {
+                awaitEachGesture {
+                    awaitFirstDown(false, PointerEventPass.Initial)
+                    do { val event = awaitPointerEvent(PointerEventPass.Initial) } while (event.changes.any { it.pressed })
+                    if (fast) { fast = false; player.rate(desk.prefs.rate.toDoubleOrNull() ?: 1.0, keep = false) }
+                }
+            }
+            .pointerInput(player, full) {
+                val speed = VelocityTracker()
+                var moved = Offset.Zero
+                var across = false
+                var decided = false
+                var began = 0.0
+                detectDragGestures(onDragStart = { moved = Offset.Zero; decided = false; speed.resetTracking(); began = player.now.time() },
+                    onDragCancel = { aim = null; scope.launch { player.settle(0f) } },
+                    onDragEnd = {
+                        val y = speed.calculateVelocity().y
+                        if (across) { aim?.let(player::seek); aim = null; touched = SystemClock.elapsedRealtime() }
+                        else if (full) { if (moved.y > 48.dp.toPx() || y > 900) player.full = false }
+                        else if (moved.y < -48.dp.toPx() || y < -900) { player.full = true; scope.launch { player.settle(0f) } }
+                        else if (moved.y > size.height * .5f || y > 900) player.fold() else scope.launch { player.settle(0f) }
+                    }) { change, by ->
+                    change.consume()
+                    speed.addPosition(change.uptimeMillis, change.position)
+                    moved += by
+                    if (!decided) { decided = true; across = abs(moved.x) > abs(moved.y) && !fast }
+                    val length = if (player.now.live) player.now.end - player.now.start else player.now.duration
+                    if (across) { if (length > 0) aim = (began + moved.x / size.width * length.coerceAtMost(180.0)).coerceIn(if (player.now.live) player.now.start else 0.0, if (player.now.live) player.now.end else length) }
+                    else if (!full && moved.y > 0) scope.launch { player.folded.snapTo((moved.y / (frame.height - rest.y - rest.height)).coerceIn(0f, 1f)) }
+                }
+            }
+            .then(if (!full) Modifier else Modifier.pointerInput(player) { detectTransformGestures(panZoomLock = true) { _, _, zoom, _ -> if (zoom > 1.03f) player.crop = true else if (zoom < .97f) player.crop = false } }))
+
+        val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
+        if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad) Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+        val still = now.id == player.id && now.state == "paused"
+        AnimatedVisibility((open || still || aim != null) && !ad && !waits && player.countdown == null, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+            val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
+            Box(Modifier.fillMaxSize().background(Shade).then(edge)) {
+                val used = { touched = SystemClock.elapsedRealtime() }
+                if (aim == null) {
+                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", color = Color.White) { if (full && player.full) player.full = false else player.fold() }
+                        Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
+                        if (player.choices.tracks.isNotEmpty()) IconButton(Glyph.CAPTIONS, "Captions", color = if (player.choices.track.isEmpty()) Color.White else colors.highlight) { desk.sheet = Sheets.Captions }
+                        IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
+                    }
+                    Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
+                        IconButton(Glyph.PREVIOUS, "Back to the start", color = Color.White, size = 30.dp, room = 52.dp) { used(); player.seek(0.0) }
+                        IconButton(if (now.state == "ended") Glyph.REPLAY else if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", color = Color.White, size = 42.dp, room = 64.dp, back = Color(0x66000000)) { used(); player.toggle() }
+                        IconButton(Glyph.NEXT, "Next video", color = Color.White, size = 30.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
+                    }
+                }
+                Bar(player, aim, { aim = it; used() }, Modifier.align(Alignment.BottomStart)) {
+                    if (frame.phone && frame.wide && !player.full) Unit
+                    else IconButton(if (player.full) Glyph.SMALL else Glyph.FULL, if (player.full) "Leave full screen" else "Full screen", color = Color.White) { player.full = !player.full }
+                }
+            }
+        }
+        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+10 s" else "−10 s", color = Color.White, weight = FontWeight.Bold) } }
+        if (fast) Label("2× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
+        player.countdown?.let { left -> Countdown(player, left) }
+        if (waits) Column(Modifier.fillMaxSize().background(Color(0xD9000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+            Label(player.problem.ifEmpty { now.error.ifEmpty { "This video cannot be played" } }, size = 15, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
+            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
+                Action("Try again") { player.again() }
+                Action("Open the website") { desk.app.website(player.path, player.title) }
+            }
+        }
+    }
+}
+
+/** Shows something only when it is still needed after a moment. */
+@Composable
+private fun Slow(content: @Composable () -> Unit) { var late by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(300); late = true }; if (late) content() }
+
+@Composable
+private fun BoxScope.Countdown(player: Player, left: Int) = Column(Modifier.fillMaxSize().background(Color(0xCC000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+    Label("Next in $left", size = 13, color = Color(0xCCFFFFFF))
+    Label(player.next()?.title.orEmpty(), Modifier.padding(top = 4.dp), 15, Color.White, FontWeight.Medium, 2, androidx.compose.ui.text.style.TextAlign.Center)
+    Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp)) { Action("Stay here") { player.stay() }; Action("Play now", tone = Tone.MAIN) { player.stay(); player.skip() } }
+}
+
+/** The time line. It moves between the player's words only while somebody can see it. */
+@Composable
+private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier: Modifier, end: @Composable () -> Unit) {
+    val now = player.now
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(now.playing) { while (now.playing) { tick = SystemClock.elapsedRealtime(); delay(100) } }
+    val first = if (now.live) now.start else 0.0
+    val last = if (now.live) now.end else now.duration
+    val at = { aim ?: maxOf(tick, now.at).let(now::time) }
+    val shown by remember(now, aim) { derivedStateOf { clock(aim ?: now.time(maxOf(tick, now.at))) } }
+    val chapters = player.about.value?.optJSONArray("chapters").objects()
+    val chapter by remember(now, aim, chapters) { derivedStateOf { chapters.lastOrNull { it.optDouble("at") <= (aim ?: now.time(maxOf(tick, now.at))) }?.optString("title").orEmpty() } }
+    val tint = colors.highlight
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (now.live) Row(Modifier.clip(CircleShape).clickable(role = Role.Button) { player.edge() }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Spacer(Modifier.size(8.dp).background(if (now.head) Color(0xFFFF4E45) else Color.Gray, CircleShape)); Label(if (now.head) "Live" else "Go to live", Modifier.padding(start = 6.dp), 13, Color.White, FontWeight.Medium)
+            } else Label("$shown / ${clock(last)}", size = 13, color = Color.White, weight = FontWeight.Medium)
+            Label(if (chapter.isEmpty()) "" else " · $chapter", Modifier.weight(1f), 13, Color.White, lines = 1)
+            end()
+        }
+        if (last > first) Canvas(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 14.dp)
+            .semantics { contentDescription = "Time"; stateDescription = shown; progressBarRangeInfo = ProgressBarRangeInfo(((now.time - first) / (last - first)).toFloat().coerceIn(0f, 1f), 0f..1f); setProgress { player.seek(first + it * (last - first)); true } }
+            .pointerInput(first, last) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    val from = down.position.x
+                    fun time(x: Float) = first + (x / size.width).coerceIn(0f, 1f) * (last - first)
+                    var to = time(from)
+                    aimed(to)
+                    val whole = drag(down.id) { it.consume(); to = time(it.position.x); aimed(to) }
+                    if (whole || currentEvent.changes.none { it.pressed }) player.seek(to)
+                    aimed(null)
+                }
+            }) {
+            val middle = size.height / 2
+            val thick = if (aim != null) 6.dp.toPx() else 4.dp.toPx()
+            fun part(seconds: Double) = ((seconds - first) / (last - first)).toFloat().coerceIn(0f, 1f) * size.width
+            fun strip(to: Float, color: Color) = drawRoundRect(color, Offset(0f, middle - thick / 2), Size(to, thick), CornerRadius(thick / 2))
+            strip(size.width, Color(0x59FFFFFF)); strip(part(now.buffered), Color(0x80FFFFFF)); strip(part(at()), tint)
+            for (one in chapters.drop(1)) drawRect(Color(0xCC000000), Offset(part(one.optDouble("at")) - 1.dp.toPx(), middle - thick / 2), Size(2.dp.toPx(), thick))
+            drawCircle(tint, if (aim != null) 9.dp.toPx() else 6.dp.toPx(), Offset(part(at()), middle))
+        }
+    }
+}
+
+// ---- Shorts ---------------------------------------------------------------
+
+@Composable
+private fun ShortsControls(desk: Desk, frame: Frame) {
+    val player = desk.player
+    val now = player.now
+    val rest = Stand.place(player, frame)
+    val scope = rememberCoroutineScope()
+    val ad = now.ad && now.id == player.id
+    Box(Modifier.size(px(rest.width), px(rest.height))) {
+        AnimatedVisibility(!player.shown || player.id.isEmpty(), enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+            Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
+                if (player.problem == "none") Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("No Shorts yet", color = Color.White); Action("Try again", Modifier.padding(top = 12.dp)) { player.shorts() } }
+                else { if (player.id.isNotEmpty()) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize()); Slow { Spinner(color = Color.White, size = 44.dp) } }
+            }
+        }
+        if (ad || player.problem == "none") return@Box
+        Box(Modifier.fillMaxSize().semantics {
+            contentDescription = "Short"
+            onClick(if (now.playing) "Pause" else "Play") { player.toggle(); true }
+            customActions = listOf(CustomAccessibilityAction("Next Short") { player.nextShort(true); true }, CustomAccessibilityAction("Previous Short") { player.nextShort(false); true })
+        }.pointerInput(player) { detectTapGestures(onDoubleTap = { val told = vote(player); if (told != "like") desk.actions.like(player.id, told, "like") }) { player.toggle() } }
+            .pointerInput(player, rest) {
+                val speed = VelocityTracker()
+                var moved = 0f
+                detectVerticalDragGestures(onDragStart = { moved = 0f; speed.resetTracking() }, onDragCancel = { player.pull = 0f }, onDragEnd = {
+                    val y = speed.calculateVelocity().y
+                    val go = abs(moved) > size.height / 3 || abs(y) > 900 && y * moved > 0
+                    val from = moved
+                    scope.launch {
+                        val end = if (!go) 0f else if (from < 0) -size.height.toFloat() else size.height.toFloat()
+                        androidx.compose.animation.core.animate(from, end, animationSpec = Motion.quick()) { at, _ -> player.pull = at }
+                        if (go) player.swiped(from < 0)
+                        player.pull = 0f
+                    }
+                }) { change, by -> change.consume(); speed.addPosition(change.uptimeMillis, change.position); moved += by; player.pull = moved }
+            })
+        val value = player.about.value
+        val told = vote(player)
+        Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
+            if (!now.playing && !now.busy && player.shown) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, CircleShape), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
+            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = Gutter, end = 6.dp, top = 40.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
+                Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                    val owner = value?.optJSONObject("owner")
+                    val who = owner?.let(Read::owner)
+                    if (player.by.isNotEmpty() || who != null) Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (!who?.avatar.isNullOrEmpty()) Picture(who!!.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), CircleShape)
+                        Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = who != null) { desk.follow(who!!.path, who.name) }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
+                    }
+                    Label(player.title, size = 14, color = Color.White, lines = 2)
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    val vote = desk.actions.chosen["like ${player.id}"] ?: told
+                    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", "Like") { desk.actions.like(player.id, told, if (vote == "like") "none" else "like") }
+                    Side(Glyph.DISLIKE, "Dislike", vote == "dislike", "Dislike") { desk.actions.like(player.id, told, if (vote == "dislike") "none" else "dislike") }
+                    Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, false, "Comments") { desk.sheet = Sheets.Talk }
+                    Side(Glyph.SHARE, "Share", false, "Share") { desk.share(player.id, player.title) }
+                }
+            }
+        }
+    }
+}
+
+private fun vote(player: Player) = when (player.about.value?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
+
+@Composable
+private fun Side(glyph: Glyph, text: String, on: Boolean, name: String, press: () -> Unit) = Column(Modifier.widthIn(min = 60.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = press).semantics { contentDescription = name; selected = on }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Icon(glyph, color = if (on) colors.highlight else Color.White, size = 28.dp)
+    Label(text, Modifier.padding(top = 2.dp), 12, Color.White, FontWeight.Medium, 1)
+}

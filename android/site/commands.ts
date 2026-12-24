@@ -1,0 +1,87 @@
+import type { Command } from '@moksha/page';
+import { begin, settled } from './evidence.ts';
+import { membership } from './browse.ts';
+import { current } from './player.ts';
+
+/** Fields the host adds to every command, and the account the app asked for. */
+interface Call { target: string; submissionId: string; attemptId: string; owner: string }
+type Finder = () => HTMLElement | null;
+
+let marks = 0;
+/** Names one element, so that the press goes to it and to nothing that looks the same. */
+export function locate(element: Element) {
+  const mark = String(++marks);
+  element.setAttribute('data-moksha', mark);
+  return { css: `[data-moksha="${mark}"]` };
+}
+
+const laidOut = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+export const button = (label: RegExp, root: ParentNode = document) =>
+  [...root.querySelectorAll<HTMLElement>('button[aria-label]')].find(one => label.test(one.getAttribute('aria-label')!) && laidOut(one)) ?? null;
+
+const pressed = (element: Element | null) => element?.getAttribute('aria-pressed') === 'true';
+
+/** The hidden page is covered, so a press does not wait for the element to be in view. */
+const click = (target: { css: string }, timeoutMs = 0) => ({ op: 'click' as const, target, force: true, timeoutMs });
+
+function once(call: Call, find: Finder, kinds: RegExp, mentions: string) {
+  const element = find();
+  if (!element) throw new Error('The button is not on the page');
+  return {
+    steps: [click(locate(element))],
+    guard: (now: Element | null) => {
+      if (!now || find() !== now) return false;
+      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds, mentions });
+      return true;
+    },
+    until: () => settled(call.submissionId),
+    deadlineMs: 14_000,
+  };
+}
+
+/** The website asks before it leaves a channel, and this answers it. */
+const leaving = (call: Call & { channel: string }, button: Element) => ({
+  steps: [click(locate(button)), click({ css: 'button[aria-label="Unsubscribe"]' }, 4_000)],
+  guard: (_: Element | null, completed: number) => {
+    if (completed === 1) begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: /^subscription\/unsubscribe$/, mentions: call.channel });
+    return true;
+  },
+  until: () => settled(call.submissionId),
+  deadlineMs: 14_000,
+});
+
+const LIKE = /^like this video/i;
+const DISLIKE = /^dislike this video/i;
+
+export const commands: Record<string, Command<any>> = {
+  /** `to` is `like`, `dislike` or `none`. */
+  setLike: (_, args: Call & { id: string; to: string }) => {
+    if (current() !== args.id) throw new Error('Another video is open');
+    const like = button(LIKE), dislike = button(DISLIKE);
+    const now = pressed(like) ? 'like' : pressed(dislike) ? 'dislike' : 'none';
+    if (now === args.to) return { satisfied: true };
+    const label = args.to === 'like' ? LIKE : args.to === 'dislike' ? DISLIKE : now === 'like' ? LIKE : DISLIKE;
+    const kinds = args.to === 'like' ? /^like\/like$/ : args.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/;
+    return once(args, () => current() === args.id ? button(label) : null, kinds, args.id);
+  },
+
+  /** The same from the channel's own page. There the button of a followed channel opens a menu. */
+  setFollowing: (_, args: Call & { channel: string; on: boolean; path: string }) => {
+    const here = () => location.pathname + location.search === args.path ? membership() : null;
+    const found = here();
+    if (!found) throw new Error('The button is not on the page');
+    const follows = !/^subscribe\b/i.test(found.getAttribute('aria-label') || found.innerText);
+    if (follows === args.on) return { satisfied: true };
+    if (args.on) return once(args, here, /^subscription\/subscribe$/, args.channel);
+    return leaving(args, found);
+  },
+
+  /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */
+  setSubscribed: (_, args: Call & { channel: string; on: boolean }) => {
+    const join = button(/^subscribe to /i), leave = button(/^unsubscribe from /i);
+    if (args.on ? leave : join) return { satisfied: true };
+    if (args.on) return once(args, () => button(/^subscribe to /i), /^subscription\/subscribe$/, args.channel);
+    if (!leave) throw new Error('The button is not on the page');
+    return leaving(args, leave);
+  },
+};
