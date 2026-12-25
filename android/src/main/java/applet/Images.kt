@@ -160,7 +160,8 @@ class Images(cache: File, owner: String, scope: CoroutineScope) {
 
         private fun trim(files: List<File>, most: Long) {
             var held = 0L
-            for (file in files.filter { it.name != "key" }.sortedByDescending { it.lastModified() }) { held += file.length(); if (held > most) file.delete() }
+            // A picture that is shown meanwhile gets a new time, and a sort fails when times change under it.
+            for ((file) in files.filter { it.name != "key" }.map { it to it.lastModified() }.sortedByDescending { it.second }) { held += file.length(); if (held > most) file.delete() }
         }
 
         /** Without its key file nothing of a folder can be read again, so that goes first. False when something is left. */
