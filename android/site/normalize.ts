@@ -247,12 +247,18 @@ const chips = (data: Json): Json[] => {
 /** A state that has to be told from one that YouTube did not send. */
 const onOff = (value: unknown) => value === true ? 'on' : value === false ? 'off' : '';
 
-/** Whether the account follows the channel of this button. An answer can hold the state of other channels too. */
+/** The key of a state names its channel, wrapped in base64. */
+const namesChannel = (key: unknown, channel: unknown) => {
+  if (typeof key !== 'string' || typeof channel !== 'string' || !channel) return false;
+  try { return atob(decodeURIComponent(key).replace(/-/g, '+').replace(/_/g, '/')).includes(channel); } catch { return false; }
+};
+
+/** Whether the account follows the channel of this button. An answer can hold the state of other channels too, so one that is not tied to the button counts as not sent. */
 function follows(data: Json, button: Json): { subscribed: boolean; state: string } {
   const one = button?.subscribeButtonViewModel ?? button;
   const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
   const key = one?.stateEntityStoreKey;
-  const found = (key ? states.find(state => state.key === key) : states.length === 1 ? states[0] : null)?.subscribed;
+  const found = states.find(state => key ? state.key === key : namesChannel(state.key, one?.channelId))?.subscribed;
   return { subscribed: found === true, state: onOff(found) };
 }
 
