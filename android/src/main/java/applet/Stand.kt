@@ -82,7 +82,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         // Its own opaque background is the only one that is painted.
         val screen = compose { Shell(app) }.apply { setBackgroundColor(app.palette.paper.toArgb()) }
         pages = screen
-        val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE }
+        val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE; reach(false) }
         val controls = compose { Controls(app) }
         base = slot; clip = picture; over = controls
         addView(slot, 0); addView(picture, 1); addView(controls, 2)
@@ -147,6 +147,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             visibility = VISIBLE
             translationZ = if (it.shown) 0f else -1f
             clipBounds = if (it.shown) null else Rect(0, 0, 1, 1)
+            reach(it.shown)
             app.live?.playing?.seen?.value = it.shown
             if (layoutParams.width != it.rest.width || layoutParams.height != it.rest.height) layoutParams = LayoutParams(it.rest.width, it.rest.height)
             this@Stand.page?.apply { if (layoutParams.height != it.page) layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, it.page) }
@@ -164,6 +165,12 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             }
         }
         fill(it.full, it.asked, it.tall)
+    }
+
+    /** At rest the player takes neither the focus from what someone types in nor a screen reader's attention. */
+    private fun FrameLayout.reach(on: Boolean) {
+        descendantFocusability = if (on) FOCUS_BEFORE_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
+        importantForAccessibility = if (on) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
     private var filled = false

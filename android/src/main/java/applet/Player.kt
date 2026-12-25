@@ -21,7 +21,7 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
                val start: Double = 0.0, val end: Double = 0.0, val head: Boolean = false, val ad: Boolean = false, val rate: Double = 1.0, val quality: String = "", val muted: Boolean = false,
                val width: Int = 0, val height: Int = 0, val title: String = "", val by: String = "", val error: String = "",
                /** YouTube lets this account play the video on while its page is small or out of sight. */
-               val floats: Boolean = false, val at: Long = 0) {
+               val floats: Boolean = false, val at: Long = 0, val short: Boolean = false) {
     val playing get() = state == "playing"
     val busy get() = state == "buffering" || state == "opening"
     fun time(clock: Long = SystemClock.elapsedRealtime()) = if (playing && !ad) (time + (clock - at) / 1000.0 * rate).coerceAtMost(if (live) end.coerceAtLeast(time) else duration.coerceAtLeast(time)) else time
@@ -111,7 +111,7 @@ class Player(private val desk: Desk) {
 
     init {
         desk.scope.launch {
-            snapshotFlow { when { !mountedState || stage == Stage.HIDDEN -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
+            snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
         desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) dress(it.first) } }
@@ -183,11 +183,12 @@ class Player(private val desk: Desk) {
     /** Goes on with another video without opening the player, so a person who browses is not interrupted. */
     private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
 
+    /** An empty [next] asks for a Short of YouTube's own choice. */
     private fun begin(next: String, path: String, video: Video?) {
         counting?.cancel(); pausing?.cancel()
         countdown = null; halted = false
         // The website shows a Short in another page than the same video opened from a list.
-        val same = next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
+        val same = next.isNotEmpty() && next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
@@ -206,8 +207,9 @@ class Player(private val desk: Desk) {
                 if (desk.around.tell("open", args("path" to path))?.optBoolean("done") == true) break
                 delay(250)
             }
+            while (next.isEmpty() && SystemClock.elapsedRealtime() < end) { if (now.short && now.id.isNotEmpty()) { id = now.id; this@Player.path = "/shorts/$id"; return@launch }; delay(200) }
             while (SystemClock.elapsedRealtime() < end) { if (now.id == next && now.state != "opening" && now.state != "idle") return@launch; delay(200) }
-            if (id == next) problem = "This video is taking long to start"
+            if (id == next) problem = if (next.isEmpty()) "none" else "This video is taking long to start"
         }
     }
 
@@ -267,9 +269,9 @@ class Player(private val desk: Desk) {
             it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
             it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"), it.optBoolean("floats"),
             // How old the news is, by the clock both sides share.
-            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000))
+            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000), it.optBoolean("short"))
         // The website moves to another Short by itself.
-        if (stage == Stage.SHORTS && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null }
+        if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null }
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
         else if (asleep && now.playing && pausing?.isActive != true) pause()
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
@@ -339,7 +341,8 @@ class Player(private val desk: Desk) {
         full = false
         stage = Stage.SHORTS
         desk.scope.launch { folded.snapTo(0f) }
-        if (first != null) begin(first, "/shorts/$first", null) else { id = ""; problem = "none" }
+        // Home does not always hold Shorts.
+        begin(first.orEmpty(), "/shorts/${first.orEmpty()}", null)
     }
     fun nextShort(forward: Boolean) { problem = ""; tell(if (forward) "nextShort" else "previousShort") }
     fun swiped(forward: Boolean) {

@@ -33,6 +33,8 @@ export const current = () => {
   return isVideo(id) ? id : null;
 };
 
+const isShort = () => location.pathname.startsWith('/shorts/');
+
 let dressed = true;
 /** The app shows its controls over the bottom of the picture, where the captions are. */
 let raised = false;
@@ -94,16 +96,17 @@ let runtime: PageRuntime | null = null;
 let last = '';
 let lastAt = 0;
 let choices = '';
-/** The video a person asked for. The website may need a moment to start it. */
+/** The video a person asked for. The website may need a moment to start it. Without an `id` any Short will do, and the website picks it. */
 let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number } | null = null;
 
 function snapshot(): Json {
   const player = site(), media = video();
   const id = current();
-  if (!player || !id) return { id, state: id ? 'opening' : 'idle' };
+  const short = isShort();
+  if (!player || !id) return { id, short, state: id ? 'opening' : 'idle' };
   const data: Json = ask(() => player.getVideoData(), {});
   // While the website moves on, its player is empty or still holds the video before.
-  if (data.video_id !== id) return { id, state: 'opening' };
+  if (data.video_id !== id) return { id, short, state: 'opening' };
   const at: Json = ask(() => player.getProgressState(), {});
   const ad = player.classList.contains('ad-showing');
   const refused = ask(() => player.getPlayerResponse()?.playabilityStatus, null) as Json;
@@ -111,7 +114,7 @@ function snapshot(): Json {
   const live = data.isLive === true;
   // YouTube calls the video paused while an ad plays before or in it.
   return {
-    id, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
+    id, short, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
     time: at.current ?? 0, duration: at.duration ?? 0, buffered: at.loaded ?? 0,
     live, start: live ? at.seekableStart ?? 0 : 0, end: live ? at.seekableEnd ?? 0 : 0, head: live && at.isAtLiveHead === true,
     ad, rate: ask(() => player.getPlaybackRate(), 1), quality: ask(() => player.getPlaybackQuality(), ''),
@@ -145,7 +148,7 @@ function move() {
 }
 
 /** Whether the page has this video open in the way the address asks for. The same video can be a Short and a common one. */
-const opened = (path: string, id: string) => current() === id && location.pathname.startsWith('/shorts/') === path.startsWith('/shorts/');
+const opened = (path: string, id: string) => current() === id && isShort() === path.startsWith('/shorts/');
 
 /** A move that led nowhere is made again as a page of its own, twice at most. */
 function persist() {
@@ -161,6 +164,7 @@ function report(soon = true) {
   if (!isPlayer()) return;
   dress();
   hold();
+  if (wanted && !wanted.id && isShort() && current()) want({ ...wanted, id: current()! });
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;
@@ -252,16 +256,16 @@ const press = (label: string) => {
 };
 
 export const playerControls = {
-  /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. */
+  /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice. */
   open: ({ path }: { path: string }) => {
     if (!isPlayer() || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
     const to = new URL(path, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
-    if (!isVideo(id)) return { done: false };
+    if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
-    want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
-    if (!opened(path, id)) move();
+    want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    if (!opened(path, id ?? '')) move();
     report();
     return done;
   },
