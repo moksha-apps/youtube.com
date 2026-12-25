@@ -15,6 +15,30 @@ export function ownerId(): string | null {
   return signedIn === true && isOwner(id) ? id : null;
 }
 
+/**
+ * The app speaks English and finds the website's buttons by their English names, so the website has to as well.
+ * This is YouTube's own language choice for this browser. False while the page is on its way to the English one.
+ */
+export function inEnglish(): boolean {
+  const language = (window as Json).ytcfg?.get?.('HL');
+  if (typeof language !== 'string' || /^en\b/.test(language) || sessionStorage['moksha-language']) return true;
+  sessionStorage['moksha-language'] = 'asked';
+  const next = new URL(location.href);
+  next.searchParams.set('hl', 'en');
+  next.searchParams.set('persist_hl', '1');
+  location.replace(next.href);
+  return false;
+}
+
+/** Takes that choice out of the address again, which names the list on the page. */
+export function tidyAddress() {
+  const now = new URL(location.href);
+  if (!now.searchParams.has('persist_hl')) return;
+  now.searchParams.delete('hl');
+  now.searchParams.delete('persist_hl');
+  history.replaceState(history.state, '', now.href);
+}
+
 const isOwner = (id: unknown): id is string => typeof id === 'string' && /^\d{5,40}\|\|\d{0,40}$/.test(id);
 
 /** Whose page some HTML from YouTube is, in the same form as [ownerId]. */
