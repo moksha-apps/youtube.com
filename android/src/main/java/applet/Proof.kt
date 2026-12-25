@@ -6,6 +6,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -28,6 +29,9 @@ class Proof(private val session: Session, private val context: String, private v
     var resting = false
         set(value) { field = value; if (value) end() }
 
+    /** The host only proves a page that is on screen. Until then a question waits instead of asking again and again. */
+    val seen = MutableStateFlow(true)
+
     private fun end() { ends++; current.value = null }
 
     fun lost() {
@@ -39,6 +43,7 @@ class Proof(private val session: Session, private val context: String, private v
         taking.withLock {
             current.value?.let { return@withTimeoutOrNull it }
             while (!resting) {
+                if (!seen.value) { seen.first { it }; continue }
                 val asked = ends
                 val owner = try { session.accountScope(context) } catch (_: ClientFailure) { null }
                 if (asked != ends) continue

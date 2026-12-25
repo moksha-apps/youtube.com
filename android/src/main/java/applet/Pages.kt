@@ -102,7 +102,7 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(Glyph.PERSON, "Accounts on this phone") { desk.open(Place.People()) }
         if (!desk.live.guest) {
             Line(Glyph.HISTORY, "History and privacy", "On YouTube's own page") { app.website("/feed/history", "History") }
-            Line(Glyph.WEB, "All YouTube settings", "On YouTube's own page") { app.website("/account", "YouTube settings") }
+            Line(Glyph.WEB, "All YouTube settings", "On YouTube's own page") { app.website("/select_site", "YouTube settings") }
         }
         Line(Glyph.REMOVE, "Forget searches on this phone") { prefs.unsearched(null); app.tell("Searches forgotten") }
     }

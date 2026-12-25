@@ -249,7 +249,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.main.lost()
         if (stand().playerHeld) now.playing.lost()
         val owner = owner(now.main)
-        val plays = if (stand().playerHeld) owner(now.playing) else owner
+        // With nothing open the player's page is out of sight and shows nobody's things. It is proven when it is used again.
+        val plays = if (stand().playerHeld && desk?.player?.stage.let { it != null && it != Stage.HIDDEN }) owner(now.playing) else owner
         if (live !== now || now.over || now.visits != visit) return
         // Signed out there, which has its own answer.
         if (desk == null) return

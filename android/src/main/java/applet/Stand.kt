@@ -126,6 +126,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         over?.visibility = if (it.controls) VISIBLE else GONE
         clip?.apply {
             visibility = if (it.shown) VISIBLE else INVISIBLE
+            app.live?.playing?.seen?.value = it.shown
             if (layoutParams.width != it.rest.width || layoutParams.height != it.rest.height) layoutParams = LayoutParams(it.rest.width, it.rest.height)
             this@Stand.page?.apply { if (layoutParams.height != it.page) layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, it.page) }
             pivotX = 0f; pivotY = 0f
