@@ -236,7 +236,7 @@ class Player(private val desk: Desk) {
         // The website shows a Short in another page than the same video opened from a list.
         val same = next.isNotEmpty() && next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
         val lost = cut || problem == FAR
-        val anew = lost || problem == LATE
+        val anew = lost || problem == LATE || problem == "none"
         // The clock of a page that is gone has stopped.
         val at = if (next == id && now.id == next && !now.live && !now.ad && now.state != "ended" && !path.startsWith("/shorts/")) if (cut) now.time else now.time() else 0.0
         if (anew && at > 5) resume = next to at else if (resume?.first != next) resume = null
