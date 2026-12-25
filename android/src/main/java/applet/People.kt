@@ -24,6 +24,8 @@ class People(context: Context) {
     private val vault = Vault.notes(context)
     var all by mutableStateOf(read())
         private set
+    /** The first builds wrote the list down as it is. */
+    init { if (plain != null) write(all, gone) }
     var current: Person
         get() = all.find { it.handle == store.getString("current", "") } ?: Person.GUEST
         set(value) = store.edit().putString("current", value.handle).apply()
@@ -49,6 +51,7 @@ class People(context: Context) {
         return store.edit().putString("all", vault.lock(rows.toString())).putStringSet("gone", unused).commit().also { if (it) all = next }
     }
 
-    private fun read(): List<Person> = runCatching { JSONArray(vault.unlock(store.getString("all", "")) ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())
+    private val plain get() = store.getString("all", "")?.takeIf { it.startsWith("[") }
+    private fun read(): List<Person> = runCatching { JSONArray(plain ?: vault.unlock(store.getString("all", "")) ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())
         .map { Person(it.getString("handle"), it.optString("name"), it.optString("detail"), it.optString("avatar")) }
 }
