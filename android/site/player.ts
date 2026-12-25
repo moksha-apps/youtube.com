@@ -140,7 +140,8 @@ function move() {
   if (!wanted) return;
   const { path } = wanted;
   want({ ...wanted, movedAt: Date.now(), moves: wanted.moves + 1 });
-  if (warm && wanted.moves === 1) go(path); else if (current() !== wanted.id || wanted.moves > 1) location.assign(path);
+  // The website finds the Shorts that follow only when a page starts with a Short.
+  if (warm && wanted.moves === 1 && !path.startsWith('/shorts/')) go(path); else if (current() !== wanted.id || wanted.moves > 1) location.assign(path);
 }
 
 /** A move that led nowhere is made again as a page of its own, twice at most. */
