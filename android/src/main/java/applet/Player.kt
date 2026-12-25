@@ -48,6 +48,7 @@ class Player(private val desk: Desk) {
     var crop by mutableStateOf(false)
     /** The controls are over the picture, so its captions make room for them. */
     var raised by mutableStateOf(false)
+    var fills by mutableStateOf(false)
     var panel by mutableStateOf(Panel.NONE)
     /** The comment whose replies are open. */
     var thread by mutableStateOf<Comment?>(null)
@@ -272,6 +273,7 @@ class Player(private val desk: Desk) {
     private fun dressUp() {
         dressedFor = id
         problem = ""
+        desk.aged("/feed/history", "/feed/library")
         if (stage == Stage.SHORTS) { tell("loop", "on" to true); return }
         desk.prefs.rate.toDoubleOrNull()?.let { if (it != now.rate && !now.live) tell("rate", "to" to it) }
         if (desk.prefs.quality.isNotEmpty()) tell("quality", "to" to desk.prefs.quality)
@@ -349,6 +351,8 @@ class Player(private val desk: Desk) {
     /** True when Back was for the player. */
     fun back(): Boolean = when {
         full -> { full = false; true }
+        // What lies behind a picture that fills the screen stays open for later.
+        fills && stage == Stage.WATCH -> { fold(); true }
         thread != null -> { thread = null; true }
         panel != Panel.NONE -> { panel = Panel.NONE; true }
         stage == Stage.WATCH -> { fold(); true }

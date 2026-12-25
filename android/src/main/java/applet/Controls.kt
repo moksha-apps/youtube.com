@@ -75,6 +75,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     val now = player.now
     val rest = Stand.place(player, frame)
     val full = Stand.filling(player, frame)
+    SideEffect { player.fills = full }
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     var touched by remember { mutableLongStateOf(0) }
@@ -85,7 +86,9 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id
     val ad = now.ad && now.id == player.id
     LaunchedEffect(open, touched, now.playing, aim == null) { if (open && now.playing && aim == null) { delay(3_200); open = false } }
-    LaunchedEffect(open) { player.raised = open }
+    val still = now.id == player.id && now.state == "paused"
+    val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null
+    LaunchedEffect(shown) { player.raised = shown }
     DisposableEffect(Unit) { onDispose { player.raised = false } }
     LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
 
@@ -147,8 +150,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
 
         val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
         if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad) Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
-        val still = now.id == player.id && now.state == "paused"
-        AnimatedVisibility((open || still || aim != null) && !ad && !waits && player.countdown == null, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+        AnimatedVisibility(shown, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
             val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
             Box(Modifier.fillMaxSize().background(Shade).then(edge)) {
                 val used = { touched = SystemClock.elapsedRealtime() }

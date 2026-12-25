@@ -47,6 +47,40 @@ class Actions(private val desk: Desk) {
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
         wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", null, MAIN) { meet(page) }
 
+    /** What YouTube offers for a video in a list, done in the menu of the website's own list. */
+    fun choose(video: Video, from: From, act: String, text: String) {
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        val target = "${video.key}.$act"
+        val out = from.path to video.key
+        if (wishes.containsKey(target)) return
+        wishes[target] = Wish(act)
+        if (act != "later") desk.gone[out] = Unit
+        desk.scope.launch {
+            val main = from.context == MAIN
+            val feeds = if (main) desk.feeds else desk.around
+            val proof = if (main) desk.live.main else desk.live.playing
+            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "mention" to video.set.ifEmpty { video.id })
+            var result = Outcome.FAILED
+            try {
+                val ready = withTimeoutOrNull(15_000) { while (feeds.tell("rowMenu", arguments)?.optBoolean("ready") != true) delay(250); proof.take() }
+                if (ready != null) result = submit(from.context, if (main) "setRow" else "setRelated", target, arguments)
+                if (result == Outcome.UNSURE && withTimeoutOrNull(8_000) { proof.take(); while (feeds.tell("carried", args("target" to target))?.optBoolean("done") != true) delay(250) } != null) result = Outcome.DONE
+                feeds.tell("rowDone")
+            } finally { wishes.remove(target) }
+            if (result == Outcome.FAILED) desk.gone.remove(out)
+            desk.app.tell(when {
+                result == Outcome.FAILED -> "YouTube did not do this"
+                result == Outcome.UNSURE -> "YouTube has not confirmed this"
+                act == "later" -> "Saved to Watch later"
+                act == "forget" -> "Removed from your history"
+                act == "take" -> "Removed from the playlist"
+                act == "block" -> "YouTube will stop suggesting this channel"
+                else -> "YouTube will suggest less like this"
+            })
+            if (result != Outcome.FAILED) when (act) { "later" -> desk.changed("/playlist?list=WL"); "take" -> desk.changed(from.path); "forget" -> desk.changed("/feed/library") }
+        }
+    }
+
     /** A second tap while the first is on its way only changes what is wanted. */
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, seen: ((String) -> Boolean)? = null, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
@@ -74,6 +108,12 @@ class Actions(private val desk: Desk) {
             } finally { wishes.remove(key) }
             if (result == Outcome.FAILED) { chosen[key] = held; desk.app.tell("YouTube did not change this $word") }
             else if (result == Outcome.UNSURE) desk.app.tell("YouTube has not confirmed this $word")
+            if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
+                "like" -> desk.changed("/playlist?list=LL")
+                "subscribed" -> desk.changed("/feed/subscriptions", "/feed/channels")
+                "saved" -> desk.changed("/playlist?list=${key.substringAfterLast('.')}", "/feed/library", "/feed/playlists")
+                "kept" -> desk.changed("/feed/library", "/feed/playlists")
+            }
         }
     }
 

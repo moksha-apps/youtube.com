@@ -6,6 +6,7 @@ import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
 import { listen } from './network.ts';
 import { playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
+import { rowControls } from './rows.ts';
 import { saveControls, saves } from './saves.ts';
 import { begin, watchControls, watched } from './watch.ts';
 
@@ -65,7 +66,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { drawn, ...lists, ...playerControls, ...watchControls, ...saveControls, ...commandControls },
+  controls: { drawn, ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

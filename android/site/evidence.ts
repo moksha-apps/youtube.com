@@ -41,6 +41,9 @@ export function settle(answer: Answer) {
 
 export const settled = (submissionId: string) => attempts.get(submissionId)?.accepted != null;
 
+/** Whether YouTube has carried out the last write for this target. */
+export const carried = (target: string) => [...attempts.values()].findLast(one => one.target === target)?.accepted === true;
+
 export function writeEvidence(_: Document, args?: any) {
   const target = String(args?.target ?? '');
   const revision = String(revisions.get(target) ?? 0);

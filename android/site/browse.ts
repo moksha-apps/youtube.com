@@ -6,7 +6,7 @@ import { accept, holds, info, reject, replies } from './store.ts';
 import type { Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
-const here = () => location.pathname + location.search;
+export const here = () => location.pathname + location.search;
 
 /** Which list each address of the website fills. */
 const names = new Map<string, string>();
@@ -32,7 +32,7 @@ export function go(path: string) {
   dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
 }
 
-const allowed = (path: unknown): path is string => typeof path === 'string' && /^\/(?!\/)/.test(path) && new URL(path, ORIGIN).origin === ORIGIN;
+export const allowed = (path: unknown): path is string => typeof path === 'string' && /^\/(?!\/)/.test(path) && new URL(path, ORIGIN).origin === ORIGIN;
 
 /** Lists that YouTube calls too old, and those it is reading again. */
 const old = new Set<string>(), renewed = new Set<string>();

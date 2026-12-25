@@ -134,11 +134,33 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** Videos taken out of a list here. The list itself still holds them until it is read again. */
+    val gone = mutableStateMapOf<Pair<String, String>, Unit>()
+
+    /** Lists that something done here has changed since they were read. */
+    private val stale = HashSet<String>()
+
+    /** Has these lists read again when they are opened next. */
+    fun aged(vararg paths: String) { stale += paths.filter(feeds::knows) }
+
+    /** Has these lists read again, at once when one is on the screen and otherwise when it is opened next. */
+    fun changed(vararg paths: String) {
+        aged(*paths)
+        for (path in paths) if (path in stale) {
+            (place as? Place.Page)?.takeIf { it.path == path && player.stage != Stage.WATCH }?.let { load(it) }
+        }
+    }
+
     fun load(page: Place.Page, again: Boolean = false) {
         val list = feeds.list(page.path)
         feeds.info("page:${page.path}")
-        if (list.known && !again || list.loading) return
-        feeds.ask(list, if (page.path == "/" && !again) "first" else "load", args("key" to page.path, "path" to page.path))
+        if (list.loading) return
+        val renew = stale.remove(page.path) || again
+        if (list.known && !renew) return
+        feeds.ask(list, if (page.path == "/" && !renew) "first" else "load", args("key" to page.path, "path" to page.path))
+        // What was taken out stays hidden until the new rows are here.
+        val out = gone.keys.filter { it.first == page.path }
+        if (out.isNotEmpty()) scope.launch { snapshotFlow { list.loading }.first { !it }; out.forEach(gone::remove) }
     }
 
     fun more(page: Place.Page) {
@@ -191,9 +213,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 }
 
+/** The list that a video was found in: the page of the website that holds it, and that page's address. */
+data class From(val context: String, val path: String)
+val LocalFrom = staticCompositionLocalOf<From?> { null }
+
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
-    data class VideoMenu(val video: Video) : Sheets
+    data class VideoMenu(val video: Video, val from: From?) : Sheets
     data object Quality : Sheets
     data object Speed : Sheets
     data object Captions : Sheets

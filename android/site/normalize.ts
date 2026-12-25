@@ -26,6 +26,16 @@ function overlay(overlays: Json) {
   };
 }
 
+/** What YouTube offers for a video in this list: what it does, and the name of its menu entry. */
+function acts(menu: Json): [string, string][] {
+  return [...all(menu, 'menuServiceItemRenderer'), ...all(menu, 'listItemViewModel')].flatMap((it): [string, string][] => {
+    const name = text(it.text ?? it.title), icon = String(it.icon?.iconType ?? find(it.leadingImage, 'imageName') ?? '');
+    const act = icon === 'ADD_TO_WATCH_LATER' ? 'later' : icon === 'HIDE' || icon === 'NOT_INTERESTED' ? 'hide' : icon === 'REMOVE' ? 'block'
+      : icon !== 'DELETE' ? '' : find(it, 'playlistEditEndpoint') ? 'take' : find(it, 'feedbackEndpoint') ? 'forget' : '';
+    return act && name ? [[act, name]] : [];
+  });
+}
+
 function classicVideo(it: Json): Json | null {
   if (!isVideo(it?.videoId)) return null;
   const state = overlay(it.thumbnailOverlays);
@@ -46,6 +56,7 @@ function classicVideo(it: Json): Json | null {
     seen: state.seen || (it.isWatched ? 100 : undefined),
     verified: verified(it.ownerBadges),
     unavailable: it.isPlayable === false,
+    acts: acts(it.menu),
     note: (it.badges ?? []).map((badge: Json) => badge?.metadataBadgeRenderer?.label).filter((label: Json) => label && !/^live$/i.test(label)).join(' · '),
   });
 }
@@ -64,7 +75,8 @@ function lockup(it: Json): Row | null {
   const link = find(about.metadata, 'browseEndpoint');
   const who = (owner as Json).channel ? owner : link?.browseId?.startsWith('UC') ? { channel: link.browseId, handle: link.canonicalBaseUrl } : {};
   const common = { title: text(about.title), image: picture(thumb?.image, 480) };
-  if (it.contentType === 'LOCKUP_CONTENT_TYPE_VIDEO' || !it.contentType && isVideo(id)) {
+  // Live streams and others have types of their own, and all of them have a video's id.
+  if (isVideo(id) && it.contentType !== 'LOCKUP_CONTENT_TYPE_PLAYLIST') {
     const live = badges.some(badge => /LIVE/.test(badge.style) || /^live$/i.test(badge.text));
     // The channel comes first, unless the page is already the channel's own.
     const facts = lines.flat();
@@ -75,7 +87,7 @@ function lockup(it: Json): Row | null {
       avatar: picture(avatar?.avatar?.avatarViewModel?.image, 88),
       length: badges.find(badge => /^[\d:.]+$/.test(badge.text))?.text,
       views: last[0], age: last[1],
-      live, seen: find(thumb?.overlays, 'startPercent') || undefined, verified: verified(about.metadata),
+      live, seen: find(thumb?.overlays, 'startPercent') || undefined, verified: verified(about.metadata), acts: acts(about.menuButton),
     }) };
   }
   const watch = find(it.rendererContext, 'watchEndpoint');

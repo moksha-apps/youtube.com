@@ -1,7 +1,8 @@
 import type { Command, Control } from '@moksha/page';
-import { already, begin, settled } from './evidence.ts';
+import { already, begin, carried, settled } from './evidence.ts';
 import { keeping, membership } from './browse.ts';
 import { current } from './player.ts';
+import { entryOf } from './rows.ts';
 import { rowOf } from './saves.ts';
 
 /** Fields the host adds to every command, and the account the app asked for. */
@@ -62,7 +63,16 @@ const leave = () => button(/^unsubscribe from /i);
 export const commandControls = {
   /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
   able: ({ id, what }: { id: string; what: string }) => ({ ready: (!id || current() === id) && !!(what === 'like' ? likeButton() : join() ?? leave()) }),
+  /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
+  carried: ({ target }: { target: string }) => ({ done: carried(target) }),
 } satisfies Record<string, Control>;
+
+/** Presses an entry in the menu of a video in a list. [mention] is what the request has to name. */
+const chooseEntry: Command<any> = (_, args: Call & { id: string; act: string; text: string; mention: string }) => {
+  const find = () => entryOf(args.id, args.text);
+  const edits = args.act === 'later' || args.act === 'take';
+  return once(args, find, edits ? /^browse\/edit_playlist$/ : /^feedback$/, ...edits ? [args.mention] : []);
+};
 
 export const commands: Record<string, Command<any>> = {
   /** `to` is `like`, `dislike` or `none`. */
@@ -104,6 +114,9 @@ export const commands: Record<string, Command<any>> = {
     if (pressed(found) === args.on) return already(args);
     return once(args, here, args.on ? /^like\/like$/ : /^like\/removelike$/, args.list);
   },
+
+  setRow: chooseEntry,
+  setRelated: chooseEntry,
 
   /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */
   setSubscribed: (_, args: Call & { channel: string; on: boolean }) => {

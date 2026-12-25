@@ -30,6 +30,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     val value = about.value
     val related = remember(player.id) { desk.around.list("related:${player.id}") }
     val state = remember(player.id) { LazyListState() }
+    val from = remember(player.id) { From(PLAYER, "related:${player.id}") }
     LaunchedEffect(player.id) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && related.known && related.more && !related.loading && related.problem.isEmpty() }
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
@@ -44,8 +45,9 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 item("buttons") { Buttons(desk, value) }
                 item("talk") { Talk(desk, value) }
                 if (player.queue.isNotEmpty() || value?.optJSONObject("list") != null) item("queue") { UpNext(desk, value) }
+                item("gap") { Spacer(Modifier.height(10.dp)) }
                 val rows = if (desk.prefs.shorts) related.rows else related.rows.filter { it !is ShortVideo && !(it is Strip && it.shorts) }
-                items(rows, { it.key }, { it::class }) { Row(desk, it, !frame.phone) }
+                items(rows.filter { from.path to it.key !in desk.gone }, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, !frame.phone) } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { if (value == null && player.now.state == "failed") Spacer(Modifier) else RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(related.problem, false) { related.problem = "" } }
                 else if (related.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }

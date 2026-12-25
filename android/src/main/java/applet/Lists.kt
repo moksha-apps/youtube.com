@@ -46,9 +46,9 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     LaunchedEffect(page) {
         snapshotFlow { page.list.layoutInfo.let { it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
     }
-    Pull(list.loading && list.known && page.list.firstVisibleItemIndex == 0, { desk.load(page, again = true) }) {
+    CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(list.loading && list.known && page.list.firstVisibleItemIndex == 0, { desk.load(page, again = true) }) {
         Rows(desk, page, list, info.value, room)
-    }
+    } }
 }
 
 @Composable
@@ -57,7 +57,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
-    val rows = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
+    val rows = remember(list.rows, shorts, desk.gone.size) { (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
@@ -205,7 +205,8 @@ internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit)
 
 @Composable
 fun VideoCard(desk: Desk, video: Video) {
-    val menu = { desk.sheet = Sheets.VideoMenu(video) }
+    val from = LocalFrom.current
+    val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video) }.padding(bottom = 18.dp)) {
         Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720)
         Row(Modifier.padding(start = Gutter, top = 10.dp)) {
@@ -222,7 +223,8 @@ fun VideoCard(desk: Desk, video: Video) {
 
 @Composable
 fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: () -> Unit = { desk.play(video) }) {
-    val menu = { desk.sheet = Sheets.VideoMenu(video) }
+    val from = LocalFrom.current
+    val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
         Thumb(video, Modifier.width(152.dp), 10.dp, 384)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -270,11 +272,12 @@ fun ChannelRow(desk: Desk, channel: Channel) = Row(Modifier.fillMaxWidth().click
 @Composable
 private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
     if (strip.title.isNotEmpty()) TitleRow(strip.title, if (strip.path.isEmpty()) null else ({ desk.follow(strip.path, strip.title) }))
+    val from = LocalFrom.current
     LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(strip.items, { it.key }, { it::class }) { one ->
             when (one) {
                 is ShortVideo -> ShortCard(desk, one, Modifier.width(156.dp))
-                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one) }) { desk.play(one) }) {
+                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one) }) {
                     Thumb(one, Modifier.fillMaxWidth(), width = 480)
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)

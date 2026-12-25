@@ -169,7 +169,9 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
     if (told != null) last = told
     LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
     val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
-    AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room)), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
+    // Over a full screen it stays clear of the time and the bar to seek with.
+    val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp
+    AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + lift), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
         Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)
             val action = last?.action.orEmpty()

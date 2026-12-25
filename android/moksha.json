@@ -100,6 +100,18 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "setRow": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setRelated": {
+      "context": "player",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setSaved": {
       "context": "player",
       "actionClass": "toggle",

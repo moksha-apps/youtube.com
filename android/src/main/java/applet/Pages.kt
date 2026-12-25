@@ -149,13 +149,15 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             SheetTitle(video.title, video.by.name)
             Line(Glyph.QUEUE, "Play next") { close(); player.queue.add(0, video); desk.app.tell("Plays next") }
             Line(Glyph.ADD, "Add to the queue") { close(); player.queue.add(video); desk.app.tell("Added to the queue") }
+            val from = sheet.from
+            if (from != null) for ((act, text) in video.acts.distinctBy { it.first }) Line(when (act) { "later" -> Glyph.CLOCK; "hide" -> Glyph.HIDE; "block" -> Glyph.BLOCK; else -> Glyph.DELETE }, text) { close(); desk.actions.choose(video, from, act, text) }
             if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to ${video.by.name.ifEmpty { "the channel" }}") { close(); desk.follow(video.by.path, video.by.name) }
             Line(Glyph.SHARE, "Share") { close(); desk.share(video.id, video.title) }
             Line(Glyph.WEB, "Open on the website") { close(); desk.app.website(video.path, video.title) }
         }
         Sheets.More -> {
             SheetTitle("Playback")
-            Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label ?: "Automatic") { desk.sheet = Sheets.Quality }
+            Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (desk.prefs.quality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
             Line(Glyph.PLAY, "Speed", if (player.now.rate == 1.0) "Normal" else "${player.now.rate}×", enabled = !player.now.live) { desk.sheet = Sheets.Speed }
             Line(Glyph.CAPTIONS, "Captions", player.choices.tracks.find { it.id == player.choices.track }?.label ?: "Off", enabled = player.choices.tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
             Line(Glyph.CLOCK, "Sleep timer", when { player.sleep == 0L -> "Off"; player.sleep < 0 -> "At the end of the video"; else -> "On" }) { desk.sheet = Sheets.Sleep }

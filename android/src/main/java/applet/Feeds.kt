@@ -53,6 +53,8 @@ class Feeds(private val session: Session, private val context: String, private v
         Listing(key).also { list -> watches[key] = scope.launch { reopen("timeline", key) { update(list, it) } } }
     }
 
+    fun knows(key: String) = lists[key]?.known == true
+
     fun info(key: String): Info = infos.getOrPut(key) {
         Info(key).also { info -> watches["info $key"] = scope.launch { reopen("info", key) { if (info.value?.toString() != it.toString()) info.value = it; true } } }
     }
