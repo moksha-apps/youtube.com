@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -71,6 +72,9 @@ private fun BoxScope.Screens(desk: Desk) {
             }
         }
     }
+    // A field left behind the video would take the keyboard with it whenever the applet has focus again.
+    val focus = LocalFocusManager.current
+    LaunchedEffect(player.stage == Stage.WATCH) { if (player.stage == Stage.WATCH) focus.clearFocus() }
     val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
     // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
