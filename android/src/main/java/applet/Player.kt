@@ -255,26 +255,26 @@ class Player(private val desk: Desk) {
             prepare()
             val end = SystemClock.elapsedRealtime() + 30_000
             var loaded = 0L
+            var asked = 0L
             while (SystemClock.elapsedRealtime() < end) {
+                if (asked > 0 && shown) return@launch
+                val clock = SystemClock.elapsedRealtime()
                 // A page that is gone hears nothing, so the app itself loads another one, and again until the connection is back.
-                if (lost && SystemClock.elapsedRealtime() - loaded > 8_000) { loaded = SystemClock.elapsedRealtime(); load(path) }
-                if (stage != Stage.SHORTS) dress(share())
-                if (desk.around.tell("open", args("path" to path, "again" to (anew && !lost)))?.optBoolean("done") == true) break
-                delay(250)
-            }
-            loaded = SystemClock.elapsedRealtime()
-            // What the page said before it was asked can still be about an earlier Short.
-            val asked = SystemClock.elapsedRealtime()
-            while (id.isEmpty() && SystemClock.elapsedRealtime() < end) { if (now.short && now.id.isNotEmpty() && now.at >= asked) { id = now.id; this@Player.path = "/shorts/$id" } else delay(200) }
-            val chosen = id
-            while (chosen.isNotEmpty() && SystemClock.elapsedRealtime() < end) {
-                if (shown && id == chosen) return@launch
-                // Loaded anew without a connection, the page is gone after all. It remembers what it was asked for.
-                val quiet = live.playing.held.value == null && SystemClock.elapsedRealtime() - heardAt > 2_500
-                if (anew && quiet && SystemClock.elapsedRealtime() - loaded > 8_000) { loaded = SystemClock.elapsedRealtime(); load(path) }
+                val quiet = live.playing.held.value == null && clock - heardAt > 2_500
+                if ((lost && asked == 0L || anew && quiet) && clock - loaded > 10_000) {
+                    loaded = clock
+                    load(path)
+                    // Loaded at its own address a video needs no asking. The page remembers what it was asked for.
+                    if (id.isEmpty()) asked = 0
+                }
+                if (asked == 0L) {
+                    if (stage != Stage.SHORTS) dress(share())
+                    if (desk.around.tell("open", args("path" to path, "again" to (anew && !lost)))?.optBoolean("done") == true) { asked = SystemClock.elapsedRealtime(); loaded = asked }
+                // What the page said before it was asked can still be about an earlier Short.
+                } else if (id.isEmpty() && now.short && now.id.isNotEmpty() && now.at >= asked) { id = now.id; this@Player.path = "/shorts/$id" }
                 delay(200)
             }
-            if (id == chosen) problem = if (chosen.isEmpty()) "none" else LATE
+            problem = if (id.isEmpty()) "none" else LATE
         }
     }
 
@@ -352,7 +352,8 @@ class Player(private val desk: Desk) {
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
         if (now.id != id || now.ad) return
         if (now.playing && dressedFor != id) dressUp()
-        if (now.playing && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
+        // Without a length the player cannot be told where to go yet.
+        if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) ended()
     }
 
@@ -420,7 +421,7 @@ class Player(private val desk: Desk) {
         // Home does not always hold Shorts.
         begin(first.orEmpty(), "/shorts/${first.orEmpty()}", null)
     }
-    fun nextShort(forward: Boolean) { problem = ""; tell(if (forward) "nextShort" else "previousShort") }
+    fun nextShort(forward: Boolean) { problem = ""; swipes++; tell(if (forward) "nextShort" else "previousShort") }
     fun swiped(forward: Boolean) {
         val from = id
         gone = from
