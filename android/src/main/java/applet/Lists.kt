@@ -57,9 +57,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
-    val rows = remember(list.rows, shorts, desk.gone.size) { (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone } }
+    val shown = remember(list.rows, shorts, desk.gone.size) { (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone } }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
+        val rows = remember(shown, columns) { fullLines(shown, columns) }
         LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
@@ -78,13 +79,28 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
                 if (row is Remark && row.again) Blank(row.title, row.text) {
                     if (list.loading) Spinner() else Action("Refresh", tone = Tone.MAIN) { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
-                } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() } }
+                } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { if (row is Playlist && page.path == "/") PlaylistCard(desk, row) else Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() } }
             }
             if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
             else if (rows.isEmpty()) item("empty", whole) { Blank("Nothing here yet") }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
         }
+    }
+}
+
+/** Side by side, a shelf of Shorts waits until the line above it is full, so that no half line stays empty. */
+private fun fullLines(rows: List<Entry>, columns: Int): List<Entry> {
+    if (columns == 1) return rows
+    val waiting = ArrayList<Entry>()
+    var filled = 0
+    return buildList {
+        for (row in rows) when {
+            row is Video || row is Playlist || row is Channel || row is Post -> { add(row); filled = (filled + 1) % columns; if (filled == 0) { addAll(waiting); waiting.clear() } }
+            row is Strip && row.shorts && filled > 0 -> waiting += row
+            else -> { addAll(waiting); waiting.clear(); add(row); filled = 0 }
+        }
+        addAll(waiting)
     }
 }
 
@@ -245,10 +261,21 @@ fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Box(modifier.
     }
 }
 
+private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty()) player.open("/watch?v=${list.first}&list=${list.id}") else follow("/playlist?list=${list.id}", list.title)
+
+/** A playlist between the large videos of Home, as large as they are. */
 @Composable
-fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) {
-    if (list.mix && list.first.isNotEmpty()) desk.player.open("/watch?v=${list.first}&list=${list.id}") else desk.follow("/playlist?list=${list.id}", list.title)
-}.padding(horizontal = Gutter, vertical = 6.dp)) {
+private fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(bottom = 18.dp)) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(16f / 9f)) {
+        Picture(list.image, 720, Modifier.fillMaxSize(), RoundedCornerShape(12.dp))
+        Badge(list.count.ifEmpty { if (list.mix) "Mix" else "Playlist" }, Modifier.align(Alignment.BottomEnd).padding(8.dp))
+    }
+    Label(list.title, Modifier.padding(horizontal = Gutter).padding(top = 10.dp), 16, weight = FontWeight.Medium, lines = 2)
+    if (list.lines.isNotEmpty()) Label(list.lines.take(2).joinToString(" · "), Modifier.padding(horizontal = Gutter).padding(top = 3.dp), 13, muted, lines = 2)
+}
+
+@Composable
+fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(horizontal = Gutter, vertical = 6.dp)) {
     Box(Modifier.width(152.dp).aspectRatio(16f / 9f)) {
         Picture(list.image, 384, Modifier.fillMaxSize(), RoundedCornerShape(10.dp))
         Badge(list.count.ifEmpty { if (list.mix) "Mix" else "Playlist" }, Modifier.align(Alignment.BottomEnd).padding(6.dp))
@@ -282,7 +309,7 @@ private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
                 }
-                is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { if (one.mix && one.first.isNotEmpty()) desk.player.open("/watch?v=${one.first}&list=${one.id}") else desk.follow("/playlist?list=${one.id}", one.title) }) {
+                is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { desk.show(one) }) {
                     Box { Picture(one.image, 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(12.dp)); if (one.count.isNotEmpty()) Badge(one.count, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     one.lines.firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
