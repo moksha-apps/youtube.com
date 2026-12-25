@@ -149,9 +149,15 @@ function persist() {
   if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (current() !== wanted.id || snapshot().state === 'opening')) move();
 }
 
+/** With Autoplay on, the website counts down to its own next video. The app asks that itself, so only this one countdown is cancelled. */
+function hold() {
+  if (dressed) [...document.querySelectorAll<HTMLElement>('player-endscreen button')].find(one => /^cancel$/i.test((one.textContent ?? '').trim()))?.click();
+}
+
 function report(soon = true) {
   if (!isPlayer()) return;
   dress();
+  hold();
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;
