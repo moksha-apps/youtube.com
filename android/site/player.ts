@@ -141,8 +141,11 @@ function move() {
   const { path } = wanted;
   want({ ...wanted, movedAt: Date.now(), moves: wanted.moves + 1 });
   // The website finds the Shorts that follow only when a page starts with a Short.
-  if (warm && wanted.moves === 1 && !path.startsWith('/shorts/')) go(path); else if (current() !== wanted.id || wanted.moves > 1) location.assign(path);
+  if (warm && wanted.moves === 1 && !path.startsWith('/shorts/')) go(path); else if (!opened(path, wanted.id) || wanted.moves > 1) location.assign(path);
 }
+
+/** Whether the page has this video open in the way the address asks for. The same video can be a Short and a common one. */
+const opened = (path: string, id: string) => current() === id && location.pathname.startsWith('/shorts/') === path.startsWith('/shorts/');
 
 /** A move that led nowhere is made again as a page of its own, twice at most. */
 function persist() {
@@ -256,7 +259,7 @@ export const playerControls = {
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id)) return { done: false };
     want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
-    if (current() !== id) move();
+    if (!opened(path, id)) move();
     report();
     return done;
   },

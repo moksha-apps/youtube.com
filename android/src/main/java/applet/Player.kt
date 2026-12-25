@@ -186,7 +186,8 @@ class Player(private val desk: Desk) {
     private fun begin(next: String, path: String, video: Video?) {
         counting?.cancel(); pausing?.cancel()
         countdown = null; halted = false
-        val same = next == id && now.id == next
+        // The website shows a Short in another page than the same video opened from a list.
+        val same = next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
@@ -279,6 +280,8 @@ class Player(private val desk: Desk) {
 
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
     private fun moved() {
+        // The person chose to stay with the video that ended. Playing it again opens it anew.
+        if (over == id) { problem = "This video has ended"; tell("pause"); return }
         val stop = asleep || halted || over == id || !desk.prefs.autoplay
         counting?.cancel()
         countdown = null
