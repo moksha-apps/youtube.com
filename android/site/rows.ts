@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
-import { allowed, alone, go, here } from './browse.ts';
+import { allowed, go, here } from './browse.ts';
 import { current } from './player.ts';
-import { isVideo } from './values.ts';
+import { isVideo, listIn, source } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 /** The list next to a playing video is not a page of its own. */
@@ -18,18 +18,22 @@ const open = (path: string) => path.startsWith(NEXT_TO) ? current() === path.sli
 
 /** The row that was meant, or nothing when the page cannot tell it from another of the same video. */
 function rowFor({ path, id, act, entry }: Choice) {
-  const found = open(path) ? rowsOf(id) : [];
-  if (act === 'take' && (found.length > 1 || found.length === 1 && !alone(path, id, entry))) return 'unclear';
+  const all = open(path) ? rowsOf(id) : [];
+  // A playlist can hold a video twice, and the last playlist's rows can be there for a moment. Each row knows its own list and place.
+  const found = act !== 'take' ? all : all.filter(row => !!entry && source(row)?.setVideoId === entry && [...row.querySelectorAll('a[href]')].some(link => listIn(link.getAttribute('href')) === listIn(path)));
+  if (act === 'take' && found.length > 1) return 'unclear';
   if (act === 'forget' && found.length > 1) return 'unclear';
   return found[0] ?? null;
 }
+
+const entries = (text: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem], ytm-menu-item button')].filter(one => one.getClientRects().length > 0 && one.textContent?.trim() === text);
 
 /** An entry of the menu of this very row, by the name YouTube gave it in the list. */
 export function entryOf(choice: Choice) {
   const row = rowFor(choice);
   if (!row || row === 'unclear' || opened.row !== row || opened.path !== choice.path || opened.id !== choice.id) return null;
-  const found = [...document.querySelectorAll<HTMLElement>('[role=menuitem], ytm-menu-item button')].filter(one => one.getClientRects().length > 0 && one.textContent?.trim() === choice.text);
-  return found[0] ?? null;
+  const found = entries(choice.text);
+  return found.length === 1 ? found[0]! : null;
 }
 
 export const rowControls = {
@@ -45,6 +49,8 @@ export const rowControls = {
     // The website takes a moment to open it, and a second press would undo the first.
     if (Date.now() - opened.at < 3000) return { ready: false };
     const button = [...row?.querySelectorAll<HTMLElement>('button') ?? []].at(-1);
+    // A menu that is still open belongs to another row, and does not say so.
+    if (row && entries(choice.text).length) { rowControls.rowDone(); opened.at = Date.now() - 2_000; return { ready: false }; }
     if (row && button) { opened = { path, id, at: Date.now(), row }; button.click(); }
     return { ready: false };
   },

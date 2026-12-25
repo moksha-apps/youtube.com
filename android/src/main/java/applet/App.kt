@@ -172,7 +172,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** An account that YouTube signed out is not shown as a guest under its own name. */
     private fun judge(now: Live, held: Held?, phase: String) {
         if (live !== now || now.over || phase == "pending") return
-        if (phase == "guest" && !now.person.guest) { if (desk != null) { desk?.close(); told = null; state = State.Expired(now.person) } }
+        if (phase == "guest" && !now.person.guest) { if (desk != null) { desk?.close(); told = null; checking = false; state = State.Expired(now.person) } }
         else if (held != null) admit(now, held.owner)
     }
 
@@ -212,7 +212,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 // A link in the chat left it. The rest of the applet goes on underneath.
                 if (signal.context == CHAT) return
                 // Both pages share one browser profile, so either can change the account of the other.
-                if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.away = signal.visible }
+                if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
                 else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null } }
                 now.visits++
                 if (signal.visible) { if (desk != null) checking = true }
@@ -231,12 +231,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val owner = owner(now.main)
         val plays = if (stand().playerHeld) owner(now.playing) else owner
         if (live !== now || now.over || now.visits != visit) return
+        // Signed out there, which has its own answer.
+        if (desk == null) return
         if (owner == null || plays == null) return broken(now)
         if (plays != owner) return enter(now.person)
         if (desk?.owner == owner) { checking = false; return }
         // Somebody else is there now, and [judge] opens their things as soon as the page has said so.
         delay(20_000)
-        if (live === now && now.visits == visit && checking) broken(now)
+        if (live === now && now.visits == visit && checking && desk != null) broken(now)
     }
 
     /** Nothing can be proven while the applet is hidden, so that time does not count. */
@@ -263,8 +265,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun admit(now: Live, owner: String) {
         if (desk?.owner == owner) return
         val person = now.person
-        if (desk != null) {
-            // The session's pages belong to the one before. The same profile opens again with new ones.
+        if (desk != null || now.admitted) {
+            // The session's pages belong to the one before, or to the time before YouTube signed this account out. The same profile opens again with new ones.
             now.over = true
             desk?.close()
             told = null

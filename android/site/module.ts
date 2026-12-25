@@ -8,7 +8,7 @@ import { playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
 import { rowControls } from './rows.ts';
 import { saveControls, saves } from './saves.ts';
-import { begin, watchControls, watched } from './watch.ts';
+import { begin, onScreen, watchControls, watched } from './watch.ts';
 
 /** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
 const shared = {
@@ -23,7 +23,7 @@ const shared = {
 function start(page: PageRuntime) {
   if (page.location.origin !== ORIGIN) return;
   tidyAddress();
-  connect(page);
+  connect(page, onScreen);
   listen(answer => {
     settle(answer);
     if (answer.kind === 'suggest') return suggested(answer);

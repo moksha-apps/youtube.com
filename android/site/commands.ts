@@ -1,10 +1,11 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Mention } from './evidence.ts';
-import { headOf, keeping, membership, titleOf } from './browse.ts';
+import { keeping, membership, titleOf } from './browse.ts';
 import { current } from './player.ts';
 import { entryOf, type Choice } from './rows.ts';
 import { rowOf } from './saves.ts';
-import { channelOf, nameOf, partOf } from './watch.ts';
+import { source } from './values.ts';
+import { makerOf, partOf } from './watch.ts';
 
 /** Fields the host adds to every command, and the account the app asked for. */
 interface Call { target: string; submissionId: string; attemptId: string; owner: string }
@@ -70,16 +71,17 @@ const likeButton = (id: string) => own(partOf(id), 'like-button-view-model butto
 const dislikeButton = (id: string) => own(partOf(id), 'dislike-button-view-model button');
 const taste = (id: string) => pressed(likeButton(id)) ? 'like' : pressed(dislikeButton(id)) ? 'dislike' : 'none';
 
-const follow = (id: string, label: RegExp) => {
-  const found = own(partOf(id, true), 'yt-subscribe-button-view-model button');
-  return found && label.test(found.getAttribute('aria-label') || (found.textContent ?? '').trim()) ? found : null;
+/** Two channels can have one name, so the button has to be drawn for this channel's id. */
+const follow = (id: string, channel: string, label: RegExp) => {
+  const found = own(partOf(id), 'yt-subscribe-button-view-model button');
+  return found && channel && source(found.closest('yt-subscribe-button-view-model'))?.channelId === channel && label.test(found.getAttribute('aria-label') || (found.textContent ?? '').trim()) ? found : null;
 };
-const join = (id: string) => follow(id, /^subscribe\b/i);
-const leave = (id: string) => follow(id, /^(unsubscribe|subscribed)\b/i);
+const join = (id: string, channel: string) => follow(id, channel, /^subscribe\b/i);
+const leave = (id: string, channel: string) => follow(id, channel, /^(unsubscribe|subscribed)\b/i);
 
 export const commandControls = {
   /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
-  able: ({ id, what }: { id: string; what: string }) => ({ ready: (!id || current() === id) && !!(what === 'like' ? likeButton(id) : channelOf(id) && (join(id) ?? leave(id))) }),
+  able: ({ id, channel }: { id: string; channel?: string }) => ({ ready: !!(channel ? join(id, channel) ?? leave(id, channel) : likeButton(id)) }),
   /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
   carried: ({ id }: { id: string }) => ({ done: carried(id) }),
 } satisfies Record<string, Control>;
@@ -121,7 +123,7 @@ export const commands: Record<string, Command<any>> = {
     const shows = () => follows() === args.on;
     if (args.on) return once(args, here, /^subscription\/subscribe$/, [['channelIds', args.channel]], shows);
     // The button may look different while its menu is open.
-    return leaving(args, here, () => !!headOf(args.path, args.channel), titleOf(args.path), shows);
+    return leaving(args, here, () => !!here(), titleOf(args.path), shows);
   },
 
   /** Keeps somebody's playlist in the library, or takes it out. */
@@ -138,12 +140,12 @@ export const commands: Record<string, Command<any>> = {
 
   /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */
   setSubscribed: (_, args: Call & { id: string; channel: string; on: boolean }) => {
-    const same = () => current() === args.id && channelOf(args.id) === args.channel;
+    const same = () => !!partOf(args.id) && !!follow(args.id, args.channel, /./);
     if (!same()) throw new Error('Another video is open');
-    const found = leave(args.id);
-    if (args.on ? found : join(args.id)) return already(args);
-    if (args.on) return once(args, () => same() ? join(args.id) : null, /^subscription\/subscribe$/, [['channelIds', args.channel]], () => same() && !!leave(args.id));
-    if (!found) throw new Error('The button is not on the page');
-    return leaving(args, () => leave(args.id), () => same() && !!partOf(args.id, true), nameOf(args.id), () => same() && !!join(args.id));
+    const [joins, leaves] = [() => join(args.id, args.channel), () => leave(args.id, args.channel)];
+    if (args.on ? leaves() : joins()) return already(args);
+    if (args.on) return once(args, joins, /^subscription\/subscribe$/, [['channelIds', args.channel]], () => !!leaves());
+    if (!leaves()) throw new Error('The button is not on the page');
+    return leaving(args, leaves, same, makerOf(args.id), () => !!joins());
   },
 };

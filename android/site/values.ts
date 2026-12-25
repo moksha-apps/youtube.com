@@ -100,3 +100,9 @@ export function rich(value: Json, max = 6000): Rich {
   const kept = links.filter(([start, size]) => start + size <= max).slice(0, 80);
   return kept.length ? { text: whole.slice(0, max), links: kept } : { text: whole.slice(0, max) };
 }
+
+/** What the website drew an element from. Its own ids are there, while names and titles can be shared by two things. */
+export const source = (element: Element | null | undefined): Json => (element as Json)?.data ?? null;
+
+/** The list an address of the website is about. */
+export const listIn = (address: string | null | undefined) => { try { return new URL(address!, location.origin).searchParams.get('list'); } catch { return null; } };

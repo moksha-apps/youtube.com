@@ -112,6 +112,8 @@ class Feeds(private val session: Session, private val context: String, private v
     /** False when some of its rows could not be read. */
     private suspend fun update(list: Listing, meta: JSONObject): Boolean {
         val run = meta.getString("run")
+        // The page let this list go, or never had it. The rows here stay, and trying again starts it anew.
+        if (run.isEmpty()) { list.problem = meta.optString("problem"); list.waiting?.cancel(); list.loading = false; return true }
         val parts = meta.getInt("batches")
         val fresh = run != list.run
         val from = if (fresh) 0 else list.held

@@ -3,7 +3,7 @@ import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { initialData, type Answer } from './network.ts';
 import { readPage, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import type { Json } from './values.ts';
+import { listIn, source, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const here = () => location.pathname + location.search;
@@ -15,21 +15,6 @@ const facts = new Map<string, Json>();
 const filters = new Map<string, string>();
 /** Lists whose next answer takes the place of what they hold. */
 const replaced = new Set<string>();
-
-/** The rows the website itself has drawn on its last pages, in their order. Its page does not say which place of a list a row is. */
-const drawn = new Map<string, { id: string; entry: string }[]>();
-const placed = (page: Page) => page.rows.map(row => ({ id: String(row.data.id ?? ''), entry: String(row.data.entry ?? '') }));
-function draw(path: string, page: Page, append: boolean) {
-  const rows = append ? [...drawn.get(path) ?? [], ...placed(page)] : placed(page);
-  drawn.delete(path);
-  drawn.set(path, rows);
-  if (drawn.size > 6) drawn.delete(drawn.keys().next().value!);
-}
-/** Whether this place is the only one of the video on the website's own page. */
-export const alone = (path: string, id: string, entry: string) => {
-  const same = drawn.get(path)?.filter(row => row.id === id) ?? [];
-  return same.length === 1 && !!entry && same[0]!.entry === entry;
-};
 
 function publish(key: string, page: Page) {
   const { head, chips, tabs } = page;
@@ -131,16 +116,13 @@ async function chip(key: string, path: string, { text }: Json) {
 
 /** An answer to the page's own request for rows. */
 export function took(answer: Answer) {
-  if (answer.kind === 'page' && answer.status === 200 && /^\/playlist\?/.test(answer.path)) draw(answer.path, readPage(answer.body), false);
   const key = names.get(answer.path);
-  if (answer.kind === 'browse' && !key && drawn.has(answer.path) && answer.body) draw(answer.path, readPage(answer.body), true);
   // The first rows of a list came with [load]. The website reads them again when it moves there.
   if (answer.kind === 'page' || !key || !holds(key) || answer.path !== here()) return;
   if (answer.status !== 200 || !answer.body) return reject(key, answer.status === 429 ? 'limit' : 'failed');
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body);
-  if (answer.kind === 'browse' && drawn.has(answer.path)) draw(answer.path, page, !reloaded && !answer.body.contents);
   if (answer.body.contents && renewed.delete(key)) return publish(key, page);
   if (page.rows.some(row => row.data.again)) old.add(key);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
@@ -150,24 +132,13 @@ const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed
 const headers = () => [...document.querySelectorAll<HTMLElement>(HEADER)].filter(one => one.getClientRects().length > 0);
 export const titleOf = (path: string) => String(facts.get(path)?.head?.title ?? '');
 
-/**
- * The header of this channel's own page. A list on that page can hold buttons of other channels, and the last channel's
- * page can be there for a moment after the address has changed. The header therefore has to show the exact handle.
- */
-export function headOf(path: string, channel?: string): HTMLElement | null {
+/** The button to follow this channel, in the header of its own page. The last channel's page can be there for a moment after the address has changed. */
+export function membership(path: string, channel: string) {
   if (here() !== path) return null;
-  const head = facts.get(path)?.head;
-  if (channel && head?.id && head.id !== channel) return null;
-  const inPath = /^\/(@[^/?]+)/.exec(path)?.[1];
-  const handle = (inPath ? decodeURIComponent(inPath) : String(head?.handle ?? '')).toLowerCase();
-  if (!handle) return null;
-  const found = headers().filter(one => [...one.querySelectorAll('*')].some(leaf => !leaf.children.length && leaf.textContent?.trim().toLowerCase() === handle));
-  return found.length === 1 ? found[0]! : null;
+  const found = headers().flatMap(one => [...one.querySelectorAll('yt-subscribe-button-view-model')]).filter(one => source(one)?.channelId === channel);
+  return found.length === 1 ? found[0]!.querySelector<HTMLElement>('button') : null;
 }
-export const membership = (path: string, channel?: string) => [...headOf(path, channel)?.querySelectorAll<HTMLElement>('button') ?? []]
-  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim())) ?? null;
 
-const listIn = (address: string) => { try { return new URL(address, location.origin).searchParams.get('list'); } catch { return null; } };
 /** The button that keeps the open playlist in the person's library. Its own header has to lead to the videos of that list. */
 export const keeping = (path: string, list = listIn(path)) => {
   if (here() !== path || !list || listIn(path) !== list) return null;
@@ -213,6 +184,6 @@ export const lists = {
     return { started: true };
   },
   /** Goes to a channel or a playlist, and says whether its button to follow or keep it is there yet. */
-  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!(membership(path) ?? keeping(path)) }; },
+  meet: ({ path, channel }: { path: string; channel?: string }) => { if (allowed(path)) go(path); return { ready: !!(channel ? membership(path, channel) : keeping(path)) }; },
   go: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { at: here() }; },
 } satisfies Record<string, Control>;

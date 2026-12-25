@@ -6,7 +6,7 @@ import type { Json } from './values.ts';
  * What the page holds for one list. The app reads `batches` parts in order from the `batch` feed,
  * under `<list>/<run>/<number>`.
  */
-interface List { run: string; batches: number; more: boolean; problem: string; replies: number; known: Set<string> }
+interface List { run: string; batches: number; more: boolean; problem: string; known: Set<string> }
 
 const LISTS_MAX = 40;
 const ROWS_MAX = 40;
@@ -17,8 +17,12 @@ const lists = new Map<string, List>();
 const told = new Map<string, string>();
 let runs = 0;
 let page: PageRuntime | null = null;
+/** How many answers each list has had, also those it could not use. */
+const counts = new Map<string, number>();
+let stays: (key: string) => boolean = () => false;
 
-export function connect(runtime: PageRuntime) { page = runtime; }
+/** `kept` names the lists that are on the screen, which must not be let go. */
+export function connect(runtime: PageRuntime, kept: (key: string) => boolean) { page = runtime; stays = kept; }
 
 /** The same feed has another name in each page, because the host proves the account of each page by itself. */
 const both = (name: string) => [name, `player${name[0]!.toUpperCase()}${name.slice(1)}`];
@@ -33,17 +37,18 @@ export function info(key: string, value: Json) {
 }
 
 export const holds = (key: string) => lists.has(key);
-export const replies = (key: string) => lists.get(key)?.replies ?? 0;
+export const replies = (key: string) => counts.get(key) ?? 0;
 
-function announce(key: string, { run, batches, more, problem, replies }: List) {
-  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies });
+function announce(key: string, { run, batches, more, problem }: Omit<List, 'known'>) {
+  counts.set(key, replies(key) + 1);
+  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies: replies(key) });
 }
 
 function open(key: string): List {
-  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', replies: replies(key), known: new Set() };
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', known: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
-  if (lists.size > LISTS_MAX) lists.delete(lists.keys().next().value!);
+  if (lists.size > LISTS_MAX) for (const old of lists.keys()) if (old !== key && !stays(old)) { lists.delete(old); break; }
   return fresh;
 }
 
@@ -76,7 +81,6 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean)
   lists.delete(key);
   lists.set(key, current);
   const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
-  current.replies++;
   current.problem = '';
   // An answer with nothing new would only be asked for again.
   current.more = more && (!append || fresh.length > 0) && current.known.size < LIST_MAX;
@@ -85,8 +89,8 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean)
 }
 
 export function reject(key: string, problem: 'failed' | 'limit' | 'changed' | 'account') {
-  const current = lists.get(key) ?? open(key);
-  current.replies++;
-  current.problem = problem;
-  announce(key, current);
+  const current = lists.get(key);
+  if (current) current.problem = problem;
+  // Without a run the app keeps the rows it has.
+  announce(key, current ?? { run: '', batches: 0, more: true, problem });
 }

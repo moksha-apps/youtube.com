@@ -61,6 +61,7 @@ function dress() {
       html.moksha-fill:not(.moksha-ad) #player-control-container,html.moksha-fill #player-cinematics-container{display:none!important}
       html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-40px)!important}
       @media (orientation:landscape){html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-68px)!important}}
+      html.moksha-fill:not(.moksha-watch) #movie_player .ytp-caption-window-top{transform:translateY(60px)!important}
       html.moksha-watch:not(.moksha-ad) #movie_player video{transform:scale(var(--moksha-zoom,1))}
       html.moksha-ad #player-container-id *{visibility:visible!important}`;
     root.append(style);

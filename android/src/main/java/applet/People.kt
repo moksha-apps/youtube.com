@@ -49,6 +49,6 @@ class People(context: Context) {
         return store.edit().putString("all", vault.lock(rows.toString())).putStringSet("gone", unused).commit().also { if (it) all = next }
     }
 
-    private fun read(): List<Person> = runCatching { JSONArray(vault.unlock(store.getString("all", "")) ?: store.getString("all", "[]")).objects() }.getOrDefault(emptyList<JSONObject>())
+    private fun read(): List<Person> = runCatching { JSONArray(vault.unlock(store.getString("all", "")) ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())
         .map { Person(it.getString("handle"), it.optString("name"), it.optString("detail"), it.optString("avatar")) }
 }

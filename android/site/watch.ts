@@ -4,7 +4,7 @@ import type { Answer } from './network.ts';
 import { readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { find, text, trim, type Json } from './values.ts';
+import { find, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
@@ -14,47 +14,27 @@ let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
 
-/** What each video is called and whose it is, to press a button only where the page shows that very video. */
-interface Subject { title: string; channel: string; name: string; handle: string }
-const subjects = new Map<string, Subject>();
-export const channelOf = (id: string) => subjects.get(id)?.channel ?? '';
-export const nameOf = (id: string) => subjects.get(id)?.name ?? '';
-function owned(id: string, about: Json) {
-  const { channel = '', name = '', handle = '' } = about?.owner ?? {};
-  subjects.delete(id);
-  subjects.set(id, { title: String(about?.title ?? ''), channel: String(channel), name: String(name), handle: String(handle).toLowerCase() });
-  if (subjects.size > 60) subjects.delete(subjects.keys().next().value!);
+/** Who each video is by, as the website's question before leaving a channel says it. */
+const makers = new Map<string, string>();
+export const makerOf = (id: string) => makers.get(id) ?? '';
+function made(id: string, about: Json) {
+  makers.delete(id);
+  makers.set(id, String(about?.owner?.name ?? ''));
+  if (makers.size > 60) makers.delete(makers.keys().next().value!);
 }
 
 const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
-/** The website draws some signs of a title as pictures, so only the rest is compared. */
-const bare = (words: string) => words.replace(/[\p{Extended_Pictographic}\u200d\ufe0f\s]+/gu, '');
-const words = (root: Element) => [...root.querySelectorAll('*')].filter(one => !one.querySelector('*:not(img)')).map(one => (one.textContent ?? '').trim()).filter(Boolean);
-const addressed = (link: Element) => { try { return decodeURIComponent(new URL(link.getAttribute('href')!, location.origin).pathname).replace(/\/shorts$/, '').toLowerCase(); } catch { return ''; } };
 
 /**
  * The part of the page that belongs to the open video. Shorts keep their neighbours on the page, and a page that moves
- * on still shows the last video for a moment. With `owner` it has to name the channel too. Null when that cannot be told.
+ * on still shows the last video for a moment. Null when it is not there.
  */
-export function partOf(id: string, owner = false): Element | null {
-  const subject = subjects.get(id);
+export function partOf(id: string): Element | null {
   const player = document.querySelector('#movie_player') as Json;
-  if (!subject || current() !== id || player?.getVideoData?.()?.video_id !== id) return null;
-  if (location.pathname !== '/watch') {
-    const slot: Element | null = player.closest('.ytShortsCarouselPlayerSlot') ?? player.closest('shorts-video');
-    if (!slot || !owner) return slot;
-    return subject.handle && [...slot.querySelectorAll('yt-reel-channel-bar-view-model a[href]')].some(link => addressed(link) === subject.handle) ? slot : null;
-  }
+  if (current() !== id || player?.getVideoData?.()?.video_id !== id) return null;
+  if (location.pathname !== '/watch') return player.closest('.ytShortsCarouselPlayerSlot') ?? player.closest('shorts-video');
   const parts = [...document.querySelectorAll('ytm-slim-video-metadata-section-renderer')].filter(shownAt);
-  const part = parts.length === 1 ? parts[0]! : null;
-  if (!part || !subject.title) return null;
-  const said = words(part);
-  if (!said.some(one => one === subject.title || !!bare(one) && bare(one) === bare(subject.title))) return null;
-  if (!owner) return part;
-  const handle = said.find(one => /^@\S+$/.test(one));
-  if (handle && subject.handle.startsWith('/@')) return `/${handle.toLowerCase()}` === subject.handle ? part : null;
-  const label = part.querySelector('yt-channel-bar-header-view-model[aria-label]')?.getAttribute('aria-label') ?? '';
-  return subject.name && (label === subject.name || label.startsWith(`${subject.name} `) && /^[\d.,]+/.test(label.slice(subject.name.length + 1))) ? part : null;
+  return parts.length === 1 && source(parts[0])?.videoId === id ? parts[0]! : null;
 }
 
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
@@ -62,7 +42,7 @@ function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
-  owned(id, read.about);
+  made(id, read.about);
   info(`watch:${id}`, { id, ...read.about, list: read.list });
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -71,9 +51,12 @@ function opened(asked: string, data: Json) {
 function shown(data: Json) {
   const read = readShort(data);
   if (!read) return;
-  owned(read.id, read);
+  made(read.id, read);
   info(`watch:${read.id}`, trim(read));
 }
+
+/** Lists of the open video. Their next rows could not stand without the first ones. */
+export const onScreen = (key: string) => key.endsWith(`:${current()}`) || key.startsWith('replies:') && threads.video === current() && threads.rows.some(row => key === `replies:${row.key}`);
 
 const named = (path: string) => new URL(path, location.origin).searchParams.get('v') ?? /^\/shorts\/([\w-]{11})/.exec(path)?.[1] ?? null;
 

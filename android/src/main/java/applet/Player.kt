@@ -70,6 +70,11 @@ class Player(private val desk: Desk) {
         private set
     /** The website's own page of the player is in front. */
     var away by mutableStateOf(false)
+        private set
+    /** The website itself plays and pauses while it is in front. */
+    fun visited(shown: Boolean) { away = shown; if (!shown) halted = false }
+    /** The person paused and has not played on since. An end that YouTube reports late then starts nothing. */
+    private var halted = false
     val queue = mutableStateListOf<Video>()
     /** Seconds until the next video starts by itself, or null. */
     var countdown by mutableStateOf<Int?>(null)
@@ -180,7 +185,7 @@ class Player(private val desk: Desk) {
 
     private fun begin(next: String, path: String, video: Video?) {
         counting?.cancel(); pausing?.cancel()
-        countdown = null
+        countdown = null; halted = false
         val same = next == id && now.id == next
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
@@ -211,9 +216,10 @@ class Player(private val desk: Desk) {
 
     /** The button answers at once. The player's own word follows. */
     fun toggle() { if (now.playing || now.busy) pause() else play() }
-    fun play() { if (asleep) return; counting?.cancel(); pausing?.cancel(); countdown = null; if (now.id != id && id.isNotEmpty()) return again(); if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
+    fun play() { if (asleep) return; counting?.cancel(); pausing?.cancel(); countdown = null; halted = false; if (now.id != id && id.isNotEmpty()) return again(); if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
     fun pause() {
         if (stage == Stage.HIDDEN) return
+        halted = true
         counting?.cancel(); countdown = null
         if (starting?.isActive == true) { starting?.cancel(); if (now.id != id || now.state == "opening") problem = "The video was paused before it started" }
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
@@ -221,6 +227,7 @@ class Player(private val desk: Desk) {
         pausing = desk.scope.launch { withTimeoutOrNull(60_000) { while (desk.around.tell("pause")?.optBoolean("done") != true) delay(250) } }
     }
     fun seek(to: Double) {
+        if (now.state == "ended") halted = false
         val at = if (now.live) to.coerceIn(now.start, now.end) else to.coerceIn(0.0, now.duration.coerceAtLeast(0.0))
         now = now.copy(time = at, at = SystemClock.elapsedRealtime())
         tell("seek", "to" to at)
@@ -272,7 +279,7 @@ class Player(private val desk: Desk) {
 
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
     private fun moved() {
-        val stop = asleep || pausing?.isActive == true || over == id || !desk.prefs.autoplay
+        val stop = asleep || halted || over == id || !desk.prefs.autoplay
         counting?.cancel()
         countdown = null
         val list = Regex("[?&]list=([\\w-]+)").find(path)?.value?.drop(1)
@@ -300,7 +307,7 @@ class Player(private val desk: Desk) {
 
     private fun ended() {
         // This can be news from before the video was paused, or from before the app went out of sight.
-        if (asleep || pausing?.isActive == true) return
+        if (asleep || halted) return
         if (sleep == -1L) { sleep = 0; over = id; return }
         if (stage == Stage.SHORTS || !desk.prefs.autoplay && queue.isEmpty()) return
         val next = next() ?: return
