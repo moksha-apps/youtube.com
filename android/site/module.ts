@@ -20,8 +20,16 @@ const shared = {
   batch: feed({ keyed: true }),
 };
 
+/** The ring at the end of a list turns for as long as the page is open, although the app covers it. */
+function quiet() {
+  const style = new CSSStyleSheet();
+  style.replaceSync('ytm-continuation-item-renderer .spinner{animation-play-state:paused!important}');
+  document.adoptedStyleSheets.push(style);
+}
+
 function start(page: PageRuntime) {
   if (page.location.origin !== ORIGIN) return;
+  quiet();
   tidyAddress();
   connect(page, onScreen);
   listen(answer => {

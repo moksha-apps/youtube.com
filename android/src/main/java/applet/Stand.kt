@@ -3,6 +3,7 @@ package applet
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.widget.FrameLayout
@@ -53,7 +54,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private var bare = false
         set(value) { if (field != value) { field = value; back() } }
     private fun back() = activity.window.setBackgroundDrawable(if (bare) null else ColorDrawable(paper))
-    private val cover by lazy { compose { Cover(app) } }
+    /** What a cover that is away would show keeps no frames going. */
+    private var covered by mutableStateOf(true)
+    private val cover by lazy { compose { if (covered) Cover(app) } }
 
     fun start() {
         addView(cover)
@@ -134,11 +137,16 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     }
 
     private fun draw(it: Arranged) {
+        covered = it.covered
         cover.visibility = if (it.covered) VISIBLE else GONE
         bare = !it.covered && base != null
         over?.visibility = if (it.controls) VISIBLE else GONE
         clip?.apply {
-            visibility = if (it.shown) VISIBLE else INVISIBLE
+            // A page in a hidden view keeps asking for frames that nobody can draw. At rest it lies under the
+            // applet's own page instead, one pixel large, where the runtime lets it finish.
+            visibility = VISIBLE
+            translationZ = if (it.shown) 0f else -1f
+            clipBounds = if (it.shown) null else Rect(0, 0, 1, 1)
             app.live?.playing?.seen?.value = it.shown
             if (layoutParams.width != it.rest.width || layoutParams.height != it.rest.height) layoutParams = LayoutParams(it.rest.width, it.rest.height)
             this@Stand.page?.apply { if (layoutParams.height != it.page) layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, it.page) }
