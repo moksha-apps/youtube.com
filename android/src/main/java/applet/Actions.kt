@@ -9,6 +9,8 @@ import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import java.util.UUID
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 
 /** [EARLIER] means that the same write was sent before and nobody knows yet what became of it, so nothing was sent now. */
@@ -22,6 +24,8 @@ class Actions(private val desk: Desk) {
     /** [visit] is the last visit to the website before the tap. What the person did there is newer than the tap. */
     private class Wish(var to: String, var visit: Int)
     private val wishes = HashMap<String, Wish>()
+    /** A page of the website shows one menu at a time, so what needs one waits for its turn. */
+    private val menus = mapOf(MAIN to Mutex(), PLAYER to Mutex())
     /** What the person chose here, which is newer than what the lists say. */
     val chosen = mutableStateMapOf<String, String>()
 
@@ -33,7 +37,7 @@ class Actions(private val desk: Desk) {
         wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist") { playlists(id) == true }
 
     /** Opens the website's list of playlists for the open video, and waits until it is there. False means that YouTube offers none for it, and null that it did not open. */
-    suspend fun playlists(id: String): Boolean? = withTimeoutOrNull(15_000) {
+    suspend fun playlists(id: String): Boolean? = menus.getValue(PLAYER).withLock { withTimeoutOrNull(15_000) {
         while (true) {
             val said = desk.around.tell("saves", args("id" to id))
             if (said?.optBoolean("ready") == true) return@withTimeoutOrNull true
@@ -41,7 +45,7 @@ class Actions(private val desk: Desk) {
             delay(200)
         }
         null
-    }
+    } }
 
     /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =
@@ -67,7 +71,7 @@ class Actions(private val desk: Desk) {
             var twice = false
             val command = if (main) "setRow" else "setRelated"
             val submission = UUID.randomUUID().toString()
-            try {
+            try { menus.getValue(from.context).withLock {
                 val ready = withTimeoutOrNull(15_000) {
                     while (true) {
                         val said = feeds.tell("rowMenu", arguments)
@@ -76,10 +80,10 @@ class Actions(private val desk: Desk) {
                         delay(250)
                     }
                 }
-                if (ready != null) result = submit(from.context, command, target, arguments, submission, wish)
+                if (ready != null) result = submit(from.context, command, target, arguments, submission) { wish.visit == desk.live.visits }
                 if (result == Outcome.UNSURE && carried(from.context, command, target, submission)) result = Outcome.DONE
                 feeds.tell("rowDone")
-            } finally { wishes.remove(target) }
+            } } finally { wishes.remove(target) }
             // What was not confirmed is not shown as done.
             if (result != Outcome.DONE) desk.gone.remove(out)
             if (result == Outcome.EARLIER) return@launch earlier(from.context, command, target) { choose(video, from, act, text) }
@@ -112,17 +116,22 @@ class Actions(private val desk: Desk) {
             try {
                 while (wish.to != held) {
                     val next = wish.to
-                    if (!ready()) { result = Outcome.FAILED; break }
+                    val visit = wish.visit
+                    // A later tap replaces this one, also when it came after a visit to the website that this one did not survive.
+                    val latest = { wish.to == next && wish.visit == visit }
+                    result = Outcome.DONE
+                    if (!ready()) { if (!latest()) continue; result = Outcome.FAILED; break }
                     val submission = UUID.randomUUID().toString()
-                    result = submit(context, command, target, arguments(next), submission, wish)
+                    result = submit(context, command, target, arguments(next), submission) { latest() && visit == desk.live.visits }
                     if (result == Outcome.UNSURE && carried(context, command, target, submission)) result = Outcome.DONE
+                    if (result == Outcome.FAILED && !latest()) { result = Outcome.DONE; continue }
                     if (result != Outcome.DONE) break
                     held = next
                 }
             } finally { wishes.remove(key) }
             // What was not confirmed is not shown as done.
-            // The website's list of playlists says itself how each one is now.
-            if (result != Outcome.DONE) if (command == "setSaved") chosen.remove(key) else chosen[key] = held
+            // The website's list of playlists says itself how each one is now, and a video can also leave a playlist elsewhere.
+            if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = held
             if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
             if (result != Outcome.DONE) tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word")
             if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
@@ -209,7 +218,7 @@ class Actions(private val desk: Desk) {
     /** Whether nothing has ended those proofs since, and the person is not using the website. */
     private fun still(proofs: Map<Proof, Held>) = desk.app.desk === desk && !desk.app.checking && !desk.live.website && !desk.player.away && proofs.all { (proof, held) -> proof.held.value == held }
 
-    private suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String, wish: Wish): Outcome {
+    private suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String, meant: () -> Boolean): Outcome {
         val session = desk.live.session
         val prefs = desk.prefs
         return try {
@@ -220,7 +229,7 @@ class Actions(private val desk: Desk) {
             val identity = Submission(context, command, target, submission, UUID.randomUUID().toString(), before)
             if (!prefs.sent(identity)) return Outcome.FAILED
             // Writing that down took a moment, in which either page may have become somebody else's.
-            if (wish.visit != desk.live.visits || !still(proofs)) { prefs.settled(identity); return Outcome.FAILED }
+            if (!meant() || !still(proofs)) { prefs.settled(identity); return Outcome.FAILED }
             val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
             if (receipt.status != "uncertain") review(identity)
             when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }

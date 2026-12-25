@@ -5,7 +5,8 @@ import { current } from './player.ts';
 import { info } from './store.ts';
 import { all, text, type Json } from './values.ts';
 
-interface Saved { id: string; title: string; privacy: string; on: boolean }
+/** `fixed` is a list this part of the website can only add to: its row asks for the same thing again when the video is in there already. */
+interface Saved { id: string; title: string; privacy: string; on: boolean; fixed: boolean }
 
 /** The playlists of the open video, in the order of the website's own list. */
 let known: { video: string; items: Saved[] } = { video: '', items: [] };
@@ -19,7 +20,7 @@ function shortRow(one: Json, video: string): Saved[] {
   if (!adds || !row) return [];
   return [{
     id: String(adds.playlistId), title: text(row.title), privacy: text(row.subtitle).toUpperCase(),
-    on: (one.initialState as Json | undefined)?.isToggled === true,
+    on: (one.initialState as Json | undefined)?.isToggled === true, fixed: false,
   }];
 }
 
@@ -30,7 +31,7 @@ export function saves({ kind, status, body, asked }: Answer) {
   if (kind === 'playlist/get_add_to_playlist') {
     if (!JSON.stringify(asked ?? '').includes(video)) return;
     known = { video, items: all(body.contents, 'playlistAddToOptionRenderer').map(one => ({
-      id: String(one.playlistId), title: text(one.title), privacy: String(one.privacy ?? ''), on: one.containsSelectedVideos === 'ALL',
+      id: String(one.playlistId), title: text(one.title), privacy: String(one.privacy ?? ''), on: one.containsSelectedVideos === 'ALL', fixed: true,
     })).slice(0, 200) };
     tell();
   } else if (kind === 'get_panel') {
@@ -52,12 +53,12 @@ const rows = () => [...document.querySelectorAll<HTMLElement>('button.playlist-a
   .filter(one => one.matches('.playlist-add-to-option') || /, (not )?selected$/i.test(one.getAttribute('aria-label') ?? ''));
 
 /** One playlist in the website's open list, but only when it still has the name that belongs there. */
-export function rowOf(video: string, list: string): { element: HTMLElement; on: boolean } | null {
+export function rowOf(video: string, list: string): { element: HTMLElement; on: boolean; fixed: boolean } | null {
   if (video !== current() || video !== known.video) return null;
   const at = known.items.findIndex(one => one.id === list);
   const element = rows()[at];
   if (!element || rows().length !== known.items.length) return null;
-  return (element.getAttribute('aria-label') ?? '').startsWith(known.items[at]!.title) ? { element, on: known.items[at]!.on } : null;
+  return (element.getAttribute('aria-label') ?? '').startsWith(known.items[at]!.title) ? { element, on: known.items[at]!.on, fixed: known.items[at]!.fixed } : null;
 }
 
 // The page may be hidden, and innerText is empty then.

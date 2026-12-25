@@ -4,8 +4,11 @@ import { all, type Json } from './values.ts';
 /** A name and the value the question has to hold under it. */
 export type Mention = [name: string, value: string];
 
+/** Reads from YouTube once more whether the change is there. */
+export type Check = () => Promise<boolean>;
+
 /** What one press was meant to change, and what YouTube answered to it. */
-interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: Mention[]; pressedAt: number; accepted: boolean | null; shows?: () => boolean; answeredAt: number }
+interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: Mention[]; pressedAt: number; accepted: boolean | null; check?: Check; checking: boolean }
 
 const KEPT = 60;
 const attempts = new Map<string, Attempt>();
@@ -13,8 +16,8 @@ const revisions = new Map<string, number>();
 let floor = 0;
 let active: Attempt | null = null;
 
-export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'answeredAt'>) {
-  active = { ...attempt, pressedAt: Date.now(), accepted: null, answeredAt: 0 };
+export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checking'>) {
+  active = { ...attempt, pressedAt: Date.now(), accepted: null, checking: false };
   attempts.set(attempt.submissionId, active);
   if (attempts.size > KEPT) attempts.delete(attempts.keys().next().value!);
 }
@@ -32,7 +35,7 @@ export function already(attempt: Pick<Attempt, 'target' | 'submissionId' | 'atte
 const holds = (asked: Json, [name, value]: Mention): boolean => !!asked && typeof asked === 'object'
   && Object.entries(asked).some(([key, held]) => key === name && (held === value || Array.isArray(held) && held.includes(value)) || holds(held, [name, value]));
 
-/** Whether YouTube did what was asked. Null is an answer that does not say so, and the write stays uncertain until the page shows it. */
+/** Whether YouTube did what was asked. Null is an answer that does not say so. */
 function outcome({ kind, status, body, asked }: Answer): boolean | null {
   if (!body || status >= 500 || status === 408) return null;
   if (status !== 200 || body.error) return false;
@@ -56,7 +59,7 @@ export function settle(answer: Answer) {
   if (!answer.asked || !waiting.mentions.every(one => holds(answer.asked, one))) return;
   const accepted = outcome(answer);
   if (accepted !== null) return decide(waiting, accepted);
-  if (answer.status === 200 && answer.body?.responseContext) waiting.answeredAt = Date.now();
+  if (answer.status === 200 && answer.body?.responseContext && waiting.check && !waiting.checking) void confirm(waiting, waiting.check);
 }
 
 function decide(attempt: Attempt, accepted: boolean) {
@@ -66,23 +69,27 @@ function decide(attempt: Attempt, accepted: boolean) {
   revisions.set(attempt.target, floor);
 }
 
-/** The website shows a press at once and takes it back when YouTube refuses, so its button counts a moment after the answer. */
-const SETTLES = 700;
-function look(submissionId: string) {
-  const attempt = attempts.get(submissionId);
-  if (attempt && attempt === active && attempt.accepted === null && attempt.answeredAt && Date.now() - attempt.answeredAt > SETTLES && attempt.shows?.()) decide(attempt, true);
-  return attempt;
+/** When YouTube is asked, in milliseconds after its answer and after each other. A change can take it a moment to show. */
+const ASKS = [0, 1_500, 3_000];
+/** An answer that says nothing is no evidence, and neither is the website's button, which changes before YouTube has answered. */
+async function confirm(attempt: Attempt, check: Check) {
+  attempt.checking = true;
+  for (const ms of ASKS) {
+    await new Promise(done => setTimeout(done, ms));
+    if (attempt.accepted !== null) return;
+    if (await check().catch(() => false)) return decide(attempt, true);
+  }
 }
 
-export const settled = (submissionId: string) => look(submissionId)?.accepted != null;
+export const settled = (submissionId: string) => attempts.get(submissionId)?.accepted != null;
 
 /** Whether YouTube has carried out this very write. */
-export const carried = (submissionId: string) => look(submissionId)?.accepted === true;
+export const carried = (submissionId: string) => attempts.get(submissionId)?.accepted === true;
 
 export function writeEvidence(_: Document, args?: any) {
   const target = String(args?.target ?? '');
   const revision = String(revisions.get(target) ?? 0);
-  const attempt = args?.submissionId ? look(args.submissionId) : undefined;
+  const attempt = args?.submissionId ? attempts.get(args.submissionId) : undefined;
   if (!attempt || attempt.target !== target || attempt.accepted === null) return { target, revision };
   return { target, revision, submissionId: attempt.submissionId, attemptId: attempt.attemptId, accepted: attempt.accepted };
 }

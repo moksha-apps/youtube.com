@@ -240,6 +240,8 @@ private fun SaveSheet(desk: Desk, id: String) {
         val list = one.optString("id")
         val told = one.optBoolean("on")
         val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
+        // The website takes a video out of such a list only on the page of that list.
+        if (on && told && one.optBoolean("fixed")) { Line(Glyph.CHECK, one.optString("title"), "Saved. Open the playlist to take it out") { desk.sheet = null; desk.follow("/playlist?list=$list", one.optString("title")) }; continue }
         Line(Glyph.LIST, one.optString("title"), when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }, on) { desk.actions.save(id, list, told, !on) }
     }
     if (!offered) return Label("YouTube does not let this video be saved to a playlist. That is so for videos made for children, for example.", Modifier.padding(horizontal = Gutter, vertical = 12.dp), 14, muted)

@@ -136,7 +136,15 @@ export const titleOf = (path: string) => String(facts.get(path)?.head?.title ?? 
 export function membership(path: string, channel: string) {
   if (here() !== path) return null;
   const found = headers().flatMap(one => [...one.querySelectorAll('yt-subscribe-button-view-model')]).filter(one => source(one)?.channelId === channel);
-  return found.length === 1 ? found[0]!.querySelector<HTMLElement>('button') : null;
+  const buttons = found.length === 1 ? [...found[0]!.querySelectorAll<HTMLElement>('button')].filter(one => one.getClientRects().length > 0) : [];
+  return buttons.length === 1 ? buttons[0]! : null;
+}
+
+/** Whether that button says that the account follows the channel. Null while it does not say either. */
+export function followed(path: string, channel: string): boolean | null {
+  const button = membership(path, channel);
+  const label = button?.getAttribute('aria-label') || (button?.textContent ?? '').trim();
+  return /^subscribe\b/i.test(label) ? false : /^(unsubscribe|subscribed)\b/i.test(label) ? true : null;
 }
 
 /** The button that keeps the open playlist in the person's library. Its own header has to lead to the videos of that list. */

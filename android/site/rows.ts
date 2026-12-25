@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
 import { allowed, go, here } from './browse.ts';
 import { current } from './player.ts';
-import { isVideo, listIn, source } from './values.ts';
+import { all, find, isVideo, listIn, source, text as words, type Json } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 /** The list next to a playing video is not a page of its own. */
@@ -28,11 +28,36 @@ function rowFor({ path, id, act, entry }: Choice) {
 
 const entries = (text: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem], ytm-menu-item button')].filter(one => one.getClientRects().length > 0 && one.textContent?.trim() === text);
 
+/**
+ * What an entry of a menu would send. A menu can come late, when another row's has been asked for, so its own words are not enough.
+ * In the newer menus only some entries hold their data. Those have to be the row's own, and then the row says what the others send.
+ */
+function sends(entry: Element, row: Element): Json {
+  const menu = entry.closest('yt-list-view-model');
+  if (!menu) return source(entry.closest('ytm-menu-service-item-renderer'));
+  const shown = [...menu.querySelectorAll('yt-list-item-view-model')];
+  const meant = all(source(row), 'listItemViewModel');
+  const known = shown.filter(one => source(one));
+  const same = shown.length === meant.length && known.length > 0 && shown.every((one, at) => one.textContent?.trim() === words(meant[at]!.title)
+    && (!source(one) || JSON.stringify(source(one)) === JSON.stringify(meant[at])));
+  return same ? meant[shown.indexOf(entry.closest('yt-list-item-view-model')!)] ?? null : null;
+}
+function fits(entry: Element, row: Element, { path, id, act, entry: place }: Choice) {
+  const data = sends(entry, row);
+  if (act !== 'later' && act !== 'take') { const token = find(data, 'feedbackToken'); return !!token && JSON.stringify(source(row) ?? '').includes(token); }
+  const edit = find(data, 'playlistEditEndpoint');
+  if (edit?.actions?.length !== 1) return false;
+  return act === 'later' ? edit.playlistId === 'WL' && edit.actions[0].addedVideoId === id : edit.playlistId === listIn(path) && !!place && edit.actions[0].setVideoId === place;
+}
+
+/** What tells YouTube which suggestion or which part of the history is meant. */
+export const tokenOf = (choice: Choice) => { const entry = entryOf(choice); return String(entry && opened.row && find(sends(entry, opened.row), 'feedbackToken') || ''); };
+
 /** An entry of the menu of this very row, by the name YouTube gave it in the list. */
 export function entryOf(choice: Choice) {
   const row = rowFor(choice);
   if (!row || row === 'unclear' || opened.row !== row || opened.path !== choice.path || opened.id !== choice.id) return null;
-  const found = entries(choice.text);
+  const found = entries(choice.text).filter(entry => fits(entry, row, choice));
   return found.length === 1 ? found[0]! : null;
 }
 
