@@ -13,6 +13,7 @@ import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -27,6 +28,7 @@ import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -54,20 +56,29 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val head = info?.optJSONObject("head")
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
     val shorts = desk.prefs.shorts
+    val scope = rememberCoroutineScope()
     val rows = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+            // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
+            item("top", whole) { Spacer(Modifier.height(1.dp)) }
+            if (page.path == "/feed/subscriptions") item("channels", whole) { Group(modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 12.dp)) { Line(Glyph.PERSON, "All your channels") { desk.open(Place.Page("/feed/channels", "Channels")) } } }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             // A plain page has nothing to say but its title, and that is above it already.
             else if (head != null && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
             val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
-            if (tabs.size > 1) item("tabs", whole) { Chips(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.swap(Place.Page(tabs[at].optString("path"), page.title)) } }
+            if (tabs.size > 1) item("tabs", whole) { Chips(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
-            if (chips.size > 1) item("chips", whole) { Chips(chips.map { it.optString("text") to it.optBoolean("on") }) { at -> desk.choose(page, chips[at].optString("text")) } }
+            if (chips.size > 1) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
+                val links = chips[at].optJSONArray("links").objects()
+                if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
+            } }
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
-                Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() }
+                if (row is Remark && row.again) Blank(row.title, row.text) {
+                    if (list.loading) Spinner() else Action("Refresh", tone = Tone.MAIN) { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
+                } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() } }
             }
             if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
@@ -392,12 +403,23 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         val image = head.optString("image").ifEmpty { videos.firstOrNull()?.image.orEmpty() }
         if (image.isNotEmpty()) Picture(image, 720, Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(16.dp))
         Label(head.optString("title"), Modifier.padding(top = 14.dp), 22, weight = FontWeight.Bold)
-        Label(listOf(head.optString("by"), head.optString("count"), head.optString("privacy").replaceFirstChar(Char::uppercase)).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 4.dp), 13, muted)
+        val by = head.optString("by")
+        val maker = head.optString("handle").ifEmpty { head.optString("channel").let { if (it.isEmpty()) "" else "/channel/$it" } }
+        if (maker.isNotEmpty() && by.isNotEmpty()) Label(by, Modifier.clickable(role = Role.Button) { desk.follow(maker, by) }.padding(vertical = 6.dp), 14, accent, weight = FontWeight.Medium)
+        Label(listOf(if (maker.isEmpty()) by else "", head.optString("count"), head.optString("privacy").replaceFirstChar(Char::uppercase)).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 4.dp), 13, muted)
         if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(top = 8.dp), 14, lines = 3)
         if (videos.isNotEmpty()) Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
             val id = head.optString("id")
             Action("Play all", Modifier.weight(1f), Tone.MAIN) { desk.playAll(videos, id) }
             Action("Shuffle", Modifier.weight(1f)) { desk.playAll(videos.shuffled(), "") }
+        }
+        val id = head.optString("id")
+        val shares = id.length > 2 && head.optString("privacy") != "private"
+        if (shares || head.optBoolean("keepable")) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
+            val now = head.optBoolean("kept")
+            val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
+            if (head.optBoolean("keepable")) Pill(Glyph.SAVE, if (on) "Saved" else "Save playlist", on) { desk.actions.keep(id, now, !on, page.path) }
+            if (shares) Pill(Glyph.SHARE, "Share") { desk.send("https://www.youtube.com/playlist?list=$id", head.optString("title")) }
         }
     }
     else -> Column(Modifier.fillMaxWidth()) {

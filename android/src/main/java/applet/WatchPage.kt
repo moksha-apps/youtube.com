@@ -234,7 +234,9 @@ private fun Replies(desk: Desk, thread: Comment) {
 private fun CommentBones() = Loading { repeat(6) { Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp)) { BoneShape(36.dp, 36.dp, shape = CircleShape); Column(Modifier.padding(start = 12.dp)) { Bone(.35f, size = 12); Bone(.95f, size = 14); Bone(.6f, size = 14) } } } }
 
 /** Offers the address of a video to other apps. */
-fun Desk.share(id: String, title: String) {
-    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "https://youtu.be/$id").putExtra(Intent.EXTRA_SUBJECT, title)
+fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
+
+fun Desk.send(address: String, title: String) {
+    val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address).putExtra(Intent.EXTRA_SUBJECT, title)
     app.activity.startActivity(Intent.createChooser(send, "Share video"))
 }

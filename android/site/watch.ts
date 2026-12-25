@@ -11,8 +11,12 @@ const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 /** The comments of the open video in the website's own order, to find one of them on its page. */
 let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
 
+/** The video an answer is about. The website asks for the next one while its address still names the last. */
+const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
+
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
-function opened(id: string, data: Json) {
+function opened(asked: string, data: Json) {
+  const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
   info(`watch:${id}`, { id, ...read.about, list: read.list });
@@ -21,8 +25,8 @@ function opened(id: string, data: Json) {
 
 /** A Short names itself, since the website reads the next ones ahead. */
 function shown(data: Json) {
-  const about = readShort(data);
-  if (about) info(`watch:${about.id}`, trim(about));
+  const read = readShort(data);
+  if (read) info(`watch:${read.id}`, trim(read));
 }
 
 const named = (path: string) => new URL(path, location.origin).searchParams.get('v') ?? /^\/shorts\/([\w-]{11})/.exec(path)?.[1] ?? null;
@@ -36,8 +40,7 @@ export function begin(): boolean {
   if (data?.overlay && id) { begun = true; if (signedOut(data) === (ownerId() === GUEST)) shown(data); return true; }
   if (!data?.contents) return begun = !id && document.readyState === 'complete';
   begun = true;
-  const about = data.currentVideoEndpoint?.watchEndpoint?.videoId;
-  if (id && (!about || about === id) && signedOut(data) === (ownerId() === GUEST)) opened(id, data);
+  if (id && (about(data) ?? id) === id && signedOut(data) === (ownerId() === GUEST)) opened(id, data);
   return true;
 }
 
@@ -112,8 +115,16 @@ async function until(key: string, press: () => boolean, ms = 20_000) {
   if (replies(key) <= before) reject(key, 'failed');
 }
 
+/**
+ * Brings something into the page's own view, in the lists around it as well. `scrollIntoView` would also move what the
+ * browser calls visible. That is a small part of the page while the picture is the bar above the tabs, which then stays
+ * partly black.
+ */
 const reach = (element: Element | null | undefined) => {
-  element?.scrollIntoView({ block: 'end' });
+  for (let around = element?.parentElement; element && around && around !== document.body; around = around.parentElement) {
+    if (around.scrollHeight > around.clientHeight && /auto|scroll/.test(getComputedStyle(around).overflowY)) around.scrollTop += element.getBoundingClientRect().bottom - around.getBoundingClientRect().bottom;
+  }
+  if (element) scrollBy(0, element.getBoundingClientRect().bottom - innerHeight);
   return !!element;
 };
 

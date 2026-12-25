@@ -108,13 +108,14 @@ function snapshot(): Json {
   const refused = ask(() => player.getPlayerResponse()?.playabilityStatus, null) as Json;
   const error = refused && refused.status !== 'OK' ? String(refused.reason || refused.messages?.[0] || refused.status) : data.errorCode ? String(data.errorCode) : '';
   const live = data.isLive === true;
+  // YouTube calls the video paused while an ad plays before or in it.
   return {
-    id, state: error && !(media && media.readyState > 1) ? 'failed' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
+    id, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
     time: at.current ?? 0, duration: at.duration ?? 0, buffered: at.loaded ?? 0,
     live, start: live ? at.seekableStart ?? 0 : 0, end: live ? at.seekableEnd ?? 0 : 0, head: live && at.isAtLiveHead === true,
     ad, rate: ask(() => player.getPlaybackRate(), 1), quality: ask(() => player.getPlaybackQuality(), ''),
     muted: ask(() => player.isMuted(), false), width: media?.videoWidth ?? 0, height: media?.videoHeight ?? 0,
-    title: String(data.title ?? ''), by: String(data.author ?? ''), error,
+    floats: data.backgroundable === true, title: String(data.title ?? ''), by: String(data.author ?? ''), error,
   };
 }
 
@@ -146,9 +147,19 @@ function persist() {
   if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (current() !== wanted.id || snapshot().state === 'opening')) move();
 }
 
+let turnedOffAt = 0;
+/** The app offers the next video itself, with time to say no. The website must not also move on, so its own Autoplay is turned off. */
+function stayPut() {
+  const button = document.querySelector<HTMLButtonElement>('button.ytwAutonavToggleButtonHost[aria-pressed="true"]');
+  if (!button || Date.now() - turnedOffAt < 5_000) return;
+  turnedOffAt = Date.now();
+  button.click();
+}
+
 function report(soon = true) {
   if (!isPlayer()) return;
   dress();
+  stayPut();
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;
@@ -208,8 +219,6 @@ export function startPlayer(page: PageRuntime) {
     const before = JSON.parse(sessionStorage.getItem(WANTED) ?? 'null');
     if (before && before.until > Date.now()) wanted = before;
   } catch { /* A new page of the player starts without a video. */ }
-  // The app offers the next video itself, with time to say no. The website must not also move on.
-  try { localStorage.setItem('yt-player-autonavstate', '1'); } catch { /* The app stops at the end in any case. */ }
   for (const event of ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if ((target.target as Element | null)?.nodeName === 'VIDEO') report(); }, true);
   visualViewport?.addEventListener('scroll', pin);

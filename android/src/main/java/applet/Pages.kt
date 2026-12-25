@@ -91,7 +91,7 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
     }
     Group("Playback") {
         Line(null, "Play the next video", "Starts it five seconds after the end", prefs.autoplay) { prefs.autoplay = !prefs.autoplay }
-        Line(null, "Picture in picture", "Keeps a playing video in a small window when you leave", prefs.picture) { prefs.picture = !prefs.picture }
+        Line(null, "Picture in picture", "Keeps a video in a small window when you leave, if YouTube allows that for your account", prefs.picture) { prefs.picture = !prefs.picture }
         Line(null, "Captions", "Turns them on when a video has them", prefs.captions) { prefs.captions = !prefs.captions }
         Line(null, "Quality", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") { desk.sheet = Sheets.Preferred }
     }
@@ -210,6 +210,10 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             }
         }
         is Sheets.Save -> SaveSheet(desk, sheet.id)
+        is Sheets.Explore -> {
+            SheetTitle("Explore")
+            for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
+        }
         Sheets.Talk -> {
             DisposableEffect(Unit) { onDispose { player.thread = null } }
             if (player.thread == null) SheetTitle("Comments", player.about.value?.optString("commentCount").orEmpty())

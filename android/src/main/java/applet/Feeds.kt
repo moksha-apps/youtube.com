@@ -30,6 +30,9 @@ class Listing(val key: String) {
     /** "", "limit", "changed", "account" or "failed". */
     var problem by mutableStateOf("")
         internal set
+    /** The filter just chosen, until its rows are here. */
+    var wanted by mutableStateOf("")
+        internal set
     internal var run = ""
     internal var held = 0
     internal var waiting: Job? = null
@@ -61,6 +64,9 @@ class Feeds(private val session: Session, private val context: String, private v
         watches.remove("info $key")?.cancel()
     }
 
+    /** Gives up what was asked before, for something that matters more. */
+    fun drop(list: Listing) { list.waiting?.cancel(); list.loading = false }
+
     /** Asks the page for something that comes back through this list. */
     fun ask(list: Listing, control: String, arguments: JSONObject) {
         if (list.loading) return
@@ -68,7 +74,7 @@ class Feeds(private val session: Session, private val context: String, private v
         list.problem = ""
         list.waiting = scope.launch {
             val started = tell(control, arguments)
-            if (started?.optBoolean("started") != true && !list.known) {
+            if (started?.optBoolean("started") != true) {
                 // The page may still be on its way.
                 for (turn in 1..30) { delay(400); if (tell(control, arguments)?.optBoolean("started") == true) break }
             }

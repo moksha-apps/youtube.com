@@ -6,7 +6,7 @@ export interface Answer { kind: string; status: number; body: Json; sentAt: numb
 const KIND = /\/youtubei\/v1\/([\w/]+)/;
 /** Only these say in their question what they change, and a write is confirmed only for the thing it names. */
 const WRITES = /^(like|subscription|browse\/edit_playlist|playlist|comment|feedback|live_chat\/send|notification\/modify|flag)/;
-const READS = /^(browse|search|next|guide|get_panel$|reel|account|notification|player$)/;
+const READS = /^(browse|search|next|guide|get_panel$|get_watch$|reel|account|notification|player$)/;
 
 /** What a write asked for, without the part that says who asks. The website packs its questions. */
 async function question(request: Request | null, body: unknown): Promise<Json> {
@@ -42,7 +42,13 @@ export function listen(take: (answer: Answer) => void) {
       const copy = response.clone();
       let body: Json = null;
       try { body = await copy.json(); } catch { /* A failure page is not JSON. */ }
-      try { take({ kind, status: response.status, body, sentAt, path, asked: await asked }); }
+      let what = kind;
+      if (kind === 'get_watch') {
+        // A playlist that moves on gets the video and what is next to it at once. Only the second is used.
+        body = [body].flat().find(part => part?.watchNextResponse)?.watchNextResponse ?? null;
+        what = 'next';
+      }
+      try { take({ kind: what, status: response.status, body, sentAt, path, asked: await asked }); }
       catch (error) { console.warn('YouTube: an answer did not read', kind, error); }
     }, () => { /* The website sees its own failure. */ });
     return reply;

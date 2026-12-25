@@ -10,7 +10,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import org.json.JSONArray
+import org.json.JSONObject
 
 enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), SHORTS("Shorts", Glyph.SHORTS), FOLLOWING("Subscriptions", Glyph.FOLLOWING), YOU("You", Glyph.PERSON) }
 
@@ -141,16 +146,30 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         if (list.known && list.more && !list.loading && list.problem.isEmpty()) feeds.ask(list, "more", args("key" to page.path, "path" to page.path))
     }
 
-    /** Shows another tab of the same page in its place. */
-    fun swap(place: Place) {
+    /** Turns to another tab of a channel. What is above the tabs stays while the tab loads. */
+    fun turn(page: Place.Page, path: String) {
+        val next = feeds.info("page:$path")
+        val now = feeds.info("page:${page.path}").value
+        if (next.value == null && now != null) next.value = JSONObject().put("head", now.optJSONObject("head"))
+            .put("tabs", JSONArray(now.optJSONArray("tabs").objects().map { JSONObject(it.toString()).put("on", it.optString("path") == path) }))
         val stack = stacks.getValue(tab)
+        val place = Place.Page(path, page.title)
         if (stack.isEmpty()) stack.add(place) else stack[stack.lastIndex] = place
     }
 
     /** Uses one of the website's own filters. */
     fun choose(page: Place.Page, text: String) {
         val list = feeds.list(page.path)
-        if (!list.loading) feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
+        if (list.wanted.isNotEmpty()) return
+        list.wanted = text
+        feeds.drop(list)
+        feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
+        scope.launch {
+            snapshotFlow { list.loading }.first { !it }
+            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"") }
+            else withTimeoutOrNull(1_500) { snapshotFlow { feeds.info("page:${page.path}").value }.first { info -> info?.optJSONArray("chips").objects().any { it.optString("text") == text && it.optBoolean("on") } } }
+            list.wanted = ""
+        }
     }
 
     fun play(video: Video) {
@@ -184,6 +203,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     data object Preferred : Sheets
     data object Talk : Sheets
     data class Save(val id: String) : Sheets
+    /** Links to other parts of YouTube, as title and path. */
+    data class Explore(val links: List<Pair<String, String>>) : Sheets
     data class Leave(val channel: String, val now: Boolean, val page: String) : Sheets
     data class Forget(val person: Person) : Sheets
 }

@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
         scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true) }.collect { (palette, black) -> paint(palette, black) } }
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
-        scope.launch { snapshotFlow { app.desk?.let { desk -> Triple(desk.prefs.picture && desk.player.stage == Stage.WATCH && desk.player.now.playing && !desk.player.now.live, desk.player.now.playing, desk.player.tall) } }.collect(::small) }
+        scope.launch { snapshotFlow { app.desk?.let { desk -> Triple(desk.player.floats, desk.player.now.playing, desk.player.tall) } }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (!back()) finish() }
         })
@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val desk = app.desk ?: return
-        if (Build.VERSION.SDK_INT < 31 && desk.prefs.picture && desk.player.stage == Stage.WATCH && desk.player.now.playing) runCatching { enterPictureInPictureMode(shape(true, true, desk.player.tall)) }
+        if (Build.VERSION.SDK_INT < 31 && desk.player.floats) runCatching { enterPictureInPictureMode(shape(true, true, desk.player.tall)) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

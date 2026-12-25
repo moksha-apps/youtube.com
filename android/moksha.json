@@ -94,6 +94,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "setKept": {
+      "context": "main",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setSaved": {
       "context": "player",
       "actionClass": "toggle",

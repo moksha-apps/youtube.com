@@ -19,7 +19,9 @@ enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, QUEUE, CHAT }
 @Immutable
 data class Now(val id: String = "", val state: String = "idle", val time: Double = 0.0, val duration: Double = 0.0, val buffered: Double = 0.0, val live: Boolean = false,
                val start: Double = 0.0, val end: Double = 0.0, val head: Boolean = false, val ad: Boolean = false, val rate: Double = 1.0, val quality: String = "", val muted: Boolean = false,
-               val width: Int = 0, val height: Int = 0, val title: String = "", val by: String = "", val error: String = "", val at: Long = 0) {
+               val width: Int = 0, val height: Int = 0, val title: String = "", val by: String = "", val error: String = "",
+               /** YouTube lets this account play the video on while its page is small or out of sight. */
+               val floats: Boolean = false, val at: Long = 0) {
     val playing get() = state == "playing"
     val busy get() = state == "buffering" || state == "opening"
     fun time(clock: Long = SystemClock.elapsedRealtime()) = if (playing && !ad) (time + (clock - at) / 1000.0 * rate).coerceAtMost(if (live) end.coerceAtLeast(time) else duration.coerceAtLeast(time)) else time
@@ -80,10 +82,15 @@ class Player(private val desk: Desk) {
     private var mounted = false
     private var mountedState by mutableStateOf(false)
     private var dressedFor = ""
+    /** The video after which nothing more should play. */
+    private var over = ""
 
     /** The Short that was swiped away, until the website shows another. */
     var gone by mutableStateOf("")
         private set
+
+    /** Leaving the app keeps the video in a small window. YouTube pauses any other video there, which would leave a still picture. */
+    val floats by derivedStateOf { desk.prefs.picture && stage == Stage.WATCH && now.id == id && now.playing && !now.live && now.floats }
 
     /** The picture belongs to the video that was asked for. */
     val shown by derivedStateOf { now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
@@ -160,7 +167,10 @@ class Player(private val desk: Desk) {
         if (from != null) desk.scope.launch { snapshotFlow { now.playing && now.id == next }.collect { if (it) { seek(from); cancel() } } }
     }
 
-    fun play(video: Video) = open(video.path + if (video.set.isNotEmpty()) "&list=${video.set}" else "", video)
+    private fun path(video: Video) = video.path + if (video.set.isNotEmpty()) "&list=${video.set}" else ""
+    fun play(video: Video) = open(path(video), video)
+    /** Goes on with another video without opening the player, so a person who browses is not interrupted. */
+    private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
 
     private fun begin(next: String, path: String, video: Video?) {
         counting?.cancel()
@@ -171,6 +181,7 @@ class Player(private val desk: Desk) {
         problem = ""
         if (same && now.state != "ended" && now.state != "failed") { tell("play"); return }
         id = next
+        over = ""
         thread = null
         if (panel != Panel.QUEUE) panel = Panel.NONE
         dressedFor = ""
@@ -233,15 +244,28 @@ class Player(private val desk: Desk) {
         val before = now
         now = Now(it.optString("id").takeIf { _ -> !it.isNull("id") }.orEmpty(), it.optString("state"), it.optDouble("time", 0.0), it.optDouble("duration", 0.0), it.optDouble("buffered", 0.0), it.optBoolean("live"),
             it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
-            it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"),
+            it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"), it.optBoolean("floats"),
             // How old the news is, by the clock both sides share.
             SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000))
-        // The website moves to another Short, or to another video of a playlist, by itself.
+        // The website moves to another Short by itself.
         if (stage == Stage.SHORTS && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null }
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
+        if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
         if (now.id != id || now.ad) return
         if (now.playing && dressedFor != id) dressUp()
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) ended()
+    }
+
+    /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
+    private fun moved() {
+        val stop = over == id || !desk.prefs.autoplay
+        counting?.cancel()
+        countdown = null
+        val list = Regex("[?&]list=([\\w-]+)").find(path)?.value?.drop(1)
+        id = now.id
+        path = "/watch?v=$id" + if (list != null) "&$list" else ""
+        seed = null; thread = null; problem = ""; dressedFor = ""
+        if (stop) pause() else if (queue.isNotEmpty()) skip()
     }
 
     /** The person's own speed, quality and captions, once for each video. */
@@ -260,17 +284,17 @@ class Player(private val desk: Desk) {
     }
 
     private fun ended() {
-        if (sleep == -1L) { sleep = 0; return }
+        if (sleep == -1L) { sleep = 0; over = id; return }
         if (stage == Stage.SHORTS || !desk.prefs.autoplay && queue.isEmpty()) return
         val next = next() ?: return
         counting = desk.scope.launch {
             for (left in 5 downTo 1) { countdown = left; delay(1_000) }
             countdown = null
             if (queue.firstOrNull() == next) queue.removeAt(0)
-            play(next)
+            follow(next)
         }
     }
-    fun stay() { counting?.cancel(); countdown = null }
+    fun stay() { counting?.cancel(); countdown = null; over = id }
 
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
     fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at + 1) }
@@ -281,7 +305,7 @@ class Player(private val desk: Desk) {
         val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
         return items to items.indexOfFirst { it.id == id }
     }
-    fun skip() { val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); play(next) }
+    fun skip() { val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); follow(next) }
 
     fun shorts(start: String? = null) {
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }

@@ -66,7 +66,9 @@ export function target(endpoint: Json): string {
   }
   if (at.reelWatchEndpoint?.videoId) return `/shorts/${at.reelWatchEndpoint.videoId}`;
   const url: string = at.urlEndpoint?.url ?? at.commandMetadata?.webCommandMetadata?.url ?? '';
-  if (at.browseEndpoint) return at.browseEndpoint.canonicalBaseUrl || (url.startsWith('/') ? url : at.browseEndpoint.browseId?.startsWith('UC') ? `/channel/${at.browseEndpoint.browseId}` : '');
+  const base: string = at.browseEndpoint?.canonicalBaseUrl ?? '';
+  // The tabs of a channel all name the channel's address. Their own is longer.
+  if (at.browseEndpoint) return (base && !url.startsWith(`${base}/`) ? base : '') || (url.startsWith('/') ? url : at.browseEndpoint.browseId?.startsWith('UC') ? `/channel/${at.browseEndpoint.browseId}` : '');
   if (!url) return '';
   try {
     const to = new URL(url, 'https://m.youtube.com');

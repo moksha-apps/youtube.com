@@ -34,9 +34,23 @@ export function go(path: string) {
 
 const allowed = (path: unknown): path is string => typeof path === 'string' && /^\/(?!\/)/.test(path) && new URL(path, ORIGIN).origin === ORIGIN;
 
+/** Lists that YouTube calls too old, and those it is reading again. */
+const old = new Set<string>(), renewed = new Set<string>();
+
 async function load(key: string, path: string) {
   const owner = ownerId();
   if (!owner) return reject(key, 'account');
+  const renew = here() === path && old.has(key) && document.querySelector<HTMLElement>('ytm-background-promo-renderer button');
+  if (renew) {
+    // The website has to read it again itself, or it would have no next rows for the new ones.
+    const before = replies(key);
+    old.delete(key);
+    renewed.add(key);
+    renew.click();
+    for (let turn = 0; turn < 120 && replies(key) <= before; turn++) await wait(100);
+    if (renewed.delete(key)) reject(key, 'failed');
+    return;
+  }
   let reply: Response;
   try { reply = await fetch(path, { credentials: 'same-origin' }); }
   catch { return reject(key, 'failed'); }
@@ -55,7 +69,8 @@ async function more(key: string, path: string) {
   names.set(path, key);
   const moved = here() !== path;
   go(path);
-  const until = Date.now() + 12_000;
+  // After a move the website reads the page first.
+  const until = Date.now() + (moved ? 20_000 : 12_000);
   if (moved) await wait(500);
   // The website forgets a filter when it leaves the page.
   const filter = moved && filters.get(key);
@@ -73,7 +88,8 @@ async function more(key: string, path: string) {
   reject(key, 'failed');
 }
 
-const chipIn = (text: string) => [...document.querySelectorAll('chip-shape button')].find(one => one.textContent?.trim() === text) as HTMLElement | undefined;
+/** Home and the other pages draw their filters in two ways. */
+const chipIn = (text: string) => [...document.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].find(one => one.textContent?.trim() === text);
 
 /** Presses one of the website's own filters. */
 async function chip(key: string, path: string, { text }: Json) {
@@ -105,12 +121,18 @@ export function took(answer: Answer) {
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body);
+  if (answer.body.contents && renewed.delete(key)) return publish(key, page);
+  if (page.rows.some(row => row.data.again)) old.add(key);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
 }
 
 /** The button of the open channel's own page. A list on that page can hold buttons of other channels. */
 export const membership = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
   .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim())) ?? null;
+
+/** The button that keeps the open playlist in the person's library. */
+export const keeping = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button[aria-pressed], page-header-view-model button[aria-pressed]')]
+  .find(one => /^save playlist|^remove from library/i.test(one.getAttribute('aria-label') ?? '')) ?? null;
 
 /** What people search for that begins with the typed text, as YouTube says. */
 export function suggested({ status, body }: Answer) {
@@ -149,7 +171,7 @@ export const lists = {
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
     return { started: true };
   },
-  /** Goes to a channel, and says whether its button to subscribe is there yet. */
-  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!membership() }; },
+  /** Goes to a channel or a playlist, and says whether its button to follow or keep it is there yet. */
+  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!(membership() ?? keeping()) }; },
   go: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { at: here() }; },
 } satisfies Record<string, Control>;

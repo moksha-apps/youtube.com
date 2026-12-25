@@ -1,6 +1,6 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, settled } from './evidence.ts';
-import { membership } from './browse.ts';
+import { keeping, membership } from './browse.ts';
 import { current } from './player.ts';
 import { rowOf } from './saves.ts';
 
@@ -94,6 +94,15 @@ export const commands: Record<string, Command<any>> = {
     if (follows === args.on) return already(args);
     if (args.on) return once(args, here, /^subscription\/subscribe$/, args.channel);
     return leaving(args, found);
+  },
+
+  /** Keeps somebody's playlist in the library, or takes it out. */
+  setKept: (_, args: Call & { list: string; on: boolean; path: string }) => {
+    const here = () => location.pathname + location.search === args.path ? keeping() : null;
+    const found = here();
+    if (!found) throw new Error('The button is not on the page');
+    if (pressed(found) === args.on) return already(args);
+    return once(args, here, args.on ? /^like\/like$/ : /^like\/removelike$/, args.list);
   },
 
   /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */

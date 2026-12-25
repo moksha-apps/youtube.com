@@ -42,7 +42,7 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
 @Immutable data class Title(override val key: String, val title: String, val path: String) : Entry
 /** Rows that scroll sideways. */
 @Immutable data class Strip(override val key: String, val title: String, val path: String, val shorts: Boolean, val items: List<Entry>) : Entry
-@Immutable data class Remark(override val key: String, val title: String, val text: String) : Entry
+@Immutable data class Remark(override val key: String, val title: String, val text: String, val again: Boolean = false) : Entry
 
 object Read {
     fun rows(items: List<Pair<String, JSONObject>>): List<Entry> = items.mapNotNull { (key, item) -> row(key, item.optJSONObject("value") ?: item) }
@@ -76,7 +76,7 @@ object Read {
         "head" -> Title(key, it.optString("title"), it.optString("path"))
         "shorts", "strip" -> Strip(key, it.optString("title"), it.optString("path"), kind == "shorts",
             it.optJSONArray("items").objects().mapIndexedNotNull { at, one -> runCatching { entry("$at", one.getString("kind"), one) }.getOrNull() })
-        "note" -> Remark(key, it.optString("title"), it.optString("text"))
+        "note" -> Remark(key, it.optString("title"), it.optString("text"), it.optBoolean("again"))
         else -> null
     }
 }

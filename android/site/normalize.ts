@@ -185,7 +185,7 @@ class Reader {
       // YouTube also uses this name for reading the same rows again.
       case 'continuations': this.more ||= Array.isArray(it) && it.some(one => !one?.reloadContinuationData); return;
       case 'messageRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.text), text: text(it.subtext?.messageSubtextRenderer?.text) }) });
-      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText) }) });
+      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText), again: renews(it.ctaButton?.buttonRenderer) }) });
       case 'feedNudgeRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.subtitle) }) });
     }
     if (SHELVES.has(name)) return this.shelf(name, it, inside);
@@ -213,13 +213,32 @@ class Reader {
   }
 }
 
+/** A list that has grown too old ends with a button that leads nowhere but reads the list again. */
+const renews = (button: Json) => {
+  const to = button?.navigationEndpoint ?? button?.command ?? button?.serviceEndpoint;
+  return !!button && !to?.signInEndpoint && !target(to);
+};
+
 const chips = (data: Json): Json[] => {
   const bar = find(data, 'feedFilterChipBarRenderer') ?? find(data, 'chipBarViewModel') ?? find(data, 'relatedChipCloudRenderer') ?? find(data, 'chipCloudRenderer');
   if (!bar) return [];
-  const old = all(bar, 'chipCloudChipRenderer').map(chip => ({ text: text(chip.text), on: chip.isSelected === true }));
+  const old = all(bar, 'chipCloudChipRenderer').map(chip => {
+    // The first one on Home is no filter. It holds links to other parts of YouTube.
+    const drawer = find(chip.navigationEndpoint, 'moreDrawerViewModel');
+    if (!drawer) return { text: text(chip.text), on: chip.isSelected === true };
+    return { text: text(chip.text), on: false, links: all(drawer, 'navigationItemViewModel').map(link => ({ title: text(link.text), path: all(link.onTap, 'innertubeCommand').map(target).find(Boolean) })).filter(link => link.title && link.path) };
+  });
   const now = all(bar, 'chipViewModel').map(chip => ({ text: text(chip.text), on: chip.selected === true }));
   return [...old, ...now].filter(chip => chip.text).slice(0, 30);
 };
+
+/** Whether the account follows the channel of this button. An answer can hold the state of other channels too. */
+function follows(data: Json, button: Json): boolean {
+  const one = button?.subscribeButtonViewModel ?? button;
+  const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
+  const key = one?.stateEntityStoreKey;
+  return (key ? states.find(state => state.key === key) : states.length === 1 ? states[0] : null)?.subscribed === true;
+}
 
 export function pageHead(data: Json): Json | null {
   const list = find(data.header, 'playlistHeaderRenderer');
@@ -230,15 +249,24 @@ export function pageHead(data: Json): Json | null {
   const page = find(data.header, 'pageHeaderViewModel');
   if (!page) return null;
   const lines: string[] = (page.metadata?.contentMetadataViewModel?.metadataRows ?? []).flatMap((row: Json) => (row.metadataParts ?? []).map((part: Json) => text(part.text))).filter(Boolean);
+  // Public playlists have the same kind of header as channels.
+  const plays = all(page.actions, 'watchEndpoint').find(one => one.playlistId)?.playlistId;
+  if (plays) {
+    const maker = find(page.metadata, 'avatarStackViewModel')?.text;
+    const keep = all(page.actions, 'toggleButtonViewModel').find(one => /LIBRARY/.test(find(one.defaultButtonViewModel, 'iconName') ?? ''));
+    return trim({
+      kind: 'playlist', id: plays, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')),
+      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true,
+    });
+  }
   const about = data.metadata?.channelMetadataRenderer;
-  const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
   const banner = find(page.banner, 'image') ?? page.banner?.imageBannerViewModel?.image;
   return trim({
     kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')),
     avatar: picture(find(page.image, 'avatarViewModel')?.image, 176), banner: picture(banner, 1080), handle: lines.find(line => line.startsWith('@')),
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
     path: about?.vanityChannelUrl ? new URL(about.vanityChannelUrl).pathname : '',
-    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), subscribed: states[0]?.subscribed === true, verified: verified(page.title),
+    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), subscribed: follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
   });
 }
 
@@ -269,11 +297,10 @@ export function readShort(data: Json): Json | null {
   const bar = find(over, 'reelChannelBarViewModel') ?? {};
   const follow = find(bar, 'subscribeButtonViewModel')?.subscribeButtonViewModel ?? find(bar, 'subscribeButtonViewModel') ?? {};
   const said = all(over, 'buttonViewModel').find(one => one.accessibilityId === 'id.reel_comment_button') ?? {};
-  const state = all(data.frameworkUpdates, 'subscriptionStateEntity')[0];
   const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
   return {
     id, title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
-    owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), subscribed: state?.subscribed === true }),
+    owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), subscribed: follows(data, follow) }),
     comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
   };
 }
@@ -287,7 +314,6 @@ export function readWatch(data: Json): Json | null {
   const line = find(about, 'videoSubtitleViewModel') ?? {};
   const bar = find(main, 'channelBarHeaderViewModel') ?? {};
   const owner = find(main, 'compactChannelBarViewModel') ?? {};
-  const state = all(data.frameworkUpdates, 'subscriptionStateEntity')[0];
   const like = find(main, 'likeStatusEntity')?.likeStatus ?? line.likeStatusEntity?.likeStatus ?? '';
   const panel = (data.engagementPanels ?? []).map((one: Json) => one.engagementPanelSectionListRenderer).filter(Boolean);
   const described = panel.find((one: Json) => /description/.test(one.panelIdentifier ?? one.targetId ?? ''));
@@ -308,7 +334,7 @@ export function readWatch(data: Json): Json | null {
       likes: text(likes), like, text: body ? rich(body, 5000) : undefined,
       owner: trim({
         name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
-        subscribers: text(bar.subtitle), verified: verified(bar.title), subscribed: state?.subscribed === true,
+        subscribers: text(bar.subtitle), verified: verified(bar.title), subscribed: follows(data, find(main, 'subscribeButtonViewModel')),
       }),
       comments: !!entry || !!teaser || !!header || JSON.stringify(main).includes('entry-point'), commentCount: count.slice(0, 20), remark: text(teaser?.teaserText).slice(0, 200), live: line.videoType ? /LIVE/.test(line.videoType) : !!results.conversationBar, chat: !!find(results.conversationBar, 'liveChatRenderer') || !!data.contents?.singleColumnWatchNextResults?.conversationBar,
       transcript: panel.some((one: Json) => /transcript/.test(one.panelIdentifier ?? one.targetId ?? '')),
@@ -317,8 +343,9 @@ export function readWatch(data: Json): Json | null {
     }),
     related: (() => {
       const reader = new Reader();
-      const section = main.find((part: Json) => /related-items/.test(JSON.stringify(part?.itemSectionRenderer?.sectionIdentifier ?? part?.itemSectionRenderer?.targetId ?? '')));
-      reader.walk(section ?? main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer));
+      // Shorts and what is watched next can each be a section of their own.
+      const sections = main.filter((part: Json) => /related-items/.test(JSON.stringify(part?.itemSectionRenderer?.sectionIdentifier ?? part?.itemSectionRenderer?.targetId ?? '')));
+      reader.walk(sections.length ? sections : main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer));
       return { rows: reader.rows, more: reader.more, chips: chips(main) };
     })(),
     list: list ? trim({ title: text(list.title), id: list.playlistId, at: list.currentIndex, items: all(list.contents, 'playlistPanelVideoRenderer').map(classicVideo).filter(Boolean).slice(0, 100) }) : null,

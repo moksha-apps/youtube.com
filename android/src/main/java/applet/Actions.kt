@@ -43,6 +43,10 @@ class Actions(private val desk: Desk) {
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "") =
         wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able("", "subscription") else meet(page) }
 
+    /** Keeps somebody's playlist in the person's library. */
+    fun keep(list: String, now: Boolean, on: Boolean, page: String) =
+        wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", null, MAIN) { meet(page) }
+
     /** A second tap while the first is on its way only changes what is wanted. */
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, seen: ((String) -> Boolean)? = null, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
@@ -79,7 +83,7 @@ class Actions(private val desk: Desk) {
         desk.live.playing.take()
     } != null
 
-    /** Brings the page that browses to a channel, and waits until it can be used there. */
+    /** Brings the page that browses to a channel or a playlist, and waits until it can be used there. */
     private suspend fun meet(path: String) = withTimeoutOrNull(12_000) {
         while (desk.feeds.tell("meet", args("path" to path))?.optBoolean("ready") != true) delay(200)
         desk.live.main.take()
