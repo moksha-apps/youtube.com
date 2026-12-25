@@ -55,8 +55,11 @@ function shown(data: Json) {
   info(`watch:${read.id}`, trim(read));
 }
 
+/** The threads whose replies were asked for last, with the one on the screen at the end. */
+const read: string[] = [];
+const READ_MAX = 20;
 /** Lists of the open video. Their next rows could not stand without the first ones. */
-export const onScreen = (key: string) => key.endsWith(`:${current()}`) || key.startsWith('replies:') && threads.video === current() && threads.rows.some(row => key === `replies:${row.key}`);
+export const onScreen = (key: string) => key.endsWith(`:${current()}`) || threads.video === current() && read.includes(key);
 
 const named = (path: string) => new URL(path, location.origin).searchParams.get('v') ?? /^\/shorts\/([\w-]{11})/.exec(path)?.[1] ?? null;
 
@@ -166,31 +169,40 @@ const once = (key: string, work: () => Promise<void>) => {
   return { started: true };
 };
 
+/** Opens the website's comments, which it loads only then. */
+function openComments(id: string): { started: boolean } {
+  if (id !== current()) return { started: false };
+  const key = `comments:${id}`;
+  if (holds(key) && threads.video === id) return { started: true };
+  return once(key, () => until(key, () => {
+    // A second press closes the panel that the first one opened.
+    if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
+    const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
+      ?? buttonIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i);
+    const open = entry?.closest<HTMLElement>('button, [role=button]') ?? entry?.querySelector<HTMLElement>('button') ?? entry;
+    open?.click();
+    if (open) asked = id;
+    return !!open;
+  }));
+}
+
 export const watchControls = {
-  /** Opens the website's comments, which it loads only then. */
-  comments: ({ id }: { id: string }) => {
-    if (id !== current()) return { started: false };
-    const key = `comments:${id}`;
-    if (holds(key) && threads.video === id) return { started: true };
-    return once(key, () => until(key, () => {
-      // A second press closes the panel that the first one opened.
-      if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
-      const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
-        ?? buttonIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i);
-      const open = entry?.closest<HTMLElement>('button, [role=button]') ?? entry?.querySelector<HTMLElement>('button') ?? entry;
-      open?.click();
-      if (open) asked = id;
-      return !!open;
-    }));
-  },
+  comments: ({ id }: { id: string }) => openComments(id),
   moreComments: ({ id }: { id: string }) => {
     if (id !== current()) return { started: false };
     const key = `comments:${id}`;
+    // After the page has loaded again, next rows would stand there without the first ones.
+    if (!holds(key)) return openComments(id);
     return once(key, () => until(key, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('ytm-comment-replies-renderer') && one.closest('[class*=engagement-panel]')).at(-1))));
   },
   replies: ({ id }: { id: string }) => {
     const key = `replies:${id}`;
+    const at = read.indexOf(key);
+    if (at >= 0) read.splice(at, 1);
+    if (read.push(key) > READ_MAX) read.shift();
     return once(key, () => until(key, () => {
+      const video = current();
+      if (video && threads.video !== video) return openComments(video).started;
       const thread = threadOf(id);
       const button = [...thread?.querySelectorAll<HTMLElement>('ytm-comment-replies-renderer ytm-continuation-item-renderer button') ?? []].at(-1)
         ?? buttonIn(thread?.querySelector('ytm-comment-replies-renderer') ?? null, /^[^@]*repl(y|ies)$/i);

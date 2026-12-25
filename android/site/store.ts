@@ -41,6 +41,7 @@ export const replies = (key: string) => counts.get(key) ?? 0;
 
 function announce(key: string, { run, batches, more, problem }: Omit<List, 'known'>) {
   counts.set(key, replies(key) + 1);
+  if (counts.size > LISTS_MAX * 5) for (const old of counts.keys()) if (old !== key && !lists.has(old)) { counts.delete(old); break; }
   for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies: replies(key) });
 }
 
@@ -48,7 +49,7 @@ function open(key: string): List {
   const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', known: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
-  if (lists.size > LISTS_MAX) for (const old of lists.keys()) if (old !== key && !stays(old)) { lists.delete(old); break; }
+  if (lists.size > LISTS_MAX) for (const old of lists.keys()) if (old !== key && !stays(old)) { lists.delete(old); counts.delete(old); break; }
   return fresh;
 }
 
