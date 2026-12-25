@@ -11,7 +11,8 @@ import java.util.UUID
 import kotlinx.coroutines.*
 import org.json.JSONObject
 
-enum class Outcome { DONE, FAILED, UNSURE }
+/** [EARLIER] means that the same write was sent before and nobody knows yet what became of it, so nothing was sent now. */
+enum class Outcome { DONE, FAILED, UNSURE, EARLIER }
 
 /**
  * Everything that changes something on YouTube. The website does it with its own button, for the proven account only.
@@ -28,11 +29,7 @@ class Actions(private val desk: Desk) {
 
     /** Puts the open video in one of the person's playlists, or takes it out. */
     fun save(id: String, list: String, now: Boolean, on: Boolean) =
-        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist", { inside(id, list) == it }) { playlists(id) }
-
-    /** What YouTube last said about a playlist and the open video. */
-    private fun inside(id: String, list: String) = desk.around.info("saves:$id").value?.optJSONArray("items").objects()
-        .firstOrNull { it.optString("id") == list }?.optBoolean("on")?.toString()
+        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist") { playlists(id) }
 
     /** Opens the website's list of playlists for the open video, and waits until it is there. */
     suspend fun playlists(id: String) = withTimeoutOrNull(15_000) {
@@ -41,11 +38,11 @@ class Actions(private val desk: Desk) {
 
     /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =
-        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, "subscription") else meet(page) }
+        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, "subscription") else meet(page) }
 
     /** Keeps somebody's playlist in the person's library. */
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
-        wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", null, MAIN) { meet(page) }
+        wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", MAIN) { meet(page) }
 
     /** What YouTube offers for a video in a list, done in the menu of the website's own list. */
     fun choose(video: Video, from: From, act: String, text: String) {
@@ -58,7 +55,6 @@ class Actions(private val desk: Desk) {
         desk.scope.launch {
             val main = from.context == MAIN
             val feeds = if (main) desk.feeds else desk.around
-            val proof = if (main) desk.live.main else desk.live.playing
             val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "entry" to video.entry, "list" to if (act == "later") "WL" else from.path.substringAfter("list=", ""))
             var result = Outcome.FAILED
             var twice = false
@@ -72,18 +68,16 @@ class Actions(private val desk: Desk) {
                         if (said?.optBoolean("twice") == true) { twice = true; return@withTimeoutOrNull null }
                         delay(250)
                     }
-                    proof.take()
                 }
                 if (ready != null) result = submit(from.context, command, target, arguments, submission)
-                if (result == Outcome.UNSURE && withTimeoutOrNull(8_000) { proof.take(); while (feeds.tell("carried", args("id" to submission))?.optBoolean("done") != true) delay(250) } != null) {
-                    result = Outcome.DONE
-                    desk.prefs.unsettled(from.context, command, target)?.let { review(it) }
-                }
+                if (result == Outcome.UNSURE && carried(from.context, command, target, submission)) result = Outcome.DONE
                 feeds.tell("rowDone")
             } finally { wishes.remove(target) }
-            if (result == Outcome.FAILED) desk.gone.remove(out)
-            desk.app.tell(when {
-                twice -> "This video is in the playlist more than once. Use the website to take one out"
+            // What was not confirmed is not shown as done.
+            if (result != Outcome.DONE) desk.gone.remove(out)
+            if (result == Outcome.EARLIER) return@launch earlier(from.context, command, target) { choose(video, from, act, text) }
+            tell(when {
+                twice -> "YouTube's page does not show which of these you mean. Use the website for this one"
                 result == Outcome.FAILED -> "YouTube did not do this"
                 result == Outcome.UNSURE -> "YouTube has not confirmed this"
                 act == "later" -> "Saved to Watch later"
@@ -97,13 +91,14 @@ class Actions(private val desk: Desk) {
     }
 
     /** A second tap while the first is on its way only changes what is wanted. */
-    private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, seen: ((String) -> Boolean)? = null, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
+    private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
         // What was settled here before is newer than the list the person looks at.
         val known = chosen[key] ?: now
         chosen[key] = to
         wishes[key]?.let { it.to = to; return }
         val wish = Wish(to).also { wishes[key] = it }
+        val target = key.substringAfter(' ')
         desk.scope.launch {
             var held = known
             var result = Outcome.DONE
@@ -111,21 +106,17 @@ class Actions(private val desk: Desk) {
                 while (wish.to != held) {
                     val next = wish.to
                     if (!ready()) { result = Outcome.FAILED; break }
-                    result = submit(context, command, key.substringAfter(' '), arguments(next))
-                    // The website moves its page while it answers, which ends the watch over this write.
-                    // What it answered still counts, once the page is proven to be the same account's again.
-                    if (result == Outcome.UNSURE && seen != null && withTimeoutOrNull(8_000) {
-                            desk.live.playing.take(); while (!seen(next)) delay(200)
-                        } != null) {
-                        result = Outcome.DONE
-                        desk.prefs.unsettled(context, command, key.substringAfter(' '))?.let { review(it) }
-                    }
+                    val submission = UUID.randomUUID().toString()
+                    result = submit(context, command, target, arguments(next), submission)
+                    if (result == Outcome.UNSURE && carried(context, command, target, submission)) result = Outcome.DONE
                     if (result != Outcome.DONE) break
                     held = next
                 }
             } finally { wishes.remove(key) }
             // What was not confirmed is not shown as done.
-            if (result != Outcome.DONE) { chosen[key] = held; desk.app.tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word") }
+            if (result != Outcome.DONE) chosen[key] = held
+            if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
+            if (result != Outcome.DONE) tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word")
             if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
                 "like" -> desk.changed("/playlist?list=LL")
                 "subscribed" -> desk.changed("/feed/subscriptions", "/feed/channels")
@@ -147,29 +138,74 @@ class Actions(private val desk: Desk) {
         desk.live.main.take()
     } != null
 
-    /** Tells the host that a settled write is over, and forgets it only then. An unconfirmed one stays until the person presses again. */
+    private fun tell(text: String, action: String = "", run: () -> Unit = {}) { if (desk.app.desk === desk) desk.app.tell(text, action, run) }
+
+    /** Tells the host that a settled write is over, and forgets it only then. */
     private suspend fun review(write: Submission): Boolean = try {
-        // `conflict` here means that it never got as far as the press, or is over already.
-        try { desk.live.session.markReviewed(write) } catch (failure: ClientFailure) { if (failure.code != FailureCode.conflict) throw failure }
+        desk.live.session.markReviewed(write)
         desk.prefs.settled(write)
         true
-    } catch (_: ClientFailure) { false }
+    } catch (_: ClientFailure) { past(write) == null }
+
+    /** What became of a write that was sent before: null when it is over, and otherwise why nothing new can be sent. */
+    private suspend fun past(write: Submission): Outcome? {
+        val status = try { desk.live.session.lookup(write)?.status } catch (failure: ClientFailure) {
+            // `conflict` means that it was reviewed already. Any other fault says nothing about it.
+            if (failure.code != FailureCode.conflict) return Outcome.FAILED
+            null
+        }
+        when (status) {
+            // The host never heard of it, so the app stopped before the press.
+            null -> desk.prefs.settled(write)
+            "uncertain" -> return Outcome.EARLIER
+            "dispatched" -> return Outcome.FAILED
+            else -> { try { desk.live.session.markReviewed(write) } catch (_: ClientFailure) { return Outcome.FAILED }; desk.prefs.settled(write) }
+        }
+        return null
+    }
+
+    /** Nobody knows whether the last try was done. The person looks at it and decides, and only then is it sent again. */
+    private fun earlier(context: String, command: String, target: String, again: () -> Unit) =
+        tell("YouTube never confirmed the last try. Look at it on the website first, or send it again", "Send again") {
+            desk.scope.launch { val old = desk.prefs.unsettled(context, command, target); if (old == null || review(old)) again() else tell("This cannot be sent yet") }
+        }
+
+    /**
+     * The website moves its page while it answers, which ends the watch over a write. What it answered still counts,
+     * once the page is proven to be the same account's again.
+     */
+    private suspend fun carried(context: String, command: String, target: String, submission: String): Boolean {
+        val main = context == MAIN
+        val done = withTimeoutOrNull(8_000) {
+            if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
+            while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to submission))?.optBoolean("done") != true) delay(250)
+            true
+        } == true
+        if (done) desk.prefs.unsettled(context, command, target)?.let { review(it) }
+        return done
+    }
 
     /** Both pages have to be this account's now. The page that plays proves only itself. */
-    private suspend fun mine(context: String): Boolean =
-        listOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing).all { it.take()?.owner == desk.owner } && desk.app.desk === desk
+    private suspend fun mine(context: String): Map<Proof, Held>? {
+        val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
+        return proofs.associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return null }
+    }
 
-    suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String = UUID.randomUUID().toString()): Outcome {
+    /** Whether nothing has ended those proofs since, and the person is not using the website. */
+    private fun still(proofs: Map<Proof, Held>) = desk.app.desk === desk && !desk.app.checking && !desk.live.website && !desk.player.away && proofs.all { (proof, held) -> proof.held.value == held }
+
+    private suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String): Outcome {
         val session = desk.live.session
         val prefs = desk.prefs
         return try {
-            // One that a restart cut off holds back every later one for the same thing. The person has seen
-            // what YouTube shows now and pressed again, so the old one is over.
-            prefs.unsettled(context, command, target)?.let { if (!review(it)) return Outcome.FAILED }
-            if (!mine(context)) return Outcome.FAILED
+            // One that a restart cut off holds back every later one for the same thing.
+            prefs.unsettled(context, command, target)?.let { old -> past(old)?.let { return it } }
+            val proofs = mine(context) ?: return Outcome.FAILED
             val before = session.actionRevision(context, command, target)
             val identity = Submission(context, command, target, submission, UUID.randomUUID().toString(), before)
             if (!prefs.sent(identity)) return Outcome.FAILED
+            // Writing that down took a moment, in which either page may have become somebody else's.
+            if (!still(proofs)) { prefs.settled(identity); return Outcome.FAILED }
             val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
             if (receipt.status != "uncertain") review(identity)
             when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }

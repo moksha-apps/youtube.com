@@ -162,6 +162,7 @@ class Player(private val desk: Desk) {
     }
 
     fun open(path: String, video: Video? = null, from: Double? = null) {
+        if (asleep) return
         val next = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1) ?: return
         if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
         begin(next, path, video)
@@ -210,13 +211,14 @@ class Player(private val desk: Desk) {
 
     /** The button answers at once. The player's own word follows. */
     fun toggle() { if (now.playing || now.busy) pause() else play() }
-    fun play() { counting?.cancel(); pausing?.cancel(); countdown = null; if (now.id != id && id.isNotEmpty()) return again(); if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
+    fun play() { if (asleep) return; counting?.cancel(); pausing?.cancel(); countdown = null; if (now.id != id && id.isNotEmpty()) return again(); if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
     fun pause() {
         if (stage == Stage.HIDDEN) return
+        counting?.cancel(); countdown = null
         if (starting?.isActive == true) { starting?.cancel(); if (now.id != id || now.state == "opening") problem = "The video was paused before it started" }
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         pausing?.cancel()
-        pausing = desk.scope.launch { withTimeoutOrNull(20_000) { while (desk.around.tell("pause")?.optBoolean("done") != true) delay(250) } }
+        pausing = desk.scope.launch { withTimeoutOrNull(60_000) { while (desk.around.tell("pause")?.optBoolean("done") != true) delay(250) } }
     }
     fun seek(to: Double) {
         val at = if (now.live) to.coerceIn(now.start, now.end) else to.coerceIn(0.0, now.duration.coerceAtLeast(0.0))
@@ -270,7 +272,7 @@ class Player(private val desk: Desk) {
 
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
     private fun moved() {
-        val stop = over == id || !desk.prefs.autoplay
+        val stop = asleep || pausing?.isActive == true || over == id || !desk.prefs.autoplay
         counting?.cancel()
         countdown = null
         val list = Regex("[?&]list=([\\w-]+)").find(path)?.value?.drop(1)
@@ -297,6 +299,8 @@ class Player(private val desk: Desk) {
     }
 
     private fun ended() {
+        // This can be news from before the video was paused, or from before the app went out of sight.
+        if (asleep || pausing?.isActive == true) return
         if (sleep == -1L) { sleep = 0; over = id; return }
         if (stage == Stage.SHORTS || !desk.prefs.autoplay && queue.isEmpty()) return
         val next = next() ?: return
@@ -318,7 +322,7 @@ class Player(private val desk: Desk) {
         val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
         return items to items.indexOfFirst { it.id == id }
     }
-    fun skip() { val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); follow(next) }
+    fun skip() { if (asleep) return; val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); follow(next) }
 
     fun shorts(start: String? = null) {
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }

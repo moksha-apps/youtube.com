@@ -11,6 +11,8 @@ interface List { run: string; batches: number; more: boolean; problem: string; r
 const LISTS_MAX = 40;
 const ROWS_MAX = 40;
 const BYTES_MAX = 150_000;
+/** Nobody scrolls further than this, and the phone holds every row. */
+const LIST_MAX = 2_000;
 const lists = new Map<string, List>();
 const told = new Map<string, string>();
 let runs = 0;
@@ -67,12 +69,17 @@ function send(key: string, current: List, rows: Row[]) {
 
 /** Starts a list, or adds to it. */
 export function accept(key: string, rows: Row[], more: boolean, append: boolean) {
-  const current = append ? lists.get(key) ?? open(key) : open(key);
+  // Next rows of a list that was let go would stand there without the first ones.
+  if (append && !lists.has(key)) return reject(key, 'failed');
+  const current = append ? lists.get(key)! : open(key);
+  // The lists in use are the last to go.
+  lists.delete(key);
+  lists.set(key, current);
   const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
   current.replies++;
   current.problem = '';
   // An answer with nothing new would only be asked for again.
-  current.more = more && (!append || fresh.length > 0);
+  current.more = more && (!append || fresh.length > 0) && current.known.size < LIST_MAX;
   send(key, current, fresh);
   announce(key, current);
 }

@@ -50,7 +50,8 @@ private val SERVERS = setOf("i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.y
  * The pictures of one account. They are fetched without cookies, decoded at the size they are drawn, and kept in a
  * folder of that account alone. What somebody looked at says much about them, so the files are encrypted.
  */
-class Images(cache: File, owner: String, private val scope: CoroutineScope) {
+class Images(cache: File, owner: String, scope: CoroutineScope) {
+    private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private val memory = object : LruCache<String, ImageBitmap>(MEMORY_MAX) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     private val root = File(cache, "pictures")
     private val folder = File(root, digest(owner))
@@ -62,7 +63,7 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
     /** What was written since old files were last put away. */
     private val written = AtomicLong()
 
-    init { scope.launch(Dispatchers.IO) { tidy() } }
+    init { this.scope.launch(Dispatchers.IO) { tidy() } }
 
     /** Keeps this folder and all of them together within their limits. The files that were used last stay. */
     private fun tidy() = synchronized(Images) {
@@ -88,6 +89,9 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
     fun soon(url: String, width: Int) { if (url.isNotEmpty() && ready(url, width) == null) scope.launch { load(url, width) } }
 
     fun trim() = memory.evictAll()
+
+    /** Returns once nothing here writes any more, so that what is erased next stays erased. */
+    suspend fun close() { scope.coroutineContext.job.cancelAndJoin(); trim() }
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
         val file = File(folder, digest(url))
@@ -160,7 +164,7 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
             for (file in files.filter { it.name != "key" }.sortedByDescending { it.lastModified() }) { held += file.length(); if (held > most) file.delete() }
         }
 
-        /** Without its key file nothing of a folder can be read again, so that goes first. */
+        /** Without its key file nothing of a folder can be read again, so that goes first. False when something is left. */
         fun erase(cache: File, owner: String) = File(File(cache, "pictures"), digest(owner)).let { File(it, "key").delete(); it.deleteRecursively() }
     }
 }

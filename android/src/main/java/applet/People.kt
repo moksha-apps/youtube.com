@@ -36,21 +36,17 @@ class People(context: Context) {
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
     fun started(person: Person) = store.edit().putStringSet("gone", gone + person.handle).commit()
 
-    fun keep(person: Person) {
-        all = if (all.any { it.handle == person.handle }) all.map { if (it.handle == person.handle) person else it } else all + person
-        write { putStringSet("gone", gone - person.handle) }
-    }
+    fun keep(person: Person) =
+        write(if (all.any { it.handle == person.handle }) all.map { if (it.handle == person.handle) person else it } else all + person, gone - person.handle)
 
-    fun remove(person: Person) {
-        all = all.filter { it.handle != person.handle }
-        write { putStringSet("gone", gone + person.handle) }
-    }
+    /** False when the phone did not write it down. The account then stays in the list. */
+    fun remove(person: Person) = write(all.filter { it.handle != person.handle }, gone + person.handle)
 
-    fun erased(handle: String) = store.edit().putStringSet("gone", gone - handle).apply()
+    fun erased(handle: String) = store.edit().putStringSet("gone", gone - handle).commit()
 
-    private fun write(more: android.content.SharedPreferences.Editor.() -> Unit) {
-        val rows = JSONArray(all.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar) })
-        store.edit().putString("all", vault.lock(rows.toString())).apply(more).commit()
+    private fun write(next: List<Person>, unused: Set<String>): Boolean {
+        val rows = JSONArray(next.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar) })
+        return store.edit().putString("all", vault.lock(rows.toString())).putStringSet("gone", unused).commit().also { if (it) all = next }
     }
 
     private fun read(): List<Person> = runCatching { JSONArray(vault.unlock(store.getString("all", "")) ?: store.getString("all", "[]")).objects() }.getOrDefault(emptyList<JSONObject>())

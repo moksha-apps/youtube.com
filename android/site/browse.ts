@@ -16,6 +16,21 @@ const filters = new Map<string, string>();
 /** Lists whose next answer takes the place of what they hold. */
 const replaced = new Set<string>();
 
+/** The rows the website itself has drawn on its last pages, in their order. Its page does not say which place of a list a row is. */
+const drawn = new Map<string, { id: string; entry: string }[]>();
+const placed = (page: Page) => page.rows.map(row => ({ id: String(row.data.id ?? ''), entry: String(row.data.entry ?? '') }));
+function draw(path: string, page: Page, append: boolean) {
+  const rows = append ? [...drawn.get(path) ?? [], ...placed(page)] : placed(page);
+  drawn.delete(path);
+  drawn.set(path, rows);
+  if (drawn.size > 6) drawn.delete(drawn.keys().next().value!);
+}
+/** Whether this place is the only one of the video on the website's own page. */
+export const alone = (path: string, id: string, entry: string) => {
+  const same = drawn.get(path)?.filter(row => row.id === id) ?? [];
+  return same.length === 1 && !!entry && same[0]!.entry === entry;
+};
+
 function publish(key: string, page: Page) {
   const { head, chips, tabs } = page;
   facts.set(key, { head, chips, tabs });
@@ -65,6 +80,8 @@ async function load(key: string, path: string) {
 
 /** Lets the website ask for its next rows itself, by reaching the end of its own list. */
 async function more(key: string, path: string) {
+  // The page has let go of what it knew about this list, and next rows alone would lose the first ones.
+  if (!holds(key)) return load(key, path);
   const before = replies(key);
   names.set(path, key);
   const moved = here() !== path;
@@ -114,38 +131,49 @@ async function chip(key: string, path: string, { text }: Json) {
 
 /** An answer to the page's own request for rows. */
 export function took(answer: Answer) {
+  if (answer.kind === 'page' && answer.status === 200 && /^\/playlist\?/.test(answer.path)) draw(answer.path, readPage(answer.body), false);
   const key = names.get(answer.path);
+  if (answer.kind === 'browse' && !key && drawn.has(answer.path) && answer.body) draw(answer.path, readPage(answer.body), true);
   // The first rows of a list came with [load]. The website reads them again when it moves there.
   if (answer.kind === 'page' || !key || !holds(key) || answer.path !== here()) return;
   if (answer.status !== 200 || !answer.body) return reject(key, answer.status === 429 ? 'limit' : 'failed');
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body);
+  if (answer.kind === 'browse' && drawn.has(answer.path)) draw(answer.path, page, !reloaded && !answer.body.contents);
   if (answer.body.contents && renewed.delete(key)) return publish(key, page);
   if (page.rows.some(row => row.data.again)) old.add(key);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
 }
 
-/** The button of the open channel's own page. A list on that page can hold buttons of other channels. */
-const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer, [class*=PageHeader]';
-/** The last channel's page can be there for a moment after the address has changed, so the header has to name this one. */
-const headed = (button: Element, path: string) => {
-  const handle = /^\/(@[^/?]+)/.exec(path)?.[1];
-  if (!handle) return true;
-  for (let part = button.closest(HEADER); part; part = part.parentElement?.closest(HEADER) ?? null) if (part.textContent?.toLowerCase().includes(decodeURIComponent(handle).toLowerCase())) return true;
-  return false;
-};
-export const membership = (path: string) => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
-  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim()) && headed(one, path)) ?? null;
+const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer';
+const headers = () => [...document.querySelectorAll<HTMLElement>(HEADER)].filter(one => one.getClientRects().length > 0);
+export const titleOf = (path: string) => String(facts.get(path)?.head?.title ?? '');
 
-/** Whether the open page shows the videos of this list, and not those of the one before it. */
-const videosOf = (path: string) => {
-  const list = new URL(path, location.origin).searchParams.get('list');
-  return !!list && [...document.querySelectorAll(`a[href*="list=${CSS.escape(list)}"]`)].some(one => one.getClientRects().length > 0);
+/**
+ * The header of this channel's own page. A list on that page can hold buttons of other channels, and the last channel's
+ * page can be there for a moment after the address has changed. The header therefore has to show the exact handle.
+ */
+export function headOf(path: string, channel?: string): HTMLElement | null {
+  if (here() !== path) return null;
+  const head = facts.get(path)?.head;
+  if (channel && head?.id && head.id !== channel) return null;
+  const inPath = /^\/(@[^/?]+)/.exec(path)?.[1];
+  const handle = (inPath ? decodeURIComponent(inPath) : String(head?.handle ?? '')).toLowerCase();
+  if (!handle) return null;
+  const found = headers().filter(one => [...one.querySelectorAll('*')].some(leaf => !leaf.children.length && leaf.textContent?.trim().toLowerCase() === handle));
+  return found.length === 1 ? found[0]! : null;
+}
+export const membership = (path: string, channel?: string) => [...headOf(path, channel)?.querySelectorAll<HTMLElement>('button') ?? []]
+  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim())) ?? null;
+
+const listIn = (address: string) => { try { return new URL(address, location.origin).searchParams.get('list'); } catch { return null; } };
+/** The button that keeps the open playlist in the person's library. Its own header has to lead to the videos of that list. */
+export const keeping = (path: string, list = listIn(path)) => {
+  if (here() !== path || !list || listIn(path) !== list) return null;
+  const found = headers().filter(one => [...one.querySelectorAll('a[href*="list="]')].some(link => listIn(link.getAttribute('href')!) === list));
+  return found.length !== 1 ? null : [...found[0]!.querySelectorAll<HTMLElement>('button[aria-pressed]')].find(one => /^save playlist|^remove from library/i.test(one.getAttribute('aria-label') ?? '')) ?? null;
 };
-/** The button that keeps the open playlist in the person's library. */
-export const keeping = (path: string) => !videosOf(path) ? null : [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button[aria-pressed], page-header-view-model button[aria-pressed]')]
-  .find(one => /^save playlist|^remove from library/i.test(one.getAttribute('aria-label') ?? '')) ?? null;
 
 /** What people search for that begins with the typed text, as YouTube says. */
 export function suggested({ status, body }: Answer) {

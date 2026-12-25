@@ -120,11 +120,11 @@ class Feeds(private val session: Session, private val context: String, private v
         val rows = added.flatMap { it!! }
         if (fresh || rows.isNotEmpty()) {
             val before = if (fresh) emptyList() else list.rows
-            list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key } }
+            list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key }.take(ROWS_MAX) }
         }
         list.run = run
         list.held = parts
-        list.more = meta.optBoolean("more")
+        list.more = meta.optBoolean("more") && list.rows.size < ROWS_MAX
         list.problem = meta.optString("problem")
         list.known = list.known || list.problem.isEmpty()
         list.waiting?.cancel()
@@ -148,6 +148,8 @@ class Feeds(private val session: Session, private val context: String, private v
 
     private companion object {
         val WAITS = listOf(300L, 700L, 1_500L, 3_000L, 8_000L, 8_000L, 8_000L)
+        /** Nobody scrolls further than this, and every row stays in memory. */
+        const val ROWS_MAX = 2_000
         const val LISTS_MAX = 48
         const val INFOS_MAX = 96
     }
