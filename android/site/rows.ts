@@ -43,7 +43,8 @@ function sends(entry: Element, row: Element): Json {
   return same ? meant[shown.indexOf(entry.closest('yt-list-item-view-model')!)] ?? null : null;
 }
 function fits(entry: Element, row: Element, { path, id, act, entry: place }: Choice) {
-  const data = sends(entry, row);
+  // The two rows of a video that is in a playlist twice can have menus that only differ in what is taken out, so that entry has to say it itself.
+  const data = act === 'take' ? source(entry.closest('ytm-menu-service-item-renderer, yt-list-item-view-model')) : sends(entry, row);
   if (act !== 'later' && act !== 'take') { const token = find(data, 'feedbackToken'); return !!token && JSON.stringify(source(row) ?? '').includes(token); }
   const edit = find(data, 'playlistEditEndpoint');
   if (edit?.actions?.length !== 1) return false;

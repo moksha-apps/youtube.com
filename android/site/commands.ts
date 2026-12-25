@@ -125,7 +125,7 @@ export const commands: Record<string, Command<any>> = {
     const follows = followed(args.path, args.channel);
     if (follows === null) throw new Error('The button is not on the page');
     if (follows === args.on) return already(args);
-    const check = async () => { const head = await headNow(args.path); return head?.id === args.channel && (head.subscribed === true) === args.on; };
+    const check = async () => { const head = await headNow(args.path); return head?.id === args.channel && head.state === (args.on ? 'on' : 'off'); };
     if (args.on) return once(args, here, /^subscription\/subscribe$/, [['channelIds', args.channel]], check);
     // The button may look different while its menu is open.
     return leaving(args, here, () => !!here(), titleOf(args.path), check);
@@ -138,7 +138,7 @@ export const commands: Record<string, Command<any>> = {
     if (!found) throw new Error('The button is not on the page');
     if (pressed(found) === args.on) return already(args);
     return once(args, here, args.on ? /^like\/like$/ : /^like\/removelike$/, [['playlistId', args.list]],
-      async () => { const head = await headNow(args.path); return head?.id === args.list && (head.kept === true) === args.on; });
+      async () => { const head = await headNow(args.path); return head?.id === args.list && head.state === (args.on ? 'on' : 'off'); });
   },
 
   setRow: chooseEntry,
@@ -150,7 +150,7 @@ export const commands: Record<string, Command<any>> = {
     if (!same()) throw new Error('Another video is open');
     const [joins, leaves] = [() => join(args.id, args.channel), () => leave(args.id, args.channel)];
     if (args.on ? leaves() : joins()) return already(args);
-    const check = async () => { const by = (await videoNow(args.id))?.owner; return by?.channel === args.channel && (by.subscribed === true) === args.on; };
+    const check = async () => { const by = (await videoNow(args.id))?.owner; return by?.channel === args.channel && by.state === (args.on ? 'on' : 'off'); };
     if (args.on) return once(args, joins, /^subscription\/subscribe$/, [['channelIds', args.channel]], check);
     if (!leaves()) throw new Error('The button is not on the page');
     return leaving(args, leaves, same, makerOf(args.id), check);

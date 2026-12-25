@@ -244,12 +244,16 @@ const chips = (data: Json): Json[] => {
   return [...old, ...now].filter(chip => chip.text).slice(0, 30);
 };
 
+/** A state that has to be told from one that YouTube did not send. */
+const onOff = (value: unknown) => value === true ? 'on' : value === false ? 'off' : '';
+
 /** Whether the account follows the channel of this button. An answer can hold the state of other channels too. */
-function follows(data: Json, button: Json): boolean {
+function follows(data: Json, button: Json): { subscribed: boolean; state: string } {
   const one = button?.subscribeButtonViewModel ?? button;
   const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
   const key = one?.stateEntityStoreKey;
-  return (key ? states.find(state => state.key === key) : states.length === 1 ? states[0] : null)?.subscribed === true;
+  const found = (key ? states.find(state => state.key === key) : states.length === 1 ? states[0] : null)?.subscribed;
+  return { subscribed: found === true, state: onOff(found) };
 }
 
 export function pageHead(data: Json): Json | null {
@@ -268,7 +272,7 @@ export function pageHead(data: Json): Json | null {
     const keep = all(page.actions, 'toggleButtonViewModel').find(one => /LIBRARY/.test(find(one.defaultButtonViewModel, 'iconName') ?? ''));
     return trim({
       kind: 'playlist', id: plays, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')),
-      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true,
+      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true, state: onOff(keep?.isToggled),
     });
   }
   const about = data.metadata?.channelMetadataRenderer;
@@ -278,7 +282,7 @@ export function pageHead(data: Json): Json | null {
     avatar: picture(find(page.image, 'avatarViewModel')?.image, 176), banner: picture(banner, 1080), handle: lines.find(line => line.startsWith('@')),
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
     path: about?.vanityChannelUrl ? new URL(about.vanityChannelUrl).pathname : '',
-    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), subscribed: follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
+    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
   });
 }
 
@@ -312,7 +316,7 @@ export function readShort(data: Json): Json | null {
   const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
   return {
     id, title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
-    owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), subscribed: follows(data, follow) }),
+    owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), ...follows(data, follow) }),
     comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
   };
 }
@@ -346,7 +350,7 @@ export function readWatch(data: Json): Json | null {
       likes: text(likes), like, text: body ? rich(body, 5000) : undefined,
       owner: trim({
         name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
-        subscribers: text(bar.subtitle), verified: verified(bar.title), subscribed: follows(data, find(main, 'subscribeButtonViewModel')),
+        subscribers: text(bar.subtitle), verified: verified(bar.title), ...follows(data, find(main, 'subscribeButtonViewModel')),
       }),
       // Some videos, such as those made for children, cannot be talked about. YouTube says why in place of the comments.
       closed: text(find(main, 'commentsEntryPointMessageViewModel')?.messageText).replace(/\s*Learn more\.?$/, '').slice(0, 200),
