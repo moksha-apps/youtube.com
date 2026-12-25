@@ -30,7 +30,7 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
 }
 
 /** The choices of one account on this phone. */
-class Prefs(private val store: SharedPreferences) {
+class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
         private val state = mutableStateOf(store.getBoolean(name, start))
         override var value: Boolean
@@ -47,6 +47,7 @@ class Prefs(private val store: SharedPreferences) {
         override fun component1() = value
         override fun component2(): (String) -> Unit = { value = it }
     }
+    var theme by word("theme", "SYSTEM")
     var shorts by flag("shorts", true)
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
@@ -55,18 +56,19 @@ class Prefs(private val store: SharedPreferences) {
     var tongue by word("tongue", "")
     var quality by word("quality", "")
     var rate by word("rate", "1")
-    private var past by word("searches", "")
-    val searches: List<String> get() = past.split('\n').filter(String::isNotEmpty)
-    fun searched(text: String) { past = (listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20).joinToString("\n") }
-    /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. */
-    suspend fun sent(write: Submission) = withContext(Dispatchers.IO) {
+    var searches by mutableStateOf(vault.unlock(store.getString("past", null)).orEmpty().split('\n').filter(String::isNotEmpty))
+        private set
+    private fun past(now: List<String>) { searches = now; store.edit().putString("past", if (now.isEmpty()) "" else vault.lock(now.joinToString("\n"))).apply() }
+    fun searched(text: String) = past((listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20))
+    fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
+    /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. False when the disk did not take it. */
+    suspend fun sent(write: Submission): Boolean = withContext(Dispatchers.IO) {
         store.edit().putString(name(write.context, write.command, write.target), "${write.submissionId} ${write.attemptId} ${write.beforeRevision}").commit()
     }
     fun unsettled(context: String, command: String, target: String) = store.getString(name(context, command, target), null)?.split(' ')
         ?.let { Submission(context, command, target, it[0], it[1], it[2]) }
     fun settled(write: Submission) = store.edit().remove(name(write.context, write.command, write.target)).apply()
-    private fun name(context: String, command: String, target: String) = "sent $context $command $target"
-    fun unsearched(text: String?) { past = if (text == null) "" else searches.filter { it != text }.joinToString("\n") }
+    private fun name(context: String, command: String, target: String) = "sent ${digest("$context $command $target")}"
 }
 
 /**
@@ -75,10 +77,10 @@ class Prefs(private val store: SharedPreferences) {
 @Stable
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
-    val feeds = Feeds(live.session, MAIN, owner, live.main, scope)
-    val around = Feeds(live.session, PLAYER, owner, live.playing, scope)
+    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }
+    val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.thread?.key}" }
     val images = Images(context.cacheDir, owner, scope)
-    val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person), Context.MODE_PRIVATE))
+    val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
     val player = Player(this)
     val actions = Actions(this)
     /** The page's own opaque name for the account. Every write carries it, and the page refuses another. */
@@ -127,7 +129,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         when {
             path.isEmpty() -> Unit
             path.startsWith("/watch?") -> player.open(path)
-            short != null -> if (prefs.shorts) { tab = Tab.SHORTS; player.shorts(short) } else player.open("/watch?v=$short")
+            short != null && !prefs.shorts -> app.tell("Shorts are turned off in Settings")
+            short != null -> { tab = Tab.SHORTS; player.shorts(short) }
             path == "/" -> show(Tab.HOME)
             path.startsWith("/") -> open(Place.Page(path, title))
             else -> app.browse(path)
@@ -194,8 +197,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
-    fun play(video: Video) {
-        if (video.unavailable) app.tell("This video is not available") else { player.play(video); player.panel = Panel.NONE }
+    /** A video chosen in a playlist plays as part of it. */
+    fun play(video: Video, from: From? = null) {
+        val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
+        if (video.unavailable) app.tell("This video is not available") else { player.play(if (list == null) video else video.copy(set = list)); player.panel = Panel.NONE }
     }
 
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
@@ -231,6 +236,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Save(val id: String) : Sheets
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
-    data class Leave(val channel: String, val now: Boolean, val page: String) : Sheets
+    /** [video] is the open one, whose button is used when there is no [page]. */
+    data class Leave(val channel: String, val now: Boolean, val page: String, val video: String) : Sheets
     data class Forget(val person: Person) : Sheets
 }

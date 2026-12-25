@@ -21,13 +21,17 @@ class Proof(private val session: Session, private val context: String, private v
     val held: StateFlow<Held?> = current.asStateFlow()
     private val taking = Mutex()
     private var turns = 0L
+    /** Rises whenever the proof ends. An answer to a question from before that says nothing about now. */
+    private var ends = 0L
 
     /** Nothing is proven while the applet is hidden or the person uses the website. */
     var resting = false
-        set(value) { field = value; if (value) current.value = null }
+        set(value) { field = value; if (value) end() }
+
+    private fun end() { ends++; current.value = null }
 
     fun lost() {
-        current.value = null
+        end()
         if (!resting) scope.launch { take(Long.MAX_VALUE) }
     }
 
@@ -35,7 +39,9 @@ class Proof(private val session: Session, private val context: String, private v
         taking.withLock {
             current.value?.let { return@withTimeoutOrNull it }
             while (!resting) {
+                val asked = ends
                 val owner = try { session.accountScope(context) } catch (_: ClientFailure) { null }
+                if (asked != ends) continue
                 if (owner != null) return@withTimeoutOrNull Held(owner, ++turns).also { current.value = it }
                 delay(100)
             }

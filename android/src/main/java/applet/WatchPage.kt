@@ -46,7 +46,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 item("talk") { Talk(desk, value) }
                 if (player.queue.isNotEmpty() || value?.optJSONObject("list") != null) item("queue") { UpNext(desk, value) }
                 item("gap") { Spacer(Modifier.height(10.dp)) }
-                val rows = if (desk.prefs.shorts) related.rows else related.rows.filter { it !is ShortVideo && !(it is Strip && it.shorts) }
+                val rows = if (desk.prefs.shorts) related.rows else related.rows.mapNotNull(::withoutShorts)
                 items(rows.filter { from.path to it.key !in desk.gone }, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, !frame.phone) } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { if (value == null && player.now.state == "failed") Spacer(Modifier) else RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(related.problem, false) { related.problem = "" } }

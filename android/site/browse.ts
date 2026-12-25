@@ -127,11 +127,24 @@ export function took(answer: Answer) {
 }
 
 /** The button of the open channel's own page. A list on that page can hold buttons of other channels. */
-export const membership = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
-  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim())) ?? null;
+const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer, [class*=PageHeader]';
+/** The last channel's page can be there for a moment after the address has changed, so the header has to name this one. */
+const headed = (button: Element, path: string) => {
+  const handle = /^\/(@[^/?]+)/.exec(path)?.[1];
+  if (!handle) return true;
+  for (let part = button.closest(HEADER); part; part = part.parentElement?.closest(HEADER) ?? null) if (part.textContent?.toLowerCase().includes(decodeURIComponent(handle).toLowerCase())) return true;
+  return false;
+};
+export const membership = (path: string) => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button, page-header-view-model button, ytm-c4-tabbed-header-renderer button, [class*=PageHeader] button')]
+  .find(one => /^(un)?subscribed?\b/i.test(one.getAttribute('aria-label') || (one.textContent ?? '').trim()) && headed(one, path)) ?? null;
 
+/** Whether the open page shows the videos of this list, and not those of the one before it. */
+const videosOf = (path: string) => {
+  const list = new URL(path, location.origin).searchParams.get('list');
+  return !!list && [...document.querySelectorAll(`a[href*="list=${CSS.escape(list)}"]`)].some(one => one.getClientRects().length > 0);
+};
 /** The button that keeps the open playlist in the person's library. */
-export const keeping = () => [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button[aria-pressed], page-header-view-model button[aria-pressed]')]
+export const keeping = (path: string) => !videosOf(path) ? null : [...document.querySelectorAll<HTMLElement>('yt-page-header-view-model button[aria-pressed], page-header-view-model button[aria-pressed]')]
   .find(one => /^save playlist|^remove from library/i.test(one.getAttribute('aria-label') ?? '')) ?? null;
 
 /** What people search for that begins with the typed text, as YouTube says. */
@@ -172,6 +185,6 @@ export const lists = {
     return { started: true };
   },
   /** Goes to a channel or a playlist, and says whether its button to follow or keep it is there yet. */
-  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!(membership() ?? keeping()) }; },
+  meet: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { ready: here() === path && !!(membership(path) ?? keeping(path)) }; },
   go: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { at: here() }; },
 } satisfies Record<string, Control>;

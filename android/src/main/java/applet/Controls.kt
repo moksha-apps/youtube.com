@@ -299,7 +299,7 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                             val was = owner.optBoolean("subscribed")
                             val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
                             Label(if (on) "Subscribed" else "Subscribe", Modifier.padding(start = 12.dp).clip(CircleShape).background(if (on) Color(0x55FFFFFF) else Color.White)
-                                .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "") else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
+                                .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "", player.id) else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
                         }
                     }
                     Label(player.title, size = 14, color = Color.White, lines = 2)

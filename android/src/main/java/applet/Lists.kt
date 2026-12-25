@@ -88,7 +88,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     }
 }
 
-private fun withoutShorts(row: Entry): Entry? = when {
+internal fun withoutShorts(row: Entry): Entry? = when {
     row is ShortVideo || row is Strip && row.shorts -> null
     row is Strip -> row.items.filter { it !is ShortVideo }.let { if (it.isEmpty()) null else row.copy(items = it) }
     else -> row
@@ -207,7 +207,7 @@ internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit)
 fun VideoCard(desk: Desk, video: Video) {
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video) }.padding(bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from) }.padding(bottom = 18.dp)) {
         Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720)
         Row(Modifier.padding(start = Gutter, top = 10.dp)) {
             if (video.by.avatar.isNotEmpty()) Picture(video.by.avatar, 88, Modifier.padding(end = 12.dp).size(38.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, CircleShape, "Open ${video.by.name}")
@@ -222,10 +222,10 @@ fun VideoCard(desk: Desk, video: Video) {
 }
 
 @Composable
-fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: () -> Unit = { desk.play(video) }) {
+fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? = null) {
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
+    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from) }).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
         Thumb(video, Modifier.width(152.dp), 10.dp, 384)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, weight = FontWeight.Medium, lines = 2)
@@ -277,7 +277,7 @@ private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().
         items(strip.items, { it.key }, { it::class }) { one ->
             when (one) {
                 is ShortVideo -> ShortCard(desk, one, Modifier.width(156.dp))
-                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one) }) {
+                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one, from) }) {
                     Thumb(one, Modifier.fillMaxWidth(), width = 480)
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
@@ -445,7 +445,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
 @Composable
 fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modifier, page: String = "") {
     val on = desk.actions.chosen["subscribed $channel"]?.let { it == "true" } ?: now
-    Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN) { if (on) desk.sheet = Sheets.Leave(channel, now, page) else desk.actions.subscribe(channel, now, true, page) }
+    Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN) { if (on) desk.sheet = Sheets.Leave(channel, now, page, desk.player.id) else desk.actions.subscribe(channel, now, true, page) }
 }
 
 // ---- Placeholders ---------------------------------------------------------

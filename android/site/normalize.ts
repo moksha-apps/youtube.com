@@ -183,7 +183,7 @@ class Reader {
   }
 
   private one(name: string, it: Json, inside: number) {
-    if (VIDEOS.has(name)) { const video = classicVideo(it); return this.push(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: it.setVideoId ? { ...video, set: it.setVideoId } : video }); }
+    if (VIDEOS.has(name)) { const video = classicVideo(it); return this.push(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: it.setVideoId ? { ...video, entry: it.setVideoId } : video }); }
     switch (name) {
       case 'lockupViewModel': return this.push(lockup(it));
       case 'shortsLockupViewModel': case 'reelItemRenderer': { const found = short(it); return this.push(found && { key: `s ${found.id}`, kind: 'short', data: found }); }

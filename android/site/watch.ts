@@ -14,11 +14,22 @@ let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
 
+/** Whose video each one is, to press Subscribe only for the channel that was meant. */
+const channels = new Map<string, string>();
+export const channelOf = (id: string) => channels.get(id) ?? '';
+function owned(id: string, about: Json) {
+  const channel = String(about?.owner?.channel ?? '');
+  if (!channel) return void channels.delete(id);
+  channels.set(id, channel);
+  if (channels.size > 60) channels.delete(channels.keys().next().value!);
+}
+
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
 function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
+  owned(id, read.about);
   info(`watch:${id}`, { id, ...read.about, list: read.list });
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -26,7 +37,9 @@ function opened(asked: string, data: Json) {
 /** A Short names itself, since the website reads the next ones ahead. */
 function shown(data: Json) {
   const read = readShort(data);
-  if (read) info(`watch:${read.id}`, trim(read));
+  if (!read) return;
+  owned(read.id, read);
+  info(`watch:${read.id}`, trim(read));
 }
 
 const named = (path: string) => new URL(path, location.origin).searchParams.get('v') ?? /^\/shorts\/([\w-]{11})/.exec(path)?.[1] ?? null;

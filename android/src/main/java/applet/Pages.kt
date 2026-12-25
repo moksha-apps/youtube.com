@@ -201,7 +201,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             SheetTitle("Unsubscribe?", "New videos of this channel will not be in Subscriptions any more.")
             Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
                 Action("Keep", Modifier.weight(1f)) { close() }
-                Action("Unsubscribe", Modifier.weight(1f), Tone.MAIN) { close(); desk.actions.subscribe(sheet.channel, sheet.now, false, sheet.page) }
+                Action("Unsubscribe", Modifier.weight(1f), Tone.MAIN) { close(); desk.actions.subscribe(sheet.channel, sheet.now, false, sheet.page, sheet.video) }
             }
         }
         is Sheets.Forget -> {

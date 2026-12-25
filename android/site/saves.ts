@@ -38,7 +38,7 @@ export function saves({ kind, status, body, asked }: Answer) {
     if (!items.length) return;
     known = { video, items: items.slice(0, 200) };
     tell();
-  } else if (kind === 'browse/edit_playlist' && known.video === video && body.status !== 'STATUS_FAILED') {
+  } else if (kind === 'browse/edit_playlist' && known.video === video && body.status === 'STATUS_SUCCEEDED') {
     const list = known.items.find(one => one.id === asked?.playlistId);
     const act = (asked?.actions as Json[] | undefined)?.find(one => (one.addedVideoId ?? one.removedVideoId) === video);
     if (!list || !act) return;

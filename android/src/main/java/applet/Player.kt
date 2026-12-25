@@ -80,6 +80,10 @@ class Player(private val desk: Desk) {
     private var sleeping: Job? = null
     private var counting: Job? = null
     private var starting: Job? = null
+    /** Tells the page to pause until it has, since a page that still loads does not hear it. */
+    private var pausing: Job? = null
+    /** The app is out of sight, so nothing may start. */
+    private var asleep = false
     private var mounted = false
     private var mountedState by mutableStateOf(false)
     private var dressedFor = ""
@@ -174,7 +178,7 @@ class Player(private val desk: Desk) {
     private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
 
     private fun begin(next: String, path: String, video: Video?) {
-        counting?.cancel()
+        counting?.cancel(); pausing?.cancel()
         countdown = null
         val same = next == id && now.id == next
         this.path = path
@@ -206,8 +210,14 @@ class Player(private val desk: Desk) {
 
     /** The button answers at once. The player's own word follows. */
     fun toggle() { if (now.playing || now.busy) pause() else play() }
-    fun play() { counting?.cancel(); countdown = null; if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
-    fun pause() { if (stage == Stage.HIDDEN) return; if (now.playing) now = now.copy(time = now.time(), state = "paused"); tell("pause") }
+    fun play() { counting?.cancel(); pausing?.cancel(); countdown = null; if (now.id != id && id.isNotEmpty()) return again(); if (now.state == "ended") tell("seek", "to" to 0); if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime()); tell("play") }
+    fun pause() {
+        if (stage == Stage.HIDDEN) return
+        if (starting?.isActive == true) { starting?.cancel(); if (now.id != id || now.state == "opening") problem = "The video was paused before it started" }
+        if (now.playing) now = now.copy(time = now.time(), state = "paused")
+        pausing?.cancel()
+        pausing = desk.scope.launch { withTimeoutOrNull(20_000) { while (desk.around.tell("pause")?.optBoolean("done") != true) delay(250) } }
+    }
     fun seek(to: Double) {
         val at = if (now.live) to.coerceIn(now.start, now.end) else to.coerceIn(0.0, now.duration.coerceAtLeast(0.0))
         now = now.copy(time = at, at = SystemClock.elapsedRealtime())
@@ -251,6 +261,7 @@ class Player(private val desk: Desk) {
         // The website moves to another Short by itself.
         if (stage == Stage.SHORTS && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null }
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
+        else if (asleep && now.playing && pausing?.isActive != true) pause()
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
         if (now.id != id || now.ad) return
         if (now.playing && dressedFor != id) dressUp()
@@ -337,7 +348,7 @@ class Player(private val desk: Desk) {
     /** Ends the video. The page that played it stays, without a video in it. */
     fun close() {
         if (stage == Stage.HIDDEN) return
-        starting?.cancel(); counting?.cancel(); sleeping?.cancel()
+        starting?.cancel(); counting?.cancel(); sleeping?.cancel(); pausing?.cancel()
         countdown = null; sleep = 0; full = false
         stage = Stage.HIDDEN
         id = ""; path = ""; seed = null; now = Now(); problem = ""
@@ -346,7 +357,8 @@ class Player(private val desk: Desk) {
     }
 
     /** The app is not on the screen any more. */
-    fun stopped() { counting?.cancel(); countdown = null; pause() }
+    fun stopped() { asleep = true; counting?.cancel(); countdown = null; pause() }
+    fun woken() { asleep = false }
 
     /** True when Back was for the player. */
     fun back(): Boolean = when {

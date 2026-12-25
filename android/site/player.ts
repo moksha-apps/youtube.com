@@ -147,19 +147,9 @@ function persist() {
   if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (current() !== wanted.id || snapshot().state === 'opening')) move();
 }
 
-let turnedOffAt = 0;
-/** The app offers the next video itself, with time to say no. The website must not also move on, so its own Autoplay is turned off. */
-function stayPut() {
-  const button = document.querySelector<HTMLButtonElement>('button.ytwAutonavToggleButtonHost[aria-pressed="true"]');
-  if (!button || Date.now() - turnedOffAt < 5_000) return;
-  turnedOffAt = Date.now();
-  button.click();
-}
-
 function report(soon = true) {
   if (!isPlayer()) return;
   dress();
-  stayPut();
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;

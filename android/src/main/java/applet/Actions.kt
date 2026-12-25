@@ -39,9 +39,9 @@ class Actions(private val desk: Desk) {
         while (desk.around.tell("saves", args("id" to id))?.optBoolean("ready") != true) delay(200)
     } != null
 
-    /** With [page] the button of the channel's own page is used, and otherwise that of the open video. */
-    fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "") =
-        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able("", "subscription") else meet(page) }
+    /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
+    fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =
+        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", null, if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, "subscription") else meet(page) }
 
     /** Keeps somebody's playlist in the person's library. */
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
@@ -59,16 +59,31 @@ class Actions(private val desk: Desk) {
             val main = from.context == MAIN
             val feeds = if (main) desk.feeds else desk.around
             val proof = if (main) desk.live.main else desk.live.playing
-            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "mention" to video.set.ifEmpty { video.id })
+            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "entry" to video.entry, "list" to if (act == "later") "WL" else from.path.substringAfter("list=", ""))
             var result = Outcome.FAILED
+            var twice = false
+            val command = if (main) "setRow" else "setRelated"
+            val submission = UUID.randomUUID().toString()
             try {
-                val ready = withTimeoutOrNull(15_000) { while (feeds.tell("rowMenu", arguments)?.optBoolean("ready") != true) delay(250); proof.take() }
-                if (ready != null) result = submit(from.context, if (main) "setRow" else "setRelated", target, arguments)
-                if (result == Outcome.UNSURE && withTimeoutOrNull(8_000) { proof.take(); while (feeds.tell("carried", args("target" to target))?.optBoolean("done") != true) delay(250) } != null) result = Outcome.DONE
+                val ready = withTimeoutOrNull(15_000) {
+                    while (true) {
+                        val said = feeds.tell("rowMenu", arguments)
+                        if (said?.optBoolean("ready") == true) break
+                        if (said?.optBoolean("twice") == true) { twice = true; return@withTimeoutOrNull null }
+                        delay(250)
+                    }
+                    proof.take()
+                }
+                if (ready != null) result = submit(from.context, command, target, arguments, submission)
+                if (result == Outcome.UNSURE && withTimeoutOrNull(8_000) { proof.take(); while (feeds.tell("carried", args("id" to submission))?.optBoolean("done") != true) delay(250) } != null) {
+                    result = Outcome.DONE
+                    desk.prefs.unsettled(from.context, command, target)?.let { review(it) }
+                }
                 feeds.tell("rowDone")
             } finally { wishes.remove(target) }
             if (result == Outcome.FAILED) desk.gone.remove(out)
             desk.app.tell(when {
+                twice -> "This video is in the playlist more than once. Use the website to take one out"
                 result == Outcome.FAILED -> "YouTube did not do this"
                 result == Outcome.UNSURE -> "YouTube has not confirmed this"
                 act == "later" -> "Saved to Watch later"
@@ -101,13 +116,16 @@ class Actions(private val desk: Desk) {
                     // What it answered still counts, once the page is proven to be the same account's again.
                     if (result == Outcome.UNSURE && seen != null && withTimeoutOrNull(8_000) {
                             desk.live.playing.take(); while (!seen(next)) delay(200)
-                        } != null) result = Outcome.DONE
+                        } != null) {
+                        result = Outcome.DONE
+                        desk.prefs.unsettled(context, command, key.substringAfter(' '))?.let { review(it) }
+                    }
                     if (result != Outcome.DONE) break
                     held = next
                 }
             } finally { wishes.remove(key) }
-            if (result == Outcome.FAILED) { chosen[key] = held; desk.app.tell("YouTube did not change this $word") }
-            else if (result == Outcome.UNSURE) desk.app.tell("YouTube has not confirmed this $word")
+            // What was not confirmed is not shown as done.
+            if (result != Outcome.DONE) { chosen[key] = held; desk.app.tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word") }
             if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
                 "like" -> desk.changed("/playlist?list=LL")
                 "subscribed" -> desk.changed("/feed/subscriptions", "/feed/channels")
@@ -129,23 +147,31 @@ class Actions(private val desk: Desk) {
         desk.live.main.take()
     } != null
 
-    suspend fun submit(context: String, command: String, target: String, arguments: JSONObject): Outcome {
+    /** Tells the host that a settled write is over, and forgets it only then. An unconfirmed one stays until the person presses again. */
+    private suspend fun review(write: Submission): Boolean = try {
+        // `conflict` here means that it never got as far as the press, or is over already.
+        try { desk.live.session.markReviewed(write) } catch (failure: ClientFailure) { if (failure.code != FailureCode.conflict) throw failure }
+        desk.prefs.settled(write)
+        true
+    } catch (_: ClientFailure) { false }
+
+    /** Both pages have to be this account's now. The page that plays proves only itself. */
+    private suspend fun mine(context: String): Boolean =
+        listOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing).all { it.take()?.owner == desk.owner } && desk.app.desk === desk
+
+    suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String = UUID.randomUUID().toString()): Outcome {
         val session = desk.live.session
         val prefs = desk.prefs
         return try {
             // One that a restart cut off holds back every later one for the same thing. The person has seen
             // what YouTube shows now and pressed again, so the old one is over.
-            prefs.unsettled(context, command, target)?.let {
-                // `conflict` here means that it never got as far as the press.
-                try { session.markReviewed(it) } catch (failure: ClientFailure) { if (failure.code != FailureCode.conflict) throw failure }
-                prefs.settled(it)
-            }
+            prefs.unsettled(context, command, target)?.let { if (!review(it)) return Outcome.FAILED }
+            if (!mine(context)) return Outcome.FAILED
             val before = session.actionRevision(context, command, target)
-            val identity = Submission(context, command, target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), before)
-            prefs.sent(identity)
+            val identity = Submission(context, command, target, submission, UUID.randomUUID().toString(), before)
+            if (!prefs.sent(identity)) return Outcome.FAILED
             val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
-            if (receipt.status == "uncertain") session.markReviewed(identity)
-            prefs.settled(identity)
+            if (receipt.status != "uncertain") review(identity)
             when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }
         } catch (failure: ClientFailure) {
             // The page or the account went away in between, so nobody can say whether it was done.

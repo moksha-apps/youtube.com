@@ -21,6 +21,7 @@ import org.json.JSONObject
 /** The accounts on this phone and which one is in use. Signing in stays with Google: no password or token comes here. */
 class People(context: Context) {
     private val store = context.getSharedPreferences("people", Context.MODE_PRIVATE)
+    private val vault = Vault.notes(context)
     var all by mutableStateOf(read())
         private set
     var current: Person
@@ -49,9 +50,9 @@ class People(context: Context) {
 
     private fun write(more: android.content.SharedPreferences.Editor.() -> Unit) {
         val rows = JSONArray(all.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar) })
-        store.edit().putString("all", rows.toString()).apply(more).commit()
+        store.edit().putString("all", vault.lock(rows.toString())).apply(more).commit()
     }
 
-    private fun read(): List<Person> = runCatching { JSONArray(store.getString("all", "[]")).objects() }.getOrDefault(emptyList<JSONObject>())
+    private fun read(): List<Person> = runCatching { JSONArray(vault.unlock(store.getString("all", "")) ?: store.getString("all", "[]")).objects() }.getOrDefault(emptyList<JSONObject>())
         .map { Person(it.getString("handle"), it.optString("name"), it.optString("detail"), it.optString("avatar")) }
 }

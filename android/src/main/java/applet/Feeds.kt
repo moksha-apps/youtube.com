@@ -43,27 +43,31 @@ class Listing(val key: String) {
 class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null); internal set }
 
 /** What one page of the website holds for the proven [owner]. Rows of anybody else are never taken. */
-class Feeds(private val session: Session, private val context: String, private val owner: String, private val proof: Proof, private val scope: CoroutineScope) {
-    private val lists = LinkedHashMap<String, Listing>()
-    private val infos = LinkedHashMap<String, Info>()
+class Feeds(private val session: Session, private val context: String, private val owner: String, private val proof: Proof, private val scope: CoroutineScope, private val open: (String) -> Boolean) {
+    // In the order they were used, so that the first ones are those nobody has looked at for longest.
+    private val lists = LinkedHashMap<String, Listing>(16, .75f, true)
+    private val infos = LinkedHashMap<String, Info>(16, .75f, true)
     private val watches = HashMap<String, Job>()
     private val reading = Semaphore(3)
 
     fun list(key: String): Listing = lists.getOrPut(key) {
+        room(lists, LISTS_MAX, ::forgetList)
         Listing(key).also { list -> watches[key] = scope.launch { reopen("timeline", key) { update(list, it) } } }
     }
 
     fun knows(key: String) = lists[key]?.known == true
 
     fun info(key: String): Info = infos.getOrPut(key) {
+        room(infos, INFOS_MAX, ::forgetInfo)
         Info(key).also { info -> watches["info $key"] = scope.launch { reopen("info", key) { if (info.value?.toString() != it.toString()) info.value = it; true } } }
     }
 
-    fun forget(key: String) {
-        lists.remove(key)?.waiting?.cancel()
-        infos.remove(key)
-        watches.remove(key)?.cancel()
-        watches.remove("info $key")?.cancel()
+    private fun forgetList(key: String) { lists.remove(key)?.waiting?.cancel(); watches.remove(key)?.cancel() }
+    private fun forgetInfo(key: String) { infos.remove(key); watches.remove("info $key")?.cancel() }
+
+    /** Lets go of what was used longest ago, but never of a screen the person can go back to. */
+    private fun room(held: Map<String, *>, most: Int, forget: (String) -> Unit) {
+        if (held.size >= most) held.keys.filterNot(open).take(held.size - most + 1).forEach(forget)
     }
 
     /** Gives up what was asked before, for something that matters more. */
@@ -142,7 +146,11 @@ class Feeds(private val session: Session, private val context: String, private v
     private fun query(feed: String, key: String) =
         Query(context, if (context == PLAYER) "player" + feed.replaceFirstChar(Char::uppercase) else feed, mapOf("feedKey" to key), "account", emptyList(), "private")
 
-    private companion object { val WAITS = listOf(300L, 700L, 1_500L, 3_000L, 8_000L, 8_000L, 8_000L) }
+    private companion object {
+        val WAITS = listOf(300L, 700L, 1_500L, 3_000L, 8_000L, 8_000L, 8_000L)
+        const val LISTS_MAX = 48
+        const val INFOS_MAX = 96
+    }
 }
 
 const val MAIN = "main"

@@ -104,7 +104,7 @@ private fun TopBar(desk: Desk, place: Place) {
 fun Face(person: Person, modifier: Modifier = Modifier, size: Dp = 32.dp, press: (() -> Unit)? = null) {
     val touch = if (press == null) Modifier else Modifier.clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Accounts" }
     Box(modifier.size(size.coerceAtLeast(if (press == null) size else 40.dp)).clip(CircleShape).then(touch), Alignment.Center) {
-        if (person.avatar.isNotEmpty()) Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape)
+        if (person.avatar.isNotEmpty()) CompositionLocalProvider(LocalImages provides LocalAlbum.current(person)) { Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape) }
         else Box(Modifier.size(size).background(surface, CircleShape), Alignment.Center) { Icon(Glyph.PERSON, color = muted, size = size * .6f) }
     }
 }
@@ -207,7 +207,7 @@ fun Cover(app: App) {
                 Action("Try again", tone = Tone.MAIN) { app.retry() }
                 Others(app, state.person)
             }
-            is State.Open -> Unit
+            is State.Open -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
         }
     }
 }

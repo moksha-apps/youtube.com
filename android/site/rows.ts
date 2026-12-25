@@ -6,7 +6,7 @@ import { isVideo } from './values.ts';
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 /** The list next to a playing video is not a page of its own. */
 const NEXT_TO = 'related:';
-const rowOf = (id: string) => [...document.querySelectorAll<HTMLElement>(ROWS)].find(row => row.getClientRects().length > 0 && row.querySelector(`a[href*="${id}"]`)) ?? null;
+const rowsOf = (id: string) => [...document.querySelectorAll<HTMLElement>(ROWS)].filter(row => row.getClientRects().length > 0 && row.querySelector(`a[href*="${id}"]`));
 
 /** The row whose menu was opened last. A menu itself does not say whose it is. */
 let opened = { id: '', at: 0 };
@@ -17,14 +17,17 @@ export const entryOf = (id: string, text: string) => opened.id !== id ? null
 
 export const rowControls = {
   /** Opens the website's own menu of a video in a list, and says whether the entry is there. */
-  rowMenu: ({ path, id, text }: { path: string; id: string; text: string }) => {
+  rowMenu: ({ path, id, text, act }: { path: string; id: string; text: string; act: string }) => {
     if (!isVideo(id) || !path.startsWith(NEXT_TO) && !allowed(path)) throw new Error('A menu needs a video and a page');
     if (path.startsWith(NEXT_TO)) { if (current() !== path.slice(NEXT_TO.length)) return { ready: false }; }
     else { go(path); if (here() !== path) return { ready: false }; }
+    const found = rowsOf(id);
+    // The page does not say which of two rows is which, and the wrong one would be taken out.
+    if (act === 'take' && found.length > 1) return { ready: false, twice: true };
     if (entryOf(id, text)) return { ready: true };
     // The website takes a moment to open it, and a second press would undo the first.
     if (Date.now() - opened.at < 3000) return { ready: false };
-    const button = [...rowOf(id)?.querySelectorAll<HTMLElement>('button') ?? []].at(-1);
+    const button = [...found[0]?.querySelectorAll<HTMLElement>('button') ?? []].at(-1);
     if (button) { opened = { id, at: Date.now() }; button.click(); }
     return { ready: false };
   },

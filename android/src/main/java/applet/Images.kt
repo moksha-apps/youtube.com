@@ -1,5 +1,6 @@
 package applet
 
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
@@ -7,6 +8,7 @@ import android.net.Uri
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.util.Base64
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
@@ -19,13 +21,16 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.nio.ByteBuffer
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.concurrent.atomic.AtomicLong
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -54,7 +59,16 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
     private val fetching = Semaphore(8)
     private val decoding = Semaphore(2)
 
-    init { scope.launch(Dispatchers.IO) { tidy(folder, DISK_MAX); root.listFiles()?.forEach { if (it != folder) tidy(it, DISK_MAX / 2) } } }
+    /** What was written since old files were last put away. */
+    private val written = AtomicLong()
+
+    init { scope.launch(Dispatchers.IO) { tidy() } }
+
+    /** Keeps this folder and all of them together within their limits. The files that were used last stay. */
+    private fun tidy() = synchronized(Images) {
+        trim(folder.listFiles().orEmpty().asList(), DISK_MAX)
+        trim(root.listFiles().orEmpty().flatMap { it.listFiles().orEmpty().asList() }, DISK_MAX * 2)
+    }
 
     /** Nearly equal widths share one decoded picture. */
     private fun name(url: String, width: Int) = "$url ${(width + 63) / 64 * 64}"
@@ -88,6 +102,7 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
             val part = File.createTempFile("part", null, folder)
             part.writeBytes(vault.seal(bytes))
             part.renameTo(file)
+            if (written.addAndGet(bytes.size.toLong()) > DISK_MAX / 8) { written.set(0); tidy() }
         }
     }
 
@@ -103,12 +118,24 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
                 connection.setRequestProperty("Accept", "image/webp,image/*")
                 val status = connection.responseCode
                 // A body read to its end leaves the connection open for the next picture.
-                if (status == 200 && connection.contentLengthLong <= BYTES_MAX) return connection.inputStream.use { it.readBytes() }
+                if (status == 200 && connection.contentLengthLong <= BYTES_MAX) connection.inputStream.use(::whole)?.let { return it }
                 connection.disconnect()
                 if (status < 500) return null
             } catch (_: java.io.IOException) { if (attempt == 0) delay(400) }
         }
         return null
+    }
+
+    /** Not every answer says how long it is, so what arrives is counted. */
+    private fun whole(from: InputStream): ByteArray? {
+        val into = ByteArrayOutputStream()
+        val part = ByteArray(16 shl 10)
+        while (true) {
+            val read = from.read(part)
+            if (read < 0) return into.toByteArray()
+            if (into.size() + read > BYTES_MAX) return null
+            into.write(part, 0, read)
+        }
     }
 
     private fun decode(bytes: ByteArray, width: Int): Bitmap {
@@ -128,9 +155,9 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
         private const val DISK_MAX = 64L shl 20
         private const val BYTES_MAX = 12L shl 20
 
-        private fun tidy(folder: File, most: Long) {
+        private fun trim(files: List<File>, most: Long) {
             var held = 0L
-            for (file in folder.listFiles()?.filter { it.name != "key" }?.sortedByDescending { it.lastModified() } ?: return) { held += file.length(); if (held > most) file.delete() }
+            for (file in files.filter { it.name != "key" }.sortedByDescending { it.lastModified() }) { held += file.length(); if (held > most) file.delete() }
         }
 
         /** Without its key file nothing of a folder can be read again, so that goes first. */
@@ -139,7 +166,7 @@ class Images(cache: File, owner: String, private val scope: CoroutineScope) {
 }
 
 /** Encrypts files with a key of their own, which the phone's keystore keeps sealed. */
-private class Vault(private val file: File) {
+class Vault(private val file: File) {
     private val random = SecureRandom()
     private val key: SecretKey by lazy {
         val kept = runCatching { file.takeIf { it.exists() }?.let { cipher(Cipher.DECRYPT_MODE, master(), it.readBytes()) } }.getOrNull()
@@ -158,13 +185,19 @@ private class Vault(private val file: File) {
 
     fun open(bytes: ByteArray): ByteArray = cipher(Cipher.DECRYPT_MODE, key, bytes)
 
+    fun lock(text: String): String = Base64.encodeToString(seal(text.toByteArray()), Base64.NO_WRAP)
+    /** Null when it is not something this key has locked. */
+    fun unlock(text: String?): String? = text?.takeIf(String::isNotEmpty)?.let { runCatching { String(open(Base64.decode(it, Base64.NO_WRAP))) }.getOrNull() }
+
     private fun cipher(mode: Int, key: SecretKey, bytes: ByteArray): ByteArray =
         Cipher.getInstance(MODE).apply { init(mode, key, GCMParameterSpec(128, bytes, 0, 12)) }.doFinal(bytes, 12, bytes.size - 12)
 
-    private companion object {
-        const val MODE = "AES/GCM/NoPadding"
-        const val NAME = "pictures"
-        @Synchronized fun master(): SecretKey {
+    companion object {
+        /** For what the applet writes down about its accounts: their names, and what they searched for. */
+        fun notes(context: Context) = Vault(File(context.noBackupFilesDir, "notes.key"))
+        private const val MODE = "AES/GCM/NoPadding"
+        private const val NAME = "pictures"
+        @Synchronized private fun master(): SecretKey {
             val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
             (store.getKey(NAME, null) as? SecretKey)?.let { return it }
             return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
@@ -176,6 +209,8 @@ private class Vault(private val file: File) {
 }
 
 val LocalImages = staticCompositionLocalOf<Images?> { null }
+/** Where the picture of each account on this phone is kept. */
+val LocalAlbum = staticCompositionLocalOf<(Person) -> Images?> { { null } }
 
 /** Draws a picture cropped to its place. Only drawing runs again when it arrives. */
 @Composable

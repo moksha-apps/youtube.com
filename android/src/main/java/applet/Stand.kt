@@ -61,7 +61,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
         // Mounting moves this view. What it shows must survive that.
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent { Themed(app.palette) { CompositionLocalProvider(LocalImages provides app.desk?.images, LocalFrame provides frame, content = content) } }
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, content = content) } }
     }
 
     /** New views for a new session. Those of the last one are gone by now. */
@@ -108,7 +108,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val full = player != null && filling(player, frame)
         val at = player?.let { move(it, frame) } ?: Move(place(null, frame), 1f, 0f, 0f)
         val away = player?.away == true || app.live?.website == true
-        return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, app.state !is State.Open && !away, app.state is State.Open && !away && player?.picture != true,
+        val open = app.state is State.Open && !app.checking
+        return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
             if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
             if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null, player?.talks == true)
     }

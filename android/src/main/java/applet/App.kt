@@ -10,6 +10,7 @@ import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
 enum class Theme(val title: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("Moksha light") }
@@ -35,6 +36,8 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
     val guest get() = phase.value == "guest"
     var website by mutableStateOf(false)
     internal var asked = false
+    /** Another account or channel is there now, so this session is on its way out. */
+    internal var over = false
 }
 
 /** The whole applet: who is using it, how it looks, and the one session that is open. */
@@ -45,7 +48,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private val look = mutableStateOf(runCatching { Theme.valueOf(store.getString("theme", "SYSTEM")!!) }.getOrDefault(Theme.SYSTEM))
     var theme: Theme
         get() = look.value
-        set(value) { look.value = value; store.edit().putString("theme", value.name).apply() }
+        set(value) { desk?.prefs?.theme = value.name; wear(value) }
+    /** Each account has its own look. The last one is kept, so that the next start opens with it. */
+    private fun wear(value: Theme) { look.value = value; store.edit().putString("theme", value.name).apply() }
     var night by mutableStateOf(false)
     val palette: Palette get() = when (theme) { Theme.SYSTEM -> if (night) Dark else Light; Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
@@ -54,7 +59,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     val desk: Desk? get() = (state as? State.Open)?.desk
     var live: Live? = null
         private set
+    /** The website was in front, where the person may have changed the account. Nothing shows until it is proven again. */
+    var checking by mutableStateOf(false)
+        private set
     var told by mutableStateOf<Told?>(null)
+    private val albums = HashMap<String, Images>()
+    /** The picture of an account shows while another one is open, so it is kept apart from the pictures of both. */
+    fun album(person: Person) = albums.getOrPut(person.handle) { Images(activity.cacheDir, face(person.handle), scope) }
+    private fun face(handle: String) = "face $handle"
     private var opening: Job? = null
     /** Who was in use before somebody started to add an account. */
     private var before = people.current
@@ -65,8 +77,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
     private suspend fun sweep() {
-        for (handle in people.gone) try { if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle)) people.erased(handle) }
-            catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
+        for (handle in people.gone) try {
+            erase(handle)
+            if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle)) { store.edit().remove("owners $handle").commit(); people.erased(handle) }
+        } catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
     }
     fun add() { before = people.current; val fresh = people.fresh(); people.started(fresh); enter(fresh, adding = true) }
     fun switch(person: Person) { if (person.handle != live?.person?.handle || state !is State.Open) { people.current = person; enter(person) } }
@@ -76,20 +90,33 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Forgets an account on this phone. Nothing changes at Google. */
     fun remove(person: Person) {
         people.remove(person)
-        owners(person).forEach { owner -> Images.erase(activity.cacheDir, owner); activity.deleteSharedPreferences(settings(owner, person)) }
-        store.edit().remove("owners ${person.handle}").apply()
-        if (live?.person?.handle == person.handle) switch(people.all.firstOrNull() ?: Person.GUEST)
-        tell("Removed from this phone")
+        val last = live?.takeIf { it.person.handle == person.handle }
+        if (last != null) switch(people.all.firstOrNull() ?: Person.GUEST)
+        albums.remove(person.handle)?.trim()
+        scope.launch {
+            // What is still open would write again what is erased here.
+            if (last != null) withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) }
+            erase(person.handle)
+        }
+        tell("Removed. Its browser data goes when the app starts next")
+    }
+
+    /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. */
+    private suspend fun erase(handle: String) = withContext(Dispatchers.IO) {
+        for (owner in owners(handle)) { Images.erase(activity.cacheDir, owner); activity.deleteSharedPreferences(settings(owner, handle)) }
+        Images.erase(activity.cacheDir, face(handle))
     }
 
     /** The scopes that were ever used in a profile: one for each channel. */
-    private fun owners(person: Person) = store.getStringSet("owners ${person.handle}", emptySet()).orEmpty()
+    private fun owners(handle: String) = store.getStringSet("owners $handle", emptySet()).orEmpty()
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
     private fun enter(person: Person, adding: Boolean = false) {
         opening?.cancel()
         desk?.close()
         state = State.Opening(person)
+        checking = false
+        told = null
         val last = live
         live = null
         last?.scope?.cancel()
@@ -106,7 +133,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 stand().hold(now)
                 now.scope.launch { opened.follow(MAIN, "session") { now.phase.value = it.optString("phase", "pending") } }
                 now.scope.launch { settle(now, adding) }
-                now.scope.launch { now.main.held.collect { if (it != null) admit(now, it.owner) } }
+                now.scope.launch { combine(now.main.held, now.phase) { held, phase -> held to phase }.collect { (held, phase) -> judge(now, held, phase) } }
                 opened.failure.collect { if (it != null) { Log.w("applet", "session ended ${it.code}"); broken(now) } }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
@@ -121,6 +148,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (live !== now) return
         desk?.close()
         state = State.Broken(now.person)
+    }
+
+    /** An account that YouTube signed out is not shown as a guest under its own name. */
+    private fun judge(now: Live, held: Held?, phase: String) {
+        if (live !== now || now.over || phase == "pending") return
+        if (phase == "guest" && !now.person.guest) { if (desk != null) { desk?.close(); state = State.Expired(now.person) } }
+        else if (held != null) admit(now, held.owner)
     }
 
     /** Waits until the page knows who it is for, and then opens that person's things or asks them to sign in. */
@@ -159,9 +193,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 if (signal.context == CHAT) return
                 now.website = signal.visible
                 now.main.resting = signal.visible
-                if (signal.visible) desk?.player?.pause()
+                if (signal.visible) desk?.let { it.player.pause(); it.sheet = null; checking = true }
                 else if (now.asked) returned(now)
-                else now.main.lost()
+                else {
+                    now.main.lost()
+                    if (now.main.take() == null && live === now && !now.website && checking) broken(now)
+                }
             }
             else -> Unit
         }
@@ -184,14 +221,24 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Opens the things of the proven account. The same account keeps what it had open. */
     private fun admit(now: Live, owner: String) {
-        if (live !== now || desk?.owner == owner) return
-        desk?.close()
+        if (desk?.owner == owner) { checking = false; return }
         val person = now.person
-        val scopes = store.getStringSet("owners ${person.handle}", emptySet()).orEmpty()
+        if (desk != null) {
+            // The session's pages belong to the one before. The same profile opens again with new ones.
+            now.over = true
+            desk?.close()
+            state = State.Opening(person)
+            now.scope.launch { runCatching { now.session.flushProfile() }; if (live === now) enter(person) }
+            return
+        }
+        val scopes = owners(person.handle)
         if (owner !in scopes) store.edit().putStringSet("owners ${person.handle}", scopes + owner).apply()
         if (!now.guest && !person.guest) { if (people.all.none { it.handle == person.handle }) people.keep(person); people.current = person }
         val next = Desk(this, now, owner, activity)
+        checking = false
+        wear(runCatching { Theme.valueOf(next.prefs.theme) }.getOrDefault(Theme.SYSTEM))
         state = State.Open(next)
+        if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it") { add() }
         if (!now.guest) next.scope.launch {
             val page = next.feeds.info("page:/feed/library")
             launch {
@@ -211,7 +258,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             proof.resting = !shown || proof === now.main && now.website
             if (shown && !proof.resting && desk != null && (proof === now.main || stand().playerHeld)) proof.lost()
         }
-        if (!shown) { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
+        if (shown) desk?.player?.woken()
+        else { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
     /** YouTube's own list of the channels of this Google account. Another channel is another owner, with its own things. */
@@ -236,7 +284,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun end() { desk?.close(); live?.session?.close(); live = null }
 
     companion object {
-        fun settings(owner: String, person: Person) = "desk-${digest(owner + person.handle)}"
+        fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
         /** Once in each process. */
         private var first = true
     }
