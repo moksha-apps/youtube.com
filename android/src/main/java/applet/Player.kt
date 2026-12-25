@@ -32,6 +32,8 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
     fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background)
 }
 
+private const val LATE = "This video is taking long to start"
+
 /**
  * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
  * It starts a video when the person chose one, when the queue they started moves on, or when they swipe to a Short.
@@ -211,8 +213,8 @@ class Player(private val desk: Desk) {
             val asked = SystemClock.elapsedRealtime()
             while (id.isEmpty() && SystemClock.elapsedRealtime() < end) { if (now.short && now.id.isNotEmpty() && now.at >= asked) { id = now.id; this@Player.path = "/shorts/$id" } else delay(200) }
             val chosen = id
-            while (chosen.isNotEmpty() && SystemClock.elapsedRealtime() < end) { if (now.id == chosen && now.state != "opening" && now.state != "idle") return@launch; delay(200) }
-            if (id == chosen) problem = if (chosen.isEmpty()) "none" else "This video is taking long to start"
+            while (chosen.isNotEmpty() && SystemClock.elapsedRealtime() < end) { if (shown && id == chosen) return@launch; delay(200) }
+            if (id == chosen) problem = if (chosen.isEmpty()) "none" else LATE
         }
     }
 
@@ -227,7 +229,7 @@ class Player(private val desk: Desk) {
         if (stage == Stage.HIDDEN) return
         halted = true
         counting?.cancel(); countdown = null
-        if (starting?.isActive == true) { starting?.cancel(); if (now.id != id || now.state == "opening") problem = if (id.isEmpty()) "none" else "The video was paused before it started" }
+        if (starting?.isActive == true) { starting?.cancel(); if (id.isEmpty() || now.id != id || now.state == "opening" || now.state == "idle") problem = if (id.isEmpty()) "none" else "The video was paused before it started" }
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         pausing?.cancel()
         pausing = desk.scope.launch { withTimeoutOrNull(60_000) { while (desk.around.tell("pause")?.optBoolean("done") != true) delay(250) } }
@@ -274,7 +276,12 @@ class Player(private val desk: Desk) {
             // How old the news is, by the clock both sides share.
             SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000), it.optBoolean("short"))
         // The website moves to another Short by itself.
-        if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) { id = now.id; path = "/shorts/$id"; seed = null; problem = "" }
+        if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) {
+            id = now.id; path = "/shorts/$id"; seed = null
+            // A Short that comes after the wait was over may still not start.
+            if (problem.isNotEmpty()) problem = LATE
+        }
+        if (problem == LATE && shown) problem = ""
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
         else if (asleep && now.playing && pausing?.isActive != true) pause()
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()

@@ -105,6 +105,7 @@ function snapshot(): Json {
   const short = isShort();
   // Until YouTube has picked a Short, nothing here is the one that was asked for.
   if (wanted && !wanted.id) return { id: null, short: false, state: 'opening' };
+  if (wanted && leaving) return { id, short, state: 'opening' };
   if (!player || !id) return { id, short, state: id ? 'opening' : 'idle' };
   const data: Json = ask(() => player.getVideoData(), {});
   // While the website moves on, its player is empty or still holds the video before.
@@ -134,6 +135,9 @@ let heard = '';
 /** This document was opened for what is wanted. The one before it still shows its own video for a moment. */
 let arrived = false;
 
+/** A video that failed is loaded again. What this document still says about it is old. */
+let leaving = false;
+
 /** Asks for the video, and remembers that across a new document. */
 function want(next: typeof wanted) {
   wanted = next;
@@ -149,7 +153,7 @@ function move() {
   const { path } = wanted;
   want({ ...wanted, movedAt: Date.now(), moves: wanted.moves + 1 });
   // The website finds the Shorts that follow only when a page starts with a Short.
-  if (warm && wanted.moves === 1 && !path.startsWith('/shorts/')) go(path); else if (!opened(path, wanted.id) || wanted.moves > 1) location.assign(path);
+  if (warm && wanted.moves === 1 && !leaving && !path.startsWith('/shorts/')) go(path); else if (leaving || !opened(path, wanted.id) || wanted.moves > 1) location.assign(path);
 }
 
 /** Whether the page has this video open in the way the address asks for. The same video can be a Short and a common one. */
@@ -270,8 +274,11 @@ export const playerControls = {
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
     arrived = false;
-    want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
-    if (!opened(path, id ?? '')) move();
+    leaving = false;
+    const failed = opened(path, id ?? '') && snapshot().state === 'failed';
+    want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    leaving = failed;
+    if (failed || !opened(path, id ?? '')) move();
     report();
     return done;
   },
