@@ -96,7 +96,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         enter(fresh, adding = true)
     }
     fun switch(person: Person) {
-        if (person.handle != live?.person?.handle || state !is State.Open) leave { people.current = person; enter(person) } else leaving?.cancel()
+        if (person.handle != live?.person?.handle || state !is State.Open) leave {
+            // It may have been removed while the last change was finished.
+            if (person.guest || people.all.any { it.handle == person.handle }) { people.current = person; enter(person) }
+        } else leaving?.cancel()
     }
 
     /** Closing a session drops what it is still sending, so what was tapped here goes to YouTube first. The last choice of where to go counts. */

@@ -34,9 +34,13 @@ class Proof(private val session: Session, private val context: String, private v
 
     private fun end() { ends++; current.value = null }
 
+    private var asking: Job? = null
+
+    /** The question from before would not be believed any more, so only one is ever open. */
     fun lost() {
         end()
-        if (!resting) scope.launch { take(Long.MAX_VALUE) }
+        asking?.cancel()
+        if (!resting) asking = scope.launch { take(Long.MAX_VALUE) }
     }
 
     suspend fun take(within: Long = 20_000): Held? = withTimeoutOrNull(within) {

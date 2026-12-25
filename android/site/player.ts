@@ -259,7 +259,7 @@ export const playerControls = {
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id)) return { done: false };
     // Opened again, a video starts without sound again.
-    heard = '';
+    if (heard === id) heard = '';
     want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     if (!opened(path, id)) move();
     report();
