@@ -256,14 +256,20 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
     val rest = Stand.place(player, frame)
     val scope = rememberCoroutineScope()
     val ad = now.ad && now.id == player.id
+    val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
     Box(Modifier.size(px(rest.width), px(rest.height))) {
-        AnimatedVisibility(!player.shown || player.id.isEmpty(), enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+        AnimatedVisibility(!player.shown || waits, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-                if (player.problem == "none") Column(horizontalAlignment = Alignment.CenterHorizontally) { Label("No Shorts yet", color = Color.White); Action("Try again", Modifier.padding(top = 12.dp)) { player.shorts() } }
-                else { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); Slow { Spinner(color = Color.White, size = 44.dp) } }
+                if (!waits) { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); Slow { Spinner(color = Color.White, size = 44.dp) } }
             }
         }
-        if (ad || player.problem == "none" || player.gone == player.id) return@Box
+        val trouble = @Composable {
+            if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Label(if (player.id.isEmpty()) "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
+                Action("Try again", Modifier.padding(top = 12.dp)) { if (player.id.isEmpty()) player.shorts() else player.again() }
+            }
+        }
+        if (ad || player.id.isEmpty() || player.gone == player.id) { trouble(); return@Box }
         Box(Modifier.fillMaxSize().semantics {
             contentDescription = "Short"
             onClick(if (now.playing) "Pause" else "Play") { player.toggle(); true }
@@ -287,7 +293,7 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
         val value = player.about.value
         val told = vote(player)
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
-            if (!now.playing && !now.busy && player.shown) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, CircleShape), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
+            if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, CircleShape), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
             Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = Gutter, end = 6.dp, top = 40.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     val owner = value?.optJSONObject("owner")
@@ -313,6 +319,7 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                 }
             }
         }
+        trouble()
     }
 }
 

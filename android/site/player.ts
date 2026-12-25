@@ -103,6 +103,8 @@ function snapshot(): Json {
   const player = site(), media = video();
   const id = current();
   const short = isShort();
+  // Until YouTube has picked a Short, nothing here is the one that was asked for.
+  if (wanted && !wanted.id) return { id: null, short: false, state: 'opening' };
   if (!player || !id) return { id, short, state: id ? 'opening' : 'idle' };
   const data: Json = ask(() => player.getVideoData(), {});
   // While the website moves on, its player is empty or still holds the video before.
@@ -128,6 +130,9 @@ let warm = false;
 
 /** The video that has played with sound since it was opened, so that a later silence is somebody's choice. */
 let heard = '';
+
+/** This document was opened for what is wanted. The one before it still shows its own video for a moment. */
+let arrived = false;
 
 /** Asks for the video, and remembers that across a new document. */
 function want(next: typeof wanted) {
@@ -164,7 +169,7 @@ function report(soon = true) {
   if (!isPlayer()) return;
   dress();
   hold();
-  if (wanted && !wanted.id && isShort() && current()) want({ ...wanted, id: current()! });
+  if (wanted && !wanted.id && arrived && isShort() && current()) want({ ...wanted, id: current()!, path: `/shorts/${current()}` });
   persist();
   const now = snapshot();
   if (now.state === 'playing') warm = true;
@@ -222,7 +227,7 @@ export function startPlayer(page: PageRuntime) {
   try {
     part = Number(sessionStorage.getItem(PART)) || 0;
     const before = JSON.parse(sessionStorage.getItem(WANTED) ?? 'null');
-    if (before && before.until > Date.now()) wanted = before;
+    if (before && before.until > Date.now()) { wanted = before; arrived = true; }
   } catch { /* A new page of the player starts without a video. */ }
   for (const event of ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if ((target.target as Element | null)?.nodeName === 'VIDEO') report(); }, true);
@@ -264,6 +269,7 @@ export const playerControls = {
     if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
+    arrived = false;
     want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     if (!opened(path, id ?? '')) move();
     report();
