@@ -3,6 +3,7 @@ package applet
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
@@ -43,7 +44,15 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private var chat: FrameLayout? = null
     private var over: View? = null
     private var base: View? = null
+    private var pages: View? = null
     val playerHeld get() = clip?.childCount ?: 0 > 0
+    /** What the window shows where nothing else does. */
+    var paper = Color.BLACK
+        set(value) { field = value; pages?.setBackgroundColor(value); back() }
+    /** The applet's pages fill the window, so painting the window under them would only cost the graphics chip time. */
+    private var bare = false
+        set(value) { if (field != value) { field = value; back() } }
+    private fun back() = activity.window.setBackgroundDrawable(if (bare) null else ColorDrawable(paper))
     private val cover by lazy { compose { Cover(app) } }
 
     fun start() {
@@ -67,7 +76,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     /** New views for a new session. Those of the last one are gone by now. */
     suspend fun hold(live: Live) {
         val slot = FrameLayout(activity)
-        val screen = compose { Shell(app) }
+        // Its own opaque background is the only one that is painted.
+        val screen = compose { Shell(app) }.apply { setBackgroundColor(app.palette.paper.toArgb()) }
+        pages = screen
         val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE }
         val controls = compose { Controls(app) }
         base = slot; clip = picture; over = controls
@@ -93,8 +104,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     }
 
     fun clear() {
+        bare = false
         listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
-        base = null; chat = null; clip = null; over = null; page = null
+        base = null; chat = null; clip = null; over = null; page = null; pages = null
     }
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
@@ -123,6 +135,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     private fun draw(it: Arranged) {
         cover.visibility = if (it.covered) VISIBLE else GONE
+        bare = !it.covered && base != null
         over?.visibility = if (it.controls) VISIBLE else GONE
         clip?.apply {
             visibility = if (it.shown) VISIBLE else INVISIBLE

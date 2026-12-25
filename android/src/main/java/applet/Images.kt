@@ -12,7 +12,6 @@ import android.util.Base64
 import android.util.LruCache
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -228,7 +227,9 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
             shown.animateTo(1f, Motion.quick())
         }
     }
-    Canvas(modifier.then(if (label.isEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape).background(bed)) {
+    Canvas(modifier.then(if (label.isEmpty()) Modifier else Modifier.semantics { contentDescription = label }).clip(shape)) {
+        // A picture that hides all of its bed is drawn without one.
+        if (!(!fit && shown.value == 1f && picture.value?.asAndroidBitmap()?.hasAlpha() == false)) drawRect(bed)
         val image = picture.value ?: return@Canvas
         val scale = (size.width / image.width).let { across -> (size.height / image.height).let { down -> if (fit) minOf(across, down) else maxOf(across, down) } }
         val seen = IntSize((size.width / scale).roundToInt().coerceAtMost(image.width), (size.height / scale).roundToInt().coerceAtMost(image.height))

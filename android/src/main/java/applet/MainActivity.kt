@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
-import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Icon
 import android.os.Build
 import android.os.Bundle
@@ -68,7 +67,7 @@ class MainActivity : ComponentActivity() {
     private fun paint(palette: Palette, black: Boolean) {
         val bars = if (palette.dark || black) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
         enableEdgeToEdge(bars, if (palette.dark || black && app.desk?.player?.stage == Stage.SHORTS && palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0))
-        window.setBackgroundDrawable(ColorDrawable(palette.paper.toArgb()))
+        stand.paper = palette.paper.toArgb()
     }
 
     /** Leaving the app while a video plays keeps its picture, when the person wants that. */

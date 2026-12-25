@@ -32,7 +32,7 @@ internal fun px(value: Int): Dp = with(LocalDensity.current) { value.toDp() }
 @Composable
 fun Shell(app: App) {
     val desk = app.desk
-    Box(Modifier.fillMaxSize().background(paper)) {
+    Box(Modifier.fillMaxSize()) {
         if (desk != null) {
             key(desk) { Screens(desk) }
             SheetOf(desk)
