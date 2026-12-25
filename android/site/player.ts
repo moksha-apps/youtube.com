@@ -10,11 +10,18 @@ const STATES: Record<number, string> = { [-1]: 'idle', 0: 'ended', 1: 'playing',
 
 /**
  * One page browses and the other plays. The manifest opens the player's page at an address that ends in `#player`,
- * and the browser tab remembers it while the website moves around.
+ * and the browser tab remembers it while the website moves around. The app loads it again at an address with
+ * `moksha=player`, because it cannot ask for a part after `#`. It is taken off the address at once.
  */
 export const isPlayer = () => {
   try {
-    if (location.hash === '#player') sessionStorage.setItem(ROLE, 'player');
+    const query = new URLSearchParams(location.search);
+    const named = query.get('moksha') === 'player';
+    if (named || location.hash === '#player') sessionStorage.setItem(ROLE, 'player');
+    if (named) {
+      query.delete('moksha');
+      history.replaceState(history.state, '', location.pathname + (query.size ? `?${query}` : '') + location.hash);
+    }
     return sessionStorage.getItem(ROLE) === 'player';
   } catch { return location.hash === '#player'; }
 };
