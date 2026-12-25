@@ -187,6 +187,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun broken(now: Live) {
         if (live !== now || now.over) return
         now.over = true
+        // A session that ended no longer says that its website was closed.
+        now.website = false
         desk?.close()
         told = null
         state = State.Broken(now.person)

@@ -233,7 +233,8 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
         val image = picture.value ?: return@Canvas
         val scale = (size.width / image.width).let { across -> (size.height / image.height).let { down -> if (fit) minOf(across, down) else maxOf(across, down) } }
         val seen = IntSize((size.width / scale).roundToInt().coerceAtMost(image.width), (size.height / scale).roundToInt().coerceAtMost(image.height))
-        val drawn = IntSize((seen.width * scale).roundToInt(), (seen.height * scale).roundToInt())
+        // What is cut out goes over the whole place, since its own rounded size can leave a line of it bare.
+        val drawn = if (fit) IntSize((seen.width * scale).roundToInt(), (seen.height * scale).roundToInt()) else IntSize(size.width.roundToInt(), size.height.roundToInt())
         drawImage(image, IntOffset((image.width - seen.width) / 2, (image.height - seen.height) / 2), seen,
             IntOffset(((size.width - drawn.width) / 2).roundToInt(), ((size.height - drawn.height) / 2).roundToInt()), drawn, alpha = shown.value, filterQuality = FilterQuality.Low)
     }

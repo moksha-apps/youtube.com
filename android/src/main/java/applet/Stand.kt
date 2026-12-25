@@ -119,7 +119,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val stage = player?.stage ?: Stage.HIDDEN
         val full = player != null && filling(player, frame)
         val at = player?.let { move(it, frame) } ?: Move(place(null, frame), 1f, 0f, 0f)
-        val away = player?.away == true || app.live?.website == true
+        val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
         val open = app.state is State.Open && !app.checking
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
             if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
