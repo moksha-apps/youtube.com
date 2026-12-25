@@ -30,12 +30,18 @@ class Actions(private val desk: Desk) {
 
     /** Puts the open video in one of the person's playlists, or takes it out. */
     fun save(id: String, list: String, now: Boolean, on: Boolean) =
-        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist") { playlists(id) }
+        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist") { playlists(id) == true }
 
-    /** Opens the website's list of playlists for the open video, and waits until it is there. */
-    suspend fun playlists(id: String) = withTimeoutOrNull(15_000) {
-        while (desk.around.tell("saves", args("id" to id))?.optBoolean("ready") != true) delay(200)
-    } != null
+    /** Opens the website's list of playlists for the open video, and waits until it is there. False means that YouTube offers none for it, and null that it did not open. */
+    suspend fun playlists(id: String): Boolean? = withTimeoutOrNull(15_000) {
+        while (true) {
+            val said = desk.around.tell("saves", args("id" to id))
+            if (said?.optBoolean("ready") == true) return@withTimeoutOrNull true
+            if (said?.optBoolean("none") == true) return@withTimeoutOrNull false
+            delay(200)
+        }
+        null
+    }
 
     /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =

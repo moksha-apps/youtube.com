@@ -321,7 +321,7 @@ class Player(private val desk: Desk) {
     fun stay() { counting?.cancel(); countdown = null; over = id }
 
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
-    fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at + 1) }
+    fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
         ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
     private fun ofList(): Pair<List<Video>, Int>? {

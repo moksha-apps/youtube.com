@@ -231,7 +231,8 @@ private fun SaveSheet(desk: Desk, id: String) {
     val known = remember(id) { desk.around.info("saves:$id") }
     var late by remember { mutableStateOf(false) }
     var tries by remember { mutableIntStateOf(0) }
-    LaunchedEffect(id, tries) { late = false; if (!desk.actions.playlists(id)) late = true }
+    var offered by remember { mutableStateOf(true) }
+    LaunchedEffect(id, tries) { late = false; when (desk.actions.playlists(id)) { null -> late = true; false -> offered = false; true -> {} } }
     DisposableEffect(id) { onDispose { desk.scope.launch { desk.around.tell("savesDone") } } }
     SheetTitle("Save", desk.player.title)
     val lists = known.value?.optJSONArray("items").objects()
@@ -241,6 +242,7 @@ private fun SaveSheet(desk: Desk, id: String) {
         val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
         Line(Glyph.LIST, one.optString("title"), when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }, on) { desk.actions.save(id, list, told, !on) }
     }
+    if (!offered) return Label("YouTube does not let this video be saved to a playlist. That is so for videos made for children, for example.", Modifier.padding(horizontal = Gutter, vertical = 12.dp), 14, muted)
     if (lists.isEmpty()) if (late) Line(Glyph.LIST, "Your playlists did not open", "Try again") { tries++ } else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
     Line(Glyph.WEB, "Make a playlist", "On YouTube's own page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
 }

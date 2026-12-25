@@ -348,6 +348,8 @@ export function readWatch(data: Json): Json | null {
         name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
         subscribers: text(bar.subtitle), verified: verified(bar.title), subscribed: follows(data, find(main, 'subscribeButtonViewModel')),
       }),
+      // Some videos, such as those made for children, cannot be talked about. YouTube says why in place of the comments.
+      closed: text(find(main, 'commentsEntryPointMessageViewModel')?.messageText).replace(/\s*Learn more\.?$/, '').slice(0, 200),
       comments: !!entry || !!teaser || !!header || JSON.stringify(main).includes('entry-point'), commentCount: count.slice(0, 20), remark: text(teaser?.teaserText).slice(0, 200), live: line.videoType ? /LIVE/.test(line.videoType) : !!results.conversationBar, chat: !!find(results.conversationBar, 'liveChatRenderer') || !!data.contents?.singleColumnWatchNextResults?.conversationBar,
       transcript: panel.some((one: Json) => /transcript/.test(one.panelIdentifier ?? one.targetId ?? '')),
       chapters: chapters.filter(item => !unique.has(`${item.at}`) && unique.add(`${item.at}`)).slice(0, 80),

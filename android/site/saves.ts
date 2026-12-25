@@ -66,12 +66,13 @@ const pressable = (label: RegExp) => [...document.querySelectorAll<HTMLElement>(
 let pressed = { name: '', at: 0 };
 
 export const saveControls = {
-  /** Opens the website's list of playlists one step at a time, and says whether it is there. */
+  /** Opens the website's list of playlists one step at a time, and says whether it is there. `none` means that YouTube does not offer it for this video. */
   saves: ({ id }: { id: string }) => {
     if (id !== current()) return { ready: false };
     if (rows().length) return { ready: known.video === id };
     // Each step takes the website a moment, and a second press would undo it.
     const save = pressable(/^save( to playlist)?$/i);
+    if (!save && pressed.name === 'menu' && Date.now() - pressed.at > 700 && document.querySelector('bottom-sheet-container [role=menuitem]')) return { ready: false, none: true };
     const step = save ?? pressable(/^more actions$/i);
     const name = save ? 'save' : 'menu';
     if (step && (pressed.name !== name && !(pressed.name === 'save' && Date.now() - pressed.at < 5000) || Date.now() - pressed.at > 5000)) {

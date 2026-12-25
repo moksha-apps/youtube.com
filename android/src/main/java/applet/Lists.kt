@@ -343,7 +343,7 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Uni
         if (it.pinned.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 4.dp), 12, muted, lines = 1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
-            Label(" · ${it.age}", size = 12, color = muted, lines = 1)
+            Label(if (it.by.name.isEmpty()) it.age else " · ${it.age}", size = 12, color = muted, lines = 1)
         }
         var all by remember { mutableStateOf(open == null && !child) }
         Linked(desk, it.body, Modifier.clickable { all = !all }.padding(vertical = 3.dp), 14, if (all) Int.MAX_VALUE else 5)

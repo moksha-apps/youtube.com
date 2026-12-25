@@ -122,7 +122,9 @@ internal fun Pill(glyph: Glyph, text: String, on: Boolean = false, enabled: Bool
 @Composable
 private fun Talk(desk: Desk, value: JSONObject?) = Column {
     if (desk.player.now.live) TalkRow("Live chat") { desk.player.panel = Panel.CHAT }
-    if (value?.optBoolean("comments") == true) TalkRow("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }
+    val closed = value?.optString("closed").orEmpty()
+    if (closed.isNotEmpty()) Label(closed, Modifier.padding(horizontal = 26.dp, vertical = 12.dp), 13, muted)
+    else if (value?.optBoolean("comments") == true) TalkRow("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }
 }
 
 @Composable
@@ -140,11 +142,12 @@ private fun TalkRow(name: String, count: String = "", remark: String = "", press
 
 @Composable
 private fun UpNext(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-    val list = value?.optJSONObject("list")
+    val list = value?.optJSONObject("list")?.optString("title").orEmpty()
+    val next = desk.player.next()
     Icon(Glyph.QUEUE, color = muted, size = 20.dp)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
-        Label("Next: ${desk.player.next()?.title.orEmpty()}", size = 14, weight = FontWeight.Medium, lines = 1)
-        Label(if (desk.player.queue.isNotEmpty()) "Your queue · ${desk.player.queue.size}" else list?.optString("title").orEmpty(), size = 12, color = muted, lines = 1)
+        Label("Next: ${next?.title.orEmpty()}", size = 14, weight = FontWeight.Medium, lines = 1)
+        Label(if (desk.player.queue.isNotEmpty()) "Your queue · ${desk.player.queue.size}" else if (next?.set.isNullOrEmpty()) "End of $list" else list, size = 12, color = muted, lines = 1)
     }
     Icon(Glyph.FORWARD, color = muted, size = 20.dp)
 }
