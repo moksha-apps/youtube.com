@@ -123,7 +123,7 @@ function snapshot(): Json {
 /** YouTube's player has played in this document, so it can move to another video without loading again. */
 let warm = false;
 
-/** The video that has played with sound, so that a later silence is somebody's choice. */
+/** The video that has played with sound since it was opened, so that a later silence is somebody's choice. */
 let heard = '';
 
 /** Asks for the video, and remembers that across a new document. */
@@ -258,6 +258,8 @@ export const playerControls = {
     const to = new URL(path, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id)) return { done: false };
+    // Opened again, a video starts without sound again.
+    heard = '';
     want({ id, path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     if (!opened(path, id)) move();
     report();
