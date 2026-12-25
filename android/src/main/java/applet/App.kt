@@ -13,7 +13,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
-enum class Theme(val title: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("Moksha light") }
+enum class Theme(val title: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("Moksha light");
+    companion object { fun named(name: String?) = entries.firstOrNull { it.name == name } ?: SYSTEM }
+}
 
 /** What the window shows. [Open] is the only one with anybody's rows in it. */
 sealed interface State {
@@ -49,7 +51,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
 class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
     private val store = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
     val people = People(activity)
-    private val look = mutableStateOf(runCatching { Theme.valueOf(store.getString("theme", "SYSTEM")!!) }.getOrDefault(Theme.SYSTEM))
+    private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
         get() = look.value
         set(value) { desk?.prefs?.theme = value.name; wear(value) }
@@ -72,6 +74,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun album(person: Person) = albums.getOrPut(person.handle) { Images(activity.cacheDir, face(person.handle), scope) }
     private fun face(handle: String) = "face $handle"
     private var opening: Job? = null
+    private var leaving: Job? = null
     /** Who was in use before somebody started to add an account. */
     private var before = people.current
 
@@ -86,13 +89,28 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             else if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) && people.erased(handle)) store.edit().remove("owners $handle").commit()
         } catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
     }
-    fun add() {
+    fun add() = leave {
         val fresh = people.fresh()
-        if (!people.started(fresh)) return tell("This phone could not write down a new account")
+        if (!people.started(fresh)) return@leave tell("This phone could not write down a new account")
         before = people.current
         enter(fresh, adding = true)
     }
-    fun switch(person: Person) { if (person.handle != live?.person?.handle || state !is State.Open) { people.current = person; enter(person) } }
+    fun switch(person: Person) {
+        if (person.handle != live?.person?.handle || state !is State.Open) leave { people.current = person; enter(person) } else leaving?.cancel()
+    }
+
+    /** Closing a session drops what it is still sending, so what was tapped here goes to YouTube first. The last choice of where to go counts. */
+    private fun leave(go: () -> Unit) {
+        leaving?.cancel()
+        val actions = desk?.actions
+        if (actions?.busy != true) return go()
+        tell("Finishing your last change first")
+        leaving = scope.launch {
+            val done = withTimeoutOrNull(10_000) { while (actions.busy) delay(50); true } == true
+            go()
+            if (!done) tell("YouTube may not have got your last change")
+        }
+    }
     fun retry() = enter(live?.person ?: people.current)
     /** Google's page opens in a session that has shown nobody's things yet. */
     fun signInAgain() {
@@ -107,7 +125,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!people.remove(person)) return tell("This phone could not remove the account")
         val last = live?.takeIf { it.person.handle == person.handle }
         val pictures = listOfNotNull(desk?.images?.takeIf { last != null }, albums.remove(person.handle))
-        if (last != null) switch(people.all.firstOrNull() ?: Person.GUEST)
+        if (last != null) { leaving?.cancel(); (people.all.firstOrNull() ?: Person.GUEST).let { people.current = it; enter(it) } }
         scope.launch {
             // What is still open would write again what is erased here.
             if (last != null) withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) }
@@ -131,6 +149,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         opening?.cancel()
         desk?.close()
         state = State.Opening(person)
+        // Their own look from the start, when it is clear which of their channels opens.
+        owners(person.handle).singleOrNull()?.let { wear(Theme.named(activity.getSharedPreferences(settings(it, person.handle), Context.MODE_PRIVATE).getString("theme", null))) }
         checking = false
         told = null
         val last = live
@@ -280,7 +300,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.admitted = true
         val next = Desk(this, now, owner, activity)
         checking = false
-        wear(runCatching { Theme.valueOf(next.prefs.theme) }.getOrDefault(Theme.SYSTEM))
+        wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
         if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it") { add() }
         if (!now.guest) next.scope.launch {

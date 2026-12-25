@@ -24,6 +24,8 @@ class Actions(private val desk: Desk) {
     /** [visit] is the last visit to the website before the tap. What the person did there is newer than the tap. */
     private class Wish(var to: String, var visit: Int)
     private val wishes = HashMap<String, Wish>()
+    /** Something that was tapped has not reached its end yet. */
+    val busy get() = wishes.isNotEmpty()
     /** A page of the website shows one menu at a time, so what needs one waits for its turn. */
     private val menus = mapOf(MAIN to Mutex(), PLAYER to Mutex())
     /** What the person chose here, which is newer than what the lists say. */
