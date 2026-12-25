@@ -32,7 +32,8 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
     fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background)
 }
 
-private const val LATE = "This video is taking long to start"
+private const val LATE = "This video is taking long to load"
+private const val FAR = "YouTube could not be reached"
 
 /**
  * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
@@ -104,8 +105,15 @@ class Player(private val desk: Desk) {
     /** Leaving the app keeps the video in a small window. YouTube pauses any other video there, which would leave a still picture. */
     val floats by derivedStateOf { desk.prefs.picture && stage == Stage.WATCH && now.id == id && now.playing && !now.live && now.floats }
 
+    /** Each swipe waits anew, since it takes the last one's message away. */
+    private var swipes by mutableIntStateOf(0)
+
+    /** The page that plays is gone, as when it was loaded again without a connection. What it said last is not true any more. */
+    private var cut by mutableStateOf(false)
+    private var heardAt = 0L
+
     /** The picture belongs to the video that was asked for. */
-    val shown by derivedStateOf { now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
+    val shown by derivedStateOf { !cut && now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
     val title: String get() = if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
     val by: String get() = if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
@@ -117,6 +125,31 @@ class Player(private val desk: Desk) {
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
         desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) dress(it.first) } }
+    }
+
+    /** A page that is there proves whose it is and tells what it plays, so without both for a while it is gone. */
+    init {
+        desk.scope.launch {
+            live.playing.held.collectLatest { held ->
+                cut = false
+                var turns = 0
+                while (held == null) {
+                    delay(250)
+                    turns = if (mounted && id.isNotEmpty() && !away && !asleep && starting?.isActive != true && SystemClock.elapsedRealtime() - heardAt > 1_500) turns + 1 else 0
+                    cut = turns >= 4
+                    if (turns == 16 && problem.isEmpty()) problem = FAR
+                }
+            }
+        }
+    }
+
+    /** YouTube's player does not always go on by itself after the connection was lost. */
+    init {
+        desk.scope.launch {
+            snapshotFlow { (stage != Stage.HIDDEN && !away && now.id == id && now.busy && !now.ad) to swipes }.collectLatest { (stuck) ->
+                if (stuck) { delay(15_000); if (!asleep && starting?.isActive != true && problem.isEmpty()) problem = LATE }
+            }
+        }
     }
 
     /** Whether the website has drawn its chat. Before that its page is an empty white one. */
@@ -186,39 +219,46 @@ class Player(private val desk: Desk) {
     private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
 
     /** An empty [next] asks for a Short of YouTube's own choice. */
-    private fun begin(next: String, path: String, video: Video?) {
+    private fun begin(next: String, path: String, video: Video?, force: Boolean = false) {
         counting?.cancel(); pausing?.cancel()
         countdown = null; halted = false
         // The website shows a Short in another page than the same video opened from a list.
         val same = next.isNotEmpty() && next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
+        val at = if (next == id && now.id == next && !now.live && !path.startsWith("/shorts/")) now.time() else 0.0
+        val lost = cut || problem == FAR
+        val anew = lost || problem == LATE
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
-        if (same && now.state != "ended" && now.state != "failed") { tell("play"); return }
+        if (same && !force && !anew && now.state != "ended" && now.state != "failed") { tell("play"); return }
         id = next
         over = ""
         thread = null
         if (panel != Panel.QUEUE) panel = Panel.NONE
         dressedFor = ""
         starting?.cancel()
+        if (anew) now = Now()
         starting = desk.scope.launch {
             prepare()
             val end = SystemClock.elapsedRealtime() + 30_000
+            var loaded = 0L
             while (SystemClock.elapsedRealtime() < end) {
+                // A page that is gone hears nothing, so the app itself loads another one, and again until the connection is back.
+                if (lost && SystemClock.elapsedRealtime() - loaded > 8_000) { loaded = SystemClock.elapsedRealtime(); try { live.session.loadPath(PLAYER, path) } catch (_: ClientFailure) { } }
                 if (stage != Stage.SHORTS) dress(share())
-                if (desk.around.tell("open", args("path" to path))?.optBoolean("done") == true) break
+                if (desk.around.tell("open", args("path" to path, "again" to (anew && !lost)))?.optBoolean("done") == true) break
                 delay(250)
             }
             // What the page said before it was asked can still be about an earlier Short.
             val asked = SystemClock.elapsedRealtime()
             while (id.isEmpty() && SystemClock.elapsedRealtime() < end) { if (now.short && now.id.isNotEmpty() && now.at >= asked) { id = now.id; this@Player.path = "/shorts/$id" } else delay(200) }
             val chosen = id
-            while (chosen.isNotEmpty() && SystemClock.elapsedRealtime() < end) { if (shown && id == chosen) return@launch; delay(200) }
+            while (chosen.isNotEmpty() && SystemClock.elapsedRealtime() < end) { if (shown && id == chosen) { if (anew && at > 5 && !now.ad) seek(at); return@launch }; delay(200) }
             if (id == chosen) problem = if (chosen.isEmpty()) "none" else LATE
         }
     }
 
-    fun again() { val (at, from) = path to seed; val was = id; id = ""; begin(was, at, from) }
+    fun again() = begin(id, path, seed, true)
 
     private fun tell(control: String, vararg pairs: Pair<String, Any?>) { desk.scope.launch { desk.around.tell(control, args(*pairs)) } }
 
@@ -270,6 +310,7 @@ class Player(private val desk: Desk) {
 
     private suspend fun heard(it: JSONObject) {
         val before = now
+        heardAt = SystemClock.elapsedRealtime()
         now = Now(it.optString("id").takeIf { _ -> !it.isNull("id") }.orEmpty(), it.optString("state"), it.optDouble("time", 0.0), it.optDouble("duration", 0.0), it.optDouble("buffered", 0.0), it.optBoolean("live"),
             it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
             it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"), it.optBoolean("floats"),
@@ -281,7 +322,7 @@ class Player(private val desk: Desk) {
             // A Short that comes after the wait was over may still not start.
             if (problem.isNotEmpty()) problem = LATE
         }
-        if (problem == LATE && shown) problem = ""
+        if ((problem == LATE || problem == FAR) && shown && now.state != "buffering") problem = ""
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
         else if (asleep && now.playing && pausing?.isActive != true) pause()
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
@@ -359,6 +400,7 @@ class Player(private val desk: Desk) {
         val from = id
         gone = from
         problem = ""
+        swipes++
         desk.scope.launch {
             // At either end of the row the website stays where it is.
             val moves = desk.around.tell(if (forward) "nextShort" else "previousShort")?.optBoolean("done") != false

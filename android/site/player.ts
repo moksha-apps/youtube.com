@@ -110,14 +110,19 @@ function snapshot(): Json {
   const data: Json = ask(() => player.getVideoData(), {});
   // While the website moves on, its player is empty or still holds the video before.
   if (data.video_id !== id) return { id, short, state: 'opening' };
+  // Between two Shorts the website puts its player out of sight. It stays there when the next one does not load.
+  if (short && player.closest('.ytShortsCarouselHidePlayer')) return { id, short, state: 'opening' };
   const at: Json = ask(() => player.getProgressState(), {});
   const ad = player.classList.contains('ad-showing');
   const refused = ask(() => player.getPlayerResponse()?.playabilityStatus, null) as Json;
   const error = refused && refused.status !== 'OK' ? String(refused.reason || refused.messages?.[0] || refused.status) : data.errorCode ? String(data.errorCode) : '';
   const live = data.isLive === true;
+  const state = ask(() => player.getPlayerState(), -1);
+  // A video that is paused while it loads stays in the loading state.
+  const held = state === 3 && !wanted && !!media && media.paused && media.readyState > 1;
   // YouTube calls the video paused while an ad plays before or in it.
   return {
-    id, short, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : STATES[ask(() => player.getPlayerState(), -1)] ?? 'idle',
+    id, short, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : held ? 'paused' : STATES[state] ?? 'idle',
     time: at.current ?? 0, duration: at.duration ?? 0, buffered: at.loaded ?? 0,
     live, start: live ? at.seekableStart ?? 0 : 0, end: live ? at.seekableEnd ?? 0 : 0, head: live && at.isAtLiveHead === true,
     ad, rate: ask(() => player.getPlaybackRate(), 1), quality: ask(() => player.getPlaybackQuality(), ''),
@@ -265,8 +270,9 @@ const press = (label: string) => {
 };
 
 export const playerControls = {
-  /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice. */
-  open: ({ path }: { path: string }) => {
+  /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice.
+   *  With `again` the page is loaded anew, for a video that did not come. */
+  open: ({ path, again }: { path: string; again?: boolean }) => {
     if (!isPlayer() || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
     const to = new URL(path, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
@@ -275,7 +281,7 @@ export const playerControls = {
     if (heard === id) heard = '';
     arrived = false;
     leaving = false;
-    const failed = opened(path, id ?? '') && snapshot().state === 'failed';
+    const failed = opened(path, id ?? '') && (again === true || snapshot().state === 'failed');
     want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     leaving = failed;
     if (failed || !opened(path, id ?? '')) move();

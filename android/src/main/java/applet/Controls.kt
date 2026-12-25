@@ -258,9 +258,11 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
     val ad = now.ad && now.id == player.id
     val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
     Box(Modifier.size(px(rest.width), px(rest.height))) {
-        AnimatedVisibility(!player.shown || waits, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+        // Paused before its first moment, a Short has not drawn anything yet.
+        val blank = player.shown && now.state == "paused" && now.time < .05
+        AnimatedVisibility(!player.shown || waits || blank, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
             Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-                if (!waits) { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); Slow { Spinner(color = Color.White, size = 44.dp) } }
+                if (!waits) { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); if (!blank) Slow { Spinner(color = Color.White, size = 44.dp) } }
             }
         }
         val trouble = @Composable {
@@ -319,6 +321,7 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                 }
             }
         }
+        if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Color.White, size = 44.dp) } }
         trouble()
     }
 }
