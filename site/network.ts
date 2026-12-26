@@ -3,7 +3,13 @@ import type { Json } from './values.ts';
 /** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to. */
 export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json }
 
-const KIND = /\/youtubei\/v1\/([\w/]+)/;
+function operation(address: string) {
+  try {
+    const url = new URL(address, document.baseURI);
+    if (url.origin === location.origin) return /^\/youtubei\/v1\/([\w/]+)$/.exec(url.pathname)?.[1];
+  } catch { /* Let fetch handle invalid input. */ }
+  return undefined;
+}
 /** Only these say in their question what they change, and a write is confirmed only for the thing it names. */
 const WRITES = /^(like|subscription|browse\/edit_playlist|playlist|comment|feedback|live_chat\/send|notification\/modify|flag)/;
 const READS = /^(browse|search|next|guide|get_panel$|get_watch$|reel|account|notification|player$)/;
@@ -32,13 +38,14 @@ export function listen(take: (answer: Answer) => void) {
   const own = window.fetch;
   window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
     const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
-    const kind = KIND.exec(address)?.[1];
+    const kind = operation(address);
     if (!kind || !READS.test(kind) && !WRITES.test(kind)) return own.call(window, input, init);
     const sentAt = Date.now();
     const path = location.pathname + location.search;
     const asked = WRITES.test(kind) ? question(input instanceof Request ? input.clone() : null, init?.body) : Promise.resolve(null);
     const reply = own.call(window, input, init);
     reply.then(async response => {
+      if (!response.url || operation(response.url) !== kind) return;
       const copy = response.clone();
       let body: Json = null;
       try { body = await copy.json(); } catch { /* A failure page is not JSON. */ }
@@ -61,19 +68,23 @@ function pages(take: (answer: Answer) => void) {
   const open = XMLHttpRequest.prototype.open;
   XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, ...given: any[]) {
     const here = location.pathname + location.search;
-    const address = new URL(String(given[1]), location.href);
+    const address = new URL(String(given[1]), document.baseURI);
+    address.hash = '';
+    const requested = address.href;
     if (address.origin === location.origin && address.pathname === '/complete/search') {
       const sentAt = Date.now();
       this.addEventListener('load', () => {
+        if (this.responseURL !== requested) return;
         // The answer is a call with a list in it.
         try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null }); }
         catch { console.warn('YouTube: suggestions did not read'); }
-      });
+      }, { once: true });
     }
     if (address.origin === location.origin && address.searchParams.get('pbj') === '1') {
       const sentAt = Date.now();
       address.searchParams.delete('pbj');
       this.addEventListener('load', () => {
+        if (this.responseURL !== requested) return;
         try {
           const reply = this.responseType === 'json' ? this.response : JSON.parse(this.responseText.replace(/^\)\]\}'/, ''));
           const parts: Json[] = Array.isArray(reply) ? reply : [reply];
@@ -81,7 +92,7 @@ function pages(take: (answer: Answer) => void) {
           const body = parts.find(part => part?.response)?.response;
           if (body) take({ kind: 'page', status: this.status, body, sentAt, path: address.pathname + address.search, asked: null });
         } catch { console.warn('YouTube: a page did not read'); }
-      });
+      }, { once: true });
     }
     return (open as any).apply(this, given);
   } as typeof open;
