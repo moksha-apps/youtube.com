@@ -49,7 +49,7 @@ export function listen(take: (answer: Answer) => void) {
         what = 'next';
       }
       try { take({ kind: what, status: response.status, body, sentAt, path, asked: await asked }); }
-      catch (error) { console.warn('YouTube: an answer did not read', kind, error); }
+      catch { console.warn('YouTube: an answer did not read'); }
     }, () => { /* The website sees its own failure. */ });
     return reply;
   } as typeof window.fetch;
@@ -67,7 +67,7 @@ function pages(take: (answer: Answer) => void) {
       this.addEventListener('load', () => {
         // The answer is a call with a list in it.
         try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null }); }
-        catch (error) { console.warn('YouTube: suggestions did not read', error); }
+        catch { console.warn('YouTube: suggestions did not read'); }
       });
     }
     if (address.origin === location.origin && address.searchParams.get('pbj') === '1') {
@@ -80,7 +80,7 @@ function pages(take: (answer: Answer) => void) {
           // The reply also holds a token of the website. Only the page's data is taken from it.
           const body = parts.find(part => part?.response)?.response;
           if (body) take({ kind: 'page', status: this.status, body, sentAt, path: address.pathname + address.search, asked: null });
-        } catch (error) { console.warn('YouTube: a page did not read', error); }
+        } catch { console.warn('YouTube: a page did not read'); }
       });
     }
     return (open as any).apply(this, given);
