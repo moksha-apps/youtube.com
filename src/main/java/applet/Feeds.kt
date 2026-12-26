@@ -99,7 +99,7 @@ class Feeds(private val session: Session, private val context: String, private v
         if (held == null || held.owner != owner) return@collectLatest
         for (wait in WAITS) {
             try {
-                session.observe(query(feed, key), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+                session.observeObjects(query(feed, key), Bounds(0, 1)).use { watch ->
                     watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.mapLatest { state ->
                         (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let { take(it.optJSONObject("value") ?: it) } != false
                     }.firstOrNull { !it }
@@ -136,10 +136,10 @@ class Feeds(private val session: Session, private val context: String, private v
 
     private suspend fun read(key: String): List<Entry>? = reading.withPermit {
         try {
-            session.observe(query("batch", key), Bounds(0, 150)) { it }.use { watch ->
+            session.observeObjects(query("batch", key), Bounds(0, 150)).use { watch ->
                 withTimeoutOrNull(6_000) {
                     val state = watch.states.first { it is FeedState.Closed || it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size >= it.total }
-                    if (state !is FeedState.Rows) null else withContext(Dispatchers.Default) { Read.rows(state.items.map { it.id to JSONObject(it.value) }) }
+                    if (state !is FeedState.Rows) null else withContext(Dispatchers.Default) { Read.rows(state.items.map { it.id to it.value }) }
                 }
             }
         } catch (_: ClientFailure) { null }
@@ -166,7 +166,7 @@ const val CHAT = "chat"
 internal suspend fun Session.follow(context: String, feed: String, take: suspend (JSONObject) -> Unit) {
     while (true) {
         try {
-            observe(Query(context, feed, emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)) { JSONObject(it) }.use { watch ->
+            observeObjects(Query(context, feed, emptyMap(), "memory", emptyList(), "memory"), Bounds(0, 1)).use { watch ->
                 watch.states.takeWhile { it !is FeedState.Closed && it !is FeedState.Failed }.collect { state ->
                     (state as? FeedState.Rows)?.items?.singleOrNull()?.value?.let { take(it.optJSONObject("value") ?: it) }
                 }

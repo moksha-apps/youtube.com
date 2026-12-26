@@ -6,6 +6,8 @@ Browse videos and open a player without losing the current list. The applet keep
 
 ## Build and run
 
+The Kotlin feeds require a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`.
+
 You need JDK 17, Android SDK 37 with `ANDROID_HOME` set to its directory, and a built Moksha checkout. Set `MOKSHA_HOME` to that checkout, or place this repository inside it.
 
 For a new checkout, set `MOKSHA_HOME` and prepare the local packages. From the applet root run
