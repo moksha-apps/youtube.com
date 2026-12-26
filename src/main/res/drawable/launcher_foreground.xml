@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- YouTube launcher artwork from https://play.google.com/store/apps/details?id=com.google.android.youtube
+     The publisher retains rights to this artwork. Fit the square to the visible 72 of 108 dp. -->
+<inset xmlns:android="http://schemas.android.com/apk/res/android"
+    android:inset="16.6667%">
+    <bitmap android:src="@drawable/launcher_art" android:gravity="fill" android:filter="true" />
+</inset>

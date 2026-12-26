@@ -1,5 +1,6 @@
 package applet
 
+import computer.nirvana.moksha.runtime.DebugControls
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -94,6 +95,9 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(null, "Picture in picture", "Keeps a video in a small window when you leave, if YouTube allows that for your account", prefs.picture) { prefs.picture = !prefs.picture }
         Line(null, "Captions", "Turns them on when a video has them", prefs.captions) { prefs.captions = !prefs.captions }
         Line(null, "Quality", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") { desk.sheet = Sheets.Preferred }
+    }
+    Group("Accessibility") {
+        Line(Glyph.SETTINGS, "App shortcuts") { DebugControls.showSettings(app.activity) }
     }
     Group("Shorts") {
         Line(null, "Show Shorts", "Off takes away the Shorts tab and every row of Shorts", prefs.shorts) { prefs.shorts = !prefs.shorts }
