@@ -1,10 +1,177 @@
-# Remaining verification
+# YouTube tasks
+
+Use the matching sections of the [product specification](SPEC.md) for scope. An unmarked task can still need assessment.
+
+## 1. Accounts and private viewing
+
+- [ ] Sign in for the first time.
+- [ ] Watch without an account.
+- [ ] Switch account.
+- [ ] Add another account.
+- [ ] Reorder accounts and change account options.
+- [ ] Remove an account from the phone.
+- [ ] Browse in incognito.
+- [ ] Sign in again after the session ends.
+
+## 2. Home and recommendations
+
+- [ ] Browse Home and open a video.
+- [ ] Refresh the feed.
+- [ ] Vote on a poll or open a post.
+- [ ] Add a video to the queue from the feed.
+- [ ] Save a video to Watch later.
+- [ ] Say a video is not interesting.
+- [ ] Stop recommending a channel.
+- [ ] Use the mini player.
+
+## 3. Subscriptions
+
+- [ ] See what is new from one channel.
+- [ ] Filter the subscriptions feed.
+- [ ] Manage all subscriptions.
+
+## 4. Watching
+
+- [ ] Control playback.
+- [ ] Subscribe from a video.
+- [ ] Read the description and jump to a chapter.
+- [ ] Follow the transcript.
+- [ ] Open a link and keep the video.
+- [ ] Change picture quality for this video.
+- [ ] Change playback speed.
+- [ ] Turn on captions and style them.
+- [ ] Change the audio track.
+- [ ] Set a sleep timer.
+
+## 5. Saving and distribution
+
+- [ ] Save a video to playlists.
+- [ ] Create a playlist.
+- [ ] Share a video, channel, playlist or sound.
+- [ ] Make a clip.
+- [ ] Download a video.
+- [ ] Report something.
+
+## 6. Playback order and TV
+
+- [ ] Manage the queue.
+- [ ] Let the next video play, or stop it.
+- [ ] Play a playlist.
+- [ ] Play on a TV.
+
+## 7. Live and scheduled viewing
+
+- [ ] Watch a live stream and chat.
+- [ ] Change the chat view.
+- [ ] Send a Super Chat.
+- [ ] Get told when a premiere starts.
+
+## 8. Comments and replies
+
+- [ ] Read and sort comments.
+- [ ] Write a comment.
+- [ ] Reply to a comment.
+- [ ] Act on someone's comment.
+- [ ] Edit or delete your comment.
+
+## 9. Shorts
+
+- [ ] Watch and react to shorts.
+- [ ] Read a short's description.
+- [ ] Skip shorts you don't like.
+- [ ] Explore and use a sound.
+- [ ] Remix a short.
+- [ ] Reach the daily Shorts limit.
+
+## 10. Channels
+
+- [ ] Look around a channel.
+- [ ] Set how much a channel notifies you.
+- [ ] Unsubscribe.
+- [ ] Search inside a channel.
+- [ ] Hide a channel from your comments.
+- [ ] Read and comment on a post.
+- [ ] Join a channel.
+
+## 11. Search and history
+
+- [ ] Search.
+- [ ] Filter and sort results.
+- [ ] Search by voice.
+- [ ] Clear recent searches.
+- [ ] Explore a hashtag.
+- [ ] Look through your history.
+- [ ] Clear watch history.
+- [ ] Pause watch history.
+
+## 12. Personal library
+
+- [ ] Create or edit your channel.
+- [ ] Find and sort playlists.
+- [ ] Sort, reorder and remove videos in a playlist.
+- [ ] Manage a playlist.
+- [ ] Build a playlist with others.
+- [ ] Go through Watch later.
+- [ ] Manage downloads.
+- [ ] Delete all downloads.
+
+## 13. Creating
+
+- [ ] Upload a video.
+- [ ] Set visibility or schedule a release.
+- [ ] Leave an upload and keep the draft.
+- [ ] Create a post.
+- [ ] Record and post a Short.
+- [ ] Go live.
+
+## 14. Creator library
+
+- [ ] Check how a video is doing.
+- [ ] Edit one of your videos.
+- [ ] Delete a video forever.
+
+## 15. Notifications and account controls
+
+- [ ] Open and tidy notifications.
+- [ ] Allow notifications.
+- [ ] Set a daily limit for Shorts.
+- [ ] Take a break when reminded.
+- [ ] Unlink a connected app.
+- [ ] Change the applet's language or location.
+- [ ] Get help or send feedback.
+
+## Interaction details
+
+- [ ] Match skip feedback to the selected interval and respect preview restrictions.
+- [ ] Show estimated size for each of the three download qualities and explain eligibility and expiry.
+- [ ] Support live and premiere reminders, chat participation and paid chat handoff.
+- [ ] Confirm destructive changes, including ending a stream or clearing the queue.
+- [ ] Distinguish empty from disabled comments, show upload progress outside Create and provide a path back from microphone denial, expired downloads or missing channels.
+
+## Preference coverage
+
+- [ ] Set daily Shorts limits, break and bedtime reminders, notification categories, device alerts and email delivery.
+- [ ] Control subscription and playlist privacy, live rankings, paid chat celebrations, ad preferences, history and connected services.
+- [ ] Configure autoplay, muted previews, skip length, hold speed, mini player, picture in picture, background eligibility, volume, captions, audio languages and control timeout.
+- [ ] Set Wi-Fi and mobile quality, data saving, download quality and network restrictions, suggested downloads and storage.
+- [ ] Include language, location, Restricted Mode and reduced motion.
+
+## Recovery and decisions
+
+- [ ] Separate placeholders, signed-out or empty collections, offline downloads and expired sessions.
+- [ ] Distinguish buffering, ads, age gates, membership restrictions, unavailable videos and closed comments.
+- [ ] Keep interrupted uploads and failed comments recoverable.
+- [ ] Resolve history layout, subscription management wording, skip duration, preview precedence, pause confirmation and how to resume history.
+- [ ] Define poll choices, scheduled time and private recipients. Restrict system playlist menus and complete chat sending, speech results, unlinking, feedback and non-video reports.
+- [ ] Validate creator actions, live, purchases, downloads, incognito, actual notifications, limits and offline behavior before claiming coverage.
+
+## Remaining verification
 
 - [ ] Open You, Settings, then App shortcuts under Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
 - [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.
 
-## Distribution
+### Distribution
 
 - [ ] When verifying Lite for distribution, repeat the menu and recording checks with the shared renderer.
