@@ -1,5 +1,6 @@
 import { definePageModule, feed, value, type PageRuntime } from '@moksha/page';
 import { lists, suggested, took } from './browse.ts';
+import { chatControls, startChat } from './chat.ts';
 import { commandControls, commands } from './commands.ts';
 import { settle, writeEvidence } from './evidence.ts';
 import { account, GUEST, inEnglish, ORIGIN, ownerId, tidyAddress } from './identity.ts';
@@ -28,6 +29,7 @@ function quiet() {
 }
 
 function start(page: PageRuntime) {
+  if (startChat(page.location)) return;
   if (page.location.origin !== ORIGIN) return;
   quiet();
   tidyAddress();
@@ -71,7 +73,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls },
+  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls, ...chatControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

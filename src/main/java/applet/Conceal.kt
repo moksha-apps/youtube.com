@@ -98,7 +98,7 @@ internal fun Desk.follows(told: JSONObject?, proven: Boolean): Boolean? = if (li
 
 /** Whether a sheet may be open now. What is only about the video that plays may stay without the account. */
 internal fun Desk.shows(sheet: Sheets): Boolean = when (sheet) {
-    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.ShortDetails, Sheets.Talk,
+    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.ShortDetails, Sheets.Talk, Sheets.Chat,
     is Sheets.Licence, is Sheets.Mobile, is Sheets.Share -> !app.checking
     else -> proven
 }

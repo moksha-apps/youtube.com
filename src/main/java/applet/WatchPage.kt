@@ -84,6 +84,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (panel != Panel.NONE) Column(Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
                     when (panel) {
                         Panel.TRANSCRIPT -> Transcript(desk)
+                        Panel.CHAT -> LiveChat(desk) { player.panel = Panel.NONE }
                         else -> Comments(desk, Modifier.fillMaxSize()) { player.thread = null; player.panel = Panel.NONE }
                     }
                 }
@@ -178,7 +179,7 @@ private fun Pill(glyph: Glyph, text: String, enabled: Boolean = true, press: () 
 
 @Composable
 private fun Talk(desk: Desk, value: JSONObject?) = Column {
-    if (desk.player.now.live && value?.optBoolean("chat") == true) TalkCard("Live chat", "", "Opens the original page") { desk.app.website(desk.player.path, "Live chat") }
+    if (value?.optBoolean("chat") == true && desk.player.now.let { it.live || it.broadcast?.status == "waiting" }) TalkCard("Live chat", "", "Read what people say now") { desk.player.panel = Panel.CHAT }
     val closed = value?.optString("closed").orEmpty()
     if (closed.isNotEmpty()) Label(closed, Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted)
     else if (value?.optBoolean("comments") == true) TalkCard("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }

@@ -1,0 +1,204 @@
+import type { Control } from '@moksha/page';
+import { picture, target, text, trim, type Json } from './values.ts';
+
+/**
+ * The live chat, to read only. YouTube's chat page runs out of sight and the app draws the messages, so nothing of
+ * the page is ever on the screen. Only the public part of its answers is read, never who is watching.
+ */
+const PATH = '/live_chat';
+/** The app marks the page that is only read. The same page without it is YouTube's own, with everything in it. */
+const MARK = 'moksha=chat';
+const KEPT = 400;
+const PART = 80;
+const WORDS = 1200;
+
+interface Row {
+  id: string; kind: 'text' | 'paid' | 'member' | 'notice'; name?: string; photo?: string; role?: string; verified?: boolean;
+  text?: string; links?: [number, number, string][]; amount?: string; color?: number; at?: number;
+}
+interface Entry { n: number; row?: Row; on?: string; gone?: string[] }
+
+const state = {
+  doc: '', address: '', known: false, note: '', ended: false, count: 0, heard: 0, failed: false,
+  view: '', views: {} as Record<string, string>, entries: [] as Entry[], authors: new Map<string, string>(),
+};
+
+/** What someone wrote, with its links. YouTube gives an emoji as a picture, so its own sign or its name stands for it. */
+export function words(message: Json): { text: string; links?: [number, number, string][] } {
+  if (!Array.isArray(message?.runs)) return { text: text(message).slice(0, WORDS) };
+  let whole = '';
+  const links: [number, number, string][] = [];
+  for (const run of message.runs) {
+    const emoji = run?.emoji;
+    const part = String(emoji ? emoji.isCustomEmoji ? emoji.shortcuts?.[0] ?? '' : emoji.emojiId ?? '' : run?.text ?? '');
+    const to = target(run?.navigationEndpoint);
+    if (to && part && whole.length + part.length <= WORDS) links.push([whole.length, part.length, to]);
+    whole += part;
+  }
+  return links.length ? { text: whole.slice(0, WORDS), links: links.slice(0, 20) } : { text: whole.slice(0, WORDS) };
+}
+
+/** One message as the app draws it, or null for what it does not show. Menus and buttons of a message are not read. */
+export function row(item: Json): Row | null {
+  const [name, it] = Object.entries<Json>(item ?? {})[0] ?? [];
+  if (!it?.id) return null;
+  const by = (from: Json) => {
+    const badges: string[] = (from.authorBadges ?? []).map((one: Json) => one?.liveChatAuthorBadgeRenderer).flatMap((badge: Json) => badge?.icon?.iconType ?? (badge?.customThumbnail ? 'MEMBER' : []));
+    return {
+      name: text(from.authorName).slice(0, 100), photo: picture(from.authorPhoto, 64), verified: badges.includes('VERIFIED'),
+      role: ['OWNER', 'MODERATOR', 'MEMBER'].find(role => badges.includes(role))?.toLowerCase(),
+    };
+  };
+  const base = { id: String(it.id), at: Math.floor(Number(it.timestampUsec ?? 0) / 1000) || undefined };
+  switch (name) {
+    case 'liveChatTextMessageRenderer': return trim<Row>({ ...base, kind: 'text', ...by(it), ...words(it.message) });
+    case 'liveChatPaidMessageRenderer':
+      return trim<Row>({ ...base, kind: 'paid', ...by(it), ...words(it.message), amount: text(it.purchaseAmountText).slice(0, 40), color: it.bodyBackgroundColor });
+    case 'liveChatPaidStickerRenderer':
+      return trim<Row>({ ...base, kind: 'paid', ...by(it), text: String(it.sticker?.accessibility?.accessibilityData?.label ?? 'Sticker').slice(0, 200),
+        amount: text(it.purchaseAmountText).slice(0, 40), color: it.moneyChipBackgroundColor });
+    case 'liveChatMembershipItemRenderer': {
+      const said = words(it.message);
+      return trim<Row>({ ...base, kind: 'member', ...by(it), ...(said.text ? said : {}), amount: [text(it.headerPrimaryText), text(it.headerSubtext)].filter(Boolean).join(' · ').slice(0, 200) });
+    }
+    case 'liveChatSponsorshipsGiftPurchaseAnnouncementRenderer': {
+      const head = it.header?.liveChatSponsorshipsHeaderRenderer;
+      return head ? trim<Row>({ ...base, kind: 'member', ...by(head), amount: text(head.primaryText).slice(0, 200) }) : null;
+    }
+    case 'liveChatSponsorshipsGiftRedemptionAnnouncementRenderer': return trim<Row>({ ...base, kind: 'text', ...by(it), ...words(it.message) });
+    case 'liveChatViewerEngagementMessageRenderer': return trim<Row>({ ...base, kind: 'notice', ...words(it.message) });
+    case 'liveChatModeChangeMessageRenderer': return trim<Row>({ ...base, kind: 'notice', text: [text(it.text), text(it.subtext)].filter(Boolean).join(' ').slice(0, 300) });
+    default: return null;
+  }
+}
+
+function put(entry: Omit<Entry, 'n'>) {
+  state.entries.push({ n: ++state.count, ...entry });
+  if (state.entries.length > KEPT) state.entries.splice(0, state.entries.length - KEPT);
+}
+
+function forget(ids: string[]) {
+  if (!ids.length) return;
+  for (const id of ids) state.authors.delete(id);
+  state.entries = state.entries.filter(entry => !entry.row || !ids.includes(entry.row.id));
+  put({ gone: ids });
+}
+
+function add(item: Json, on?: string) {
+  const next = row(item);
+  if (!next) return;
+  const author = Object.values<Json>(item)[0]?.authorExternalChannelId;
+  if (author) state.authors.set(next.id, author);
+  if (state.authors.size > KEPT) state.authors.delete(state.authors.keys().next().value!);
+  put(on ? { row: next, on } : { row: next });
+}
+
+function follow(actions: Json) {
+  for (const action of Array.isArray(actions) ? actions : []) {
+    if (action?.addChatItemAction) add(action.addChatItemAction.item);
+    else if (action?.replaceChatItemAction) {
+      const { targetItemId, replacementItem } = action.replaceChatItemAction;
+      if (row(replacementItem)) add(replacementItem, targetItemId); else if (targetItemId) forget([targetItemId]);
+    } else if (action?.markChatItemAsDeletedAction || action?.removeChatItemAction) {
+      const id = (action.markChatItemAsDeletedAction ?? action.removeChatItemAction).targetItemId;
+      if (id) forget([id]);
+    } else {
+      const author = (action?.markChatItemsByAuthorAsDeletedAction ?? action?.removeChatItemByAuthorAction)?.externalChannelId;
+      if (author) forget([...state.authors].filter(([, by]) => by === author).map(([id]) => id));
+    }
+  }
+}
+
+/** YouTube offers the most relevant messages first and then every message. */
+function choices(chat: Json) {
+  const items: Json[] = chat.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems ?? [];
+  ['top', 'live'].forEach((name, at) => {
+    const to = items[at]?.continuation?.reloadContinuationData?.continuation;
+    if (typeof to === 'string' && /^[\w%=.-]{10,2000}$/.test(to)) state.views[name] = to;
+    if (items[at]?.selected) state.view = name;
+  });
+}
+
+/** What the page came with. False while it is not there yet. */
+export function first(data: Json): boolean {
+  if (state.known) return true;
+  const chat = data?.contents?.liveChatRenderer;
+  const note = data?.contents?.messageRenderer;
+  if (!chat && !note) return false;
+  state.known = true;
+  state.heard = Date.now();
+  if (chat) { choices(chat); follow(chat.actions); state.ended = !chat.continuations?.length; }
+  else state.note = (text(note.text) || 'Chat is turned off for this live stream.').slice(0, 300);
+  return true;
+}
+
+function next(status: number, body: Json) {
+  if (status !== 200 || !body) { state.failed = true; return; }
+  state.failed = false;
+  state.heard = Date.now();
+  const chat = body.continuationContents?.liveChatContinuation;
+  follow(chat?.actions);
+  if (!chat?.continuations?.length) state.ended = true;
+}
+
+/** Nothing on this page can be seen, focused, tapped or typed in. */
+function seal(): boolean {
+  const root = document.documentElement;
+  if (!root) return false;
+  root.inert = true;
+  root.style.setProperty('visibility', 'hidden', 'important');
+  if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) document.activeElement.blur();
+  return root.inert;
+}
+
+/** The part of the chat's address that belongs to reading it. Everything else there takes part in the chat. */
+const reads = (path: string) => /^\/youtubei\/v1\/live_chat\/get_live_chat$/.test(path);
+const takesPart = (path: string) => /^\/youtubei\/v1\/(live_chat|flag|like|subscription|comment|ypc)\b/.test(path) && !reads(path);
+
+/** True when this document is the chat that is only read. It has to run before the website's first script. */
+export function startChat(location: Pick<Location, 'pathname' | 'search'>): boolean {
+  if (location.pathname !== PATH || !location.search.slice(1).split('&').includes(MARK)) return false;
+  state.doc = `${Date.now()}.${Math.random()}`;
+  state.address = location.search;
+  const pathOf = (input: RequestInfo | URL) => {
+    try { return new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, document.baseURI).pathname; } catch { return ''; /* The browser refuses it by itself. */ }
+  };
+  const open = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (this: XMLHttpRequest, method: string, url: string | URL, ...rest: unknown[]) {
+    if (takesPart(pathOf(url))) throw new TypeError('This page only reads the chat');
+    return (open as (...all: unknown[]) => void).call(this, method, url, ...rest);
+  } as typeof open;
+  const beacon = navigator.sendBeacon;
+  navigator.sendBeacon = (url, data) => !takesPart(pathOf(url)) && beacon.call(navigator, url, data);
+  const own = window.fetch;
+  window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
+    const path = pathOf(input);
+    if (takesPart(path)) return Promise.reject(new TypeError('This page only reads the chat'));
+    const reply = own.call(window, input, init);
+    if (reads(path)) reply.then(async response => {
+      let body: Json = null;
+      try { body = await response.clone().json(); } catch { /* A failure page is not JSON. */ }
+      try { next(response.status, body); } catch { console.warn('YouTube: a chat answer did not read'); }
+    }, () => { state.failed = true; });
+    return reply;
+  } as typeof window.fetch;
+  seal();
+  const look = setInterval(() => { seal(); if (first((window as Json).ytInitialData)) clearInterval(look); }, 100);
+  document.addEventListener('focusin', seal, true);
+  return true;
+}
+
+const chat: Control = (args: Json) => {
+  if (!state.doc || typeof args?.key !== 'string' || !state.address.slice(1).split('&').includes(args.key)) return { here: false };
+  if (!seal()) return { here: false };
+  const after = args.doc === state.doc ? Number(args.after) || 0 : 0;
+  const waiting = state.entries.filter(entry => entry.n > after);
+  const part = waiting.slice(0, PART);
+  return {
+    here: true, doc: state.doc, known: state.known, note: state.note, ended: state.ended, failed: state.failed,
+    quiet: state.heard ? Date.now() - state.heard : 0, view: state.view, views: state.views,
+    after: part.at(-1)?.n ?? after, more: waiting.length > part.length, entries: part,
+  };
+};
+
+export const chatControls = { chat };

@@ -400,11 +400,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private suspend fun react(now: Live, signal: SessionSignal) {
         if (live !== now) return
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified) (if (signal.context == PLAYER) now.playing else now.main).lost()
+            // The chat belongs to nobody, so it proves nothing about the account.
+            is SessionSignal.Account -> if (!signal.verified && signal.context != CHAT) (if (signal.context == PLAYER) now.playing else now.main).lost()
             is SessionSignal.Website -> {
                 // Both pages share one browser profile, so either can change the account of the other.
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
-                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null } }
+                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) }
                 now.visits++
                 if (signal.visible) { if (desk != null) hide() }
                 else if (now.asked && signal.context == MAIN) returned(now)
@@ -501,8 +502,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
-    /** Cover the previous account before navigation can replace its document. */
-    fun website(path: String, title: String) {
+    /** Cover the previous account before navigation can replace its document. The [context] shows the page, and [going] runs once nothing speaks against it. */
+    fun website(path: String, title: String, context: String = MAIN, going: () -> Unit = {}) {
         val source = desk ?: return
         val now = source.live
         if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave", open = true) { switch(people.current) }
@@ -510,13 +511,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again", open = true)
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
+        going()
         source.player.pause()
         hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val opened = try {
-                current() && foreground && now.session.loadPath(MAIN, path) && current() && foreground &&
-                    now.session.showWebsite(MAIN, WebsiteSheet(title, "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
+                current() && foreground && (context != CHAT || source.chat.ready()) && now.session.loadPath(context, path) && current() && foreground &&
+                    now.session.showWebsite(context, WebsiteSheet(title, if (context == CHAT) "www.youtube.com" else "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false

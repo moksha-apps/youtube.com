@@ -28,7 +28,7 @@ internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValue
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
-enum class Panel { NONE, COMMENTS, TRANSCRIPT }
+enum class Panel { NONE, COMMENTS, TRANSCRIPT, CHAT }
 
 @Immutable data class Broadcast(val status: String, val startsAt: Long = 0)
 
@@ -547,7 +547,8 @@ class Player(private val desk: Desk) {
         if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) {
             if (now.live) {
-                panel = Panel.NONE
+                // The chat says by itself that it has ended.
+                if (panel != Panel.CHAT) panel = Panel.NONE
                 problem = if (now.broadcast?.status == "ended") "This live stream has ended" else "Live playback stopped"
             }
             else if (!it.optBoolean("previewEnded")) ended()

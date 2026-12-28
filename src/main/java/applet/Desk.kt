@@ -131,6 +131,8 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var holdSpeed by word("holdSpeed", "2")
     var timeout by word("timeout", "3")
     var mini by flag("mini", true)
+    var chatView by word("chatView", "top")
+    var chatTimes by flag("chatTimes", false)
     var breakMinutes by word("breakMinutes", "0")
     var limitMinutes by word("limitMinutes", "0")
     var bedtime by word("bedtime", "")
@@ -236,6 +238,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
     val player = Player(this)
+    val chat = Chat(this)
     val actions = Actions(this)
     /** The page's own opaque name for the account. Every write carries it, and the page refuses another. */
     private val myself = feeds.info("me")
@@ -490,6 +493,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class CommentOptions(val video: String, val comment: Comment) : Sheets
     data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
     data object Talk : Sheets
+    /** What the live chat shows. */
+    data object Chat : Sheets
     data class Save(val id: String) : Sheets
     data class Sifting(val page: Place.Page) : Sheets
     /** Links to other parts of YouTube, as title and path. */

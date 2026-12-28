@@ -35,6 +35,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
         Sheets.Captions -> CaptionsSheet(desk)
         Sheets.Audio -> AudioSheet(desk)
         Sheets.Sleep -> SleepSheet(desk)
+        Sheets.Chat -> ChatSheet(desk)
         Sheets.Create -> CreatorOptions(desk, create = true)
         Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {
