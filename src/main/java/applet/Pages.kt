@@ -1,6 +1,6 @@
 package applet
 
-import computer.nirvana.moksha.runtime.DebugControls
+import computer.nirvana.moksha.runtime.MokshaSettings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -87,7 +87,7 @@ private fun Paper(room: PaddingValues, content: @Composable ColumnScope.() -> Un
 fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settings, room: PaddingValues) = Paper(room) {
     val app = desk.app
     val prefs = desk.prefs
-    Group("Look") {
+    Group("Appearance") {
         for (theme in Theme.entries) Pick(theme.title, app.theme == theme) { app.theme = theme }
     }
     Group("Playback") {
@@ -97,7 +97,7 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(null, "Quality", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") { desk.sheet = Sheets.Preferred }
     }
     Group("Accessibility") {
-        Line(Glyph.SETTINGS, "App shortcuts") { DebugControls.showSettings(app.activity) }
+        Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(app.activity) }
     }
     Group("Shorts") {
         Line(null, "Show Shorts", "Off takes away the Shorts tab and every row of Shorts", prefs.shorts) { prefs.shorts = !prefs.shorts }

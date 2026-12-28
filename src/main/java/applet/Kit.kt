@@ -49,9 +49,9 @@ internal val Dark = Palette(true, Color(0xFF111114), Color(0xFF202025), Color(0x
     Color(0xFFFFABB2), Color(0xFF2B090E), Color(0xFFFFAC77), Color(0xFFE9BC56), Color(0xFF211506),
     Color(0xFF403039), Color(0xFF33333C), Color(0xFFB7B7C3), Color(0xFFFF999D), Color(0xFF35353D), Color(0x99000000))
 /** Moksha's own beige, maroon, orange and yellow. */
-internal val MokshaLight = Palette(false, Color(0xFFFDF6E3), Color(0xFFFFFBF0), Color(0xFFEEE8D5), Color(0xFF1E1419), Color(0xFF5E5157), Color(0xFFE0D9C3),
+internal val MokshaLight = Palette(false, Color.White, Color(0xFFFBF7EF), Color(0xFFF1E8DA), Color(0xFF1E1419), Color(0xFF65585E), Color(0x1F3C1828),
     Color(0xFF5E1A14), Color.White, Color(0xFFB5410F), Color(0xFFD9A441), Color(0xFF22100C),
-    Color(0xFFF2E1C8), Color(0xFFE9E0CB), Color(0xFF62544B), Color(0xFFA12222), Color(0xFFE8DDC3), Color(0x661E1419))
+    Color(0xFFF2E1C8), Color(0xFFE9E0CB), Color(0xFF62544B), Color(0xFFA0322F), Color(0xFFE9E1D1), Color(0x661E1419))
 
 private val palettes = staticCompositionLocalOf { Light }
 internal val colors: Palette @Composable get() = palettes.current

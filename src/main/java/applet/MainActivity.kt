@@ -44,7 +44,6 @@ class MainActivity : ComponentActivity() {
         stand = Stand(this, scope)
         app = App(this, scope) { stand }
         stand.app = app
-        app.night = night(resources.configuration)
         setContentView(stand)
         scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true) }.collect { (palette, black) -> paint(palette, black) } }
         stand.start()
@@ -94,12 +93,6 @@ class MainActivity : ComponentActivity() {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         app.desk?.player?.picture = isInPictureInPictureMode
     }
-
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        app.night = night(newConfig)
-    }
-    private fun night(from: Configuration) = from.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
 
     override fun onStart() {
         super.onStart()

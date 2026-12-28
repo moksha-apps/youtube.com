@@ -165,9 +165,15 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Define poll choices, scheduled time and private recipients. Restrict system playlist menus and complete chat sending, speech results, unlinking, feedback and non-video reports.
 - [ ] Validate creator actions, live, purchases, downloads, incognito, actual notifications, limits and offline behavior before claiming coverage.
 
+## Appearance and browser
+
+- [ ] Verify a fresh profile starts in Moksha theme. Switch to Classic Light and Classic Dark in Appearance and reopen each profile.
+- [ ] Open Moksha Settings on guest Home, during startup and after a failed load. Check browser availability without a companion.
+- [ ] With a matching companion already installed, switch engines, verify separate sign-ins, return to WebView and check recovery.
+
 ## Remaining verification
 
-- [ ] Open You, Settings, then App shortcuts under Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
+- [ ] Open You, Settings, then Moksha Settings under Accessibility with TalkBack enabled. Check the spoken labels, focus order and focus after closing the dialog.
 - [ ] With test data, start a diagnostic recording. Confirm the timer and Stop control stay visible across navigation, then stop and preview the report.
 - [ ] Delete the test report and reopen the menu. Confirm the report actions disappear.
 - [ ] Inspect the app icon in the Android launcher and confirm the artwork is centered and recognizable.

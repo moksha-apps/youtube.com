@@ -13,8 +13,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 
-enum class Theme(val title: String) { SYSTEM("Same as phone"), LIGHT("Light"), DARK("Dark"), MOKSHA("Moksha light");
-    companion object { fun named(name: String?) = entries.firstOrNull { it.name == name } ?: SYSTEM }
+enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark");
+    companion object { fun named(name: String?) = entries.firstOrNull { it.name == name } ?: MOKSHA }
 }
 
 /** What the window shows. [Open] is the only one with anybody's rows in it. */
@@ -57,8 +57,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         set(value) { desk?.prefs?.theme = value.name; wear(value) }
     /** Each account has its own look. The last one is kept, so that the next start opens with it. */
     private fun wear(value: Theme) { look.value = value; store.edit().putString("theme", value.name).apply() }
-    var night by mutableStateOf(false)
-    val palette: Palette get() = when (theme) { Theme.SYSTEM -> if (night) Dark else Light; Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
+    val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
     var state by mutableStateOf<State>(State.Opening(people.current))
         private set

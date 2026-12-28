@@ -83,6 +83,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             }
             if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
+            else if (rows.isEmpty() && page.path == "/") item("empty", whole) { StartSearch(desk) }
             else if (rows.isEmpty()) item("empty", whole) { Blank("Nothing here yet") }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
         }
@@ -111,7 +112,15 @@ internal fun withoutShorts(row: Entry): Entry? = when {
 }
 
 @Composable
-private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Column(Modifier.fillMaxSize().padding(room)) {
+private fun StartSearch(desk: Desk) {
+    Blank("Start with a search", "YouTube has no recommendations to show right now.") {
+        Action("Search videos", tone = Tone.MAIN) { desk.open(Place.Search()) }
+        if (desk.live.guest) Action("Sign in") { desk.app.add() }
+    }
+}
+
+@Composable
+private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
     Blank(when (page.path) { "/feed/subscriptions" -> "New videos from your channels"; else -> "Your history and playlists" }, "Sign in to see them here.") { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
     if (page.path == "/feed/library") Group(modifier = Modifier.padding(horizontal = Gutter)) { Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) } }
 }

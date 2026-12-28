@@ -22,6 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import computer.nirvana.moksha.runtime.MokshaSettings
 
 internal val TopHeight = 56.dp
 
@@ -99,6 +100,7 @@ private fun TopBar(desk: Desk, place: Place) {
         if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
         Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 24, weight = FontWeight.Bold, lines = 1)
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
+        if (!desk.deep && desk.live.guest) BrowserSettings(desk.app)
         if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }
     }
 }
@@ -191,14 +193,12 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
 fun Cover(app: App) {
     val frame = LocalFrame.current
     Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
+        Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(if (app.state is State.Opening) "Home" else "YouTube", Modifier.weight(1f), 24, weight = FontWeight.Bold)
+            BrowserSettings(app)
+        }
         when (val state = app.state) {
-            is State.Opening -> {
-                Row(Modifier.fillMaxWidth().height(TopHeight).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-                    Label("Home", Modifier.weight(1f), 24, weight = FontWeight.Bold)
-                    Face(state.person)
-                }
-                CardBones(3)
-            }
+            is State.Opening -> CardBones(3)
             is State.SigningIn -> Middle("Sign in with Google", "Google's own page opens here. This applet never sees your password.") {
                 if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
                 Others(app, state.person)
@@ -214,6 +214,11 @@ fun Cover(app: App) {
             is State.Open -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
         }
     }
+}
+
+@Composable
+private fun BrowserSettings(app: App) {
+    IconButton(Glyph.SETTINGS, "Moksha Settings", room = 48.dp) { MokshaSettings.show(app.activity) }
 }
 
 @Composable

@@ -47,7 +47,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
         override fun component1() = value
         override fun component2(): (String) -> Unit = { value = it }
     }
-    var theme by word("theme", "SYSTEM")
+    var theme by word("theme", Theme.MOKSHA.name)
     var shorts by flag("shorts", true)
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
