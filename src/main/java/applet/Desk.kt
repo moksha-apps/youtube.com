@@ -205,12 +205,12 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; store.edit().putLong("seen ${digest(channel)}", it).apply() } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
     fun draft(key: String): String? = store.getString(key, null).let { kept -> if (kept.isNullOrEmpty()) "" else runCatching { vault.unlock(kept) }.getOrNull() }
-    fun saveDraft(key: String, text: String): Boolean = runCatching {
+    /** Waits for the disk, so it runs away from the screen. False when the text is not kept. */
+    suspend fun saveDraft(key: String, text: String): Boolean = withContext(Dispatchers.IO) { runCatching {
         val edit = store.edit()
         if (text.isEmpty()) edit.remove(key) else edit.putString(key, vault.lock(text))
-        edit.apply()
-        true
-    }.getOrDefault(false)
+        edit.commit()
+    }.getOrDefault(false) }
 
     fun searched(text: String) = past(recentQueries(listOf(text) + searches))
     fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
@@ -250,6 +250,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
+    /** What is being written stays with the account, so a page, a sheet or another account in between does not lose it. */
+    val drafts = app.drafts.getOrPut(App.settings(owner, live.person.handle)) { Drafts(prefs, app.scope) }
     val player = Player(this)
     val chat = Chat(this)
     val actions = Actions(this)
@@ -304,6 +306,16 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     /** The menu or choice shown over everything. */
     var sheet by mutableStateOf<Sheets?>(null)
+    /**
+     * The person closes the sheet. A draft in sight that this phone cannot keep stays open and says so, with a way to try
+     * again and one to discard it.
+     */
+    fun dismiss() {
+        val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
+        if (draft == null || draft.shut || draft.text.isEmpty() || !draft.unkept) { sheet = null; return }
+        val asked = sheet
+        scope.launch { if (draft.store() && sheet === asked) sheet = null }
+    }
 
     fun show(next: Tab) {
         if (next == tab) { if (stacks.getValue(tab).isNotEmpty()) stacks.getValue(tab).clear() else top++ ; return }
@@ -452,6 +464,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     fun close() {
         prefs.saveTime()
+        drafts.flush()
         player.close()
         scope.cancel()
         images.trim()

@@ -201,39 +201,29 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         SheetTitle("Draft unavailable", "Return to this video with the same account.")
         return
     }
-    val key = remember(draft) { draftKey(draft.video, draft.parent) }
-    var kept by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
-    if (kept == null) {
-        var unsaved by remember(key) { mutableStateOf(false) }
-        SheetTitle("This draft could not be opened", if (unsaved) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
+    val scope = rememberCoroutineScope()
+    val it = remember(draft.video, draft.parent) { desk.drafts.of(draft.video, draft.parent) }
+    if (it.shut) {
+        SheetTitle("This draft could not be opened", if (it.failed) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
         return Row(Modifier.padding(Gutter, 10.dp), Arrangement.spacedBy(8.dp)) {
-            Action("Try again", tone = Tone.MAIN) { unsaved = false; kept = desk.prefs.draft(key) }
-            Action("Discard draft", tone = Tone.DANGER) { if (desk.prefs.saveDraft(key, "")) kept = "" else unsaved = true }
+            Action("Try again", tone = Tone.MAIN) { it.again() }
+            Action("Discard draft", tone = Tone.DANGER) { scope.launch { it.discard() } }
         }
     }
-    var text by remember(key) { mutableStateOf(kept.orEmpty()) }
-    var dirty by remember(key) { mutableStateOf(false) }
-    var failed by remember(key) { mutableStateOf(false) }
-    var discard by remember(key) { mutableStateOf(false) }
-    fun save() {
-        if (dirty && desk.app.desk === desk) {
-            failed = !desk.prefs.saveDraft(key, text)
-            dirty = failed
-        }
-    }
-    LaunchedEffect(key, text) { delay(350); save() }
-    DisposableEffect(key) { onDispose { save() } }
+    val text = it.text
+    val failed = it.failed
+    var discard by remember(it) { mutableStateOf(false) }
     val reply = draft.parent.isNotEmpty()
-    var long by remember(key) { mutableStateOf(false) }
-    fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { text = next; dirty = true; discard = false } }
-    fun post() {
-        if (desk.live.main.held.value?.owner != desk.owner || desk.live.playing.held.value?.owner != desk.owner ||
-            desk.player.id != draft.video || desk.app.desk !== desk || desk.app.checking) return
-        save()
-        if (failed || !desk.copy("Draft", text, "")) return
+    var long by remember(it) { mutableStateOf(false) }
+    fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }
+    fun mine() = desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner &&
+        desk.player.id == draft.video && desk.app.desk === desk && !desk.app.checking && desk.sheet == draft
+    // The copy goes out only once the text is safe here, and only if everything still is as it was at the press.
+    fun post() { scope.launch {
+        if (!mine() || !it.store() || !mine() || !desk.copy("Draft", it.text, "")) return@launch
         desk.sheet = null
         desk.app.website(path, if (reply) "Reply" else "Comment")
-    }
+    } }
     Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(desk.face, size = 28.dp)
         Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = 1)
@@ -244,15 +234,16 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
             Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", lines = 9, high = 88.dp)
-        Label(if (failed) "This draft could not be saved." else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
+        Label(if (failed) "This phone could not save the draft. It stays here until it is saved or you discard it." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
             Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {
             Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Keep") { discard = false }
-                Action("Discard", tone = Tone.DANGER) { text = ""; dirty = true; save(); if (!failed) desk.sheet = null }
+                Action("Discard", tone = Tone.DANGER) { scope.launch { if (it.discard()) desk.sheet = null else discard = false } }
             }
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }
             IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
             IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty()) { discard = true }
             Spacer(Modifier.weight(1f))

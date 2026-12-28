@@ -7,7 +7,7 @@ import androidx.compose.ui.unit.dp
 
 /** Every menu. Each closes before what it chose begins. */
 @Composable
-fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sheet = null }, { if (desk.sheet == Sheets.Talk && desk.player.thread != null) desk.player.thread = null else desk.sheet = null }, { Said(desk.app, desk) }) { sheet ->
+fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dismiss, { if (desk.sheet == Sheets.Talk && desk.player.thread != null) desk.player.thread = null else desk.dismiss() }, { Said(desk.app, desk) }) { sheet ->
     val player = desk.player
     val close = { desk.sheet = null }
     when (sheet) {

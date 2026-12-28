@@ -210,6 +210,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.scope.launch { signIn(now) }
     }
 
+    /** By account and channel. What the disk did not take yet waits here, also while somebody else is open. */
+    internal val drafts = HashMap<String, Drafts>()
+
     /** Forgets an account on this phone. Nothing changes at Google. */
     fun remove(person: Person) {
         if (!people.remove(person)) return tell("This phone could not remove the account", open = true)
@@ -221,6 +224,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (last != null) { leaving?.cancel(); (people.all.firstOrNull() ?: Person.GUEST).let { people.current = it; enter(it) } }
         scope.launch {
             // What is still open would write again what is erased here.
+            for (owner in owners(person.handle)) drafts.remove(settings(owner, person.handle))?.end()
             val closed = last == null || withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
             pictures.forEach { it.close() }
             // Both are tried again at the next start, before the browser has opened any profile.
@@ -230,9 +234,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
-    private suspend fun erase(handle: String): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun erase(handle: String): Boolean {
+        for (owner in owners(handle)) drafts.remove(settings(owner, handle))?.end()
+        return withContext(Dispatchers.IO) { files(handle) }
+    }
+    private fun files(handle: String): Boolean {
         val kept = owners(handle).flatMap { listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
-        Images.erase(activity.cacheDir, face(handle)) && kept.all { it }
+        return Images.erase(activity.cacheDir, face(handle)) && kept.all { it }
     }
 
     /** The scopes that were ever used in a profile: one for each channel. */
@@ -516,7 +524,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             if (shown && !proof.resting && (desk != null || now.waiting && proof === now.main) && (proof === now.main || stand().playerHeld)) proof.lost()
         }
         if (shown) desk?.player?.woken()
-        else { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
+        else { desk?.drafts?.flush(); desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
     /** Cover the previous account before navigation can replace its document. The [context] shows the page, and [going] runs once nothing speaks against it. */
