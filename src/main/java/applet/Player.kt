@@ -411,6 +411,22 @@ class Player(private val desk: Desk) {
     }
 
     fun again() = begin(id, path, seed, true)
+    /** Loads the page that plays once more, since it did not say whose it is. The video goes on only if it was going on. */
+    fun reprove() {
+        val again = path
+        if (id.isEmpty() || !mountedState || starting?.isActive == true) return
+        val at = if (now.id == id && !now.live && !now.ad && now.state != "ended") now.time() else 0.0
+        if (at > 5) resume = id to at
+        reproving?.cancel()
+        reproving = desk.scope.launch {
+            val turn = turn
+            load(again)
+            if (path != again) return@launch
+            if (!runs && turn == this@Player.turn) hush()
+            live.playing.lost()
+        }
+    }
+    private var reproving: Job? = null
 
     /** The page that plays, at [path]. The address says which page it is, since one that never loaded has not kept that. YouTube sends `/shorts/` alone elsewhere, so that is asked for afterwards. */
     private suspend fun load(path: String) = try { live.session.loadPath(PLAYER, if (path == "/shorts/") "/feed/library?$ROLE" else path + (if ('?' in path) "&" else "?") + ROLE) } catch (_: ClientFailure) { false }

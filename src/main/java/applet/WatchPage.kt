@@ -48,6 +48,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Night.page))
         Spacer(Modifier.fillMaxWidth().height(px(rest.height)).background(Color.Black))
+        PlayerStuck(desk)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             if (lost) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Blank("This video isn't available", "It may be private, removed or blocked where you are.", Art.STILL) {

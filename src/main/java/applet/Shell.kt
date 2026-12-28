@@ -155,8 +155,21 @@ private const val SLOW_OFFLINE = 2_000L
 @Composable
 private fun Stuck(desk: Desk) {
     val app = desk.app
-    val offline = app.reach.offline
-    val waits = !desk.proven && app.foreground && !app.checking && !desk.live.website
+    Unproven(desk, !desk.proven && app.foreground && !app.checking && !desk.live.website, { app.prove() }) { Others(app, desk.live.person) }
+}
+
+/** The page that plays is proven by itself, so it waits and is asked again by itself, whatever the page behind it says. */
+@Composable
+internal fun PlayerStuck(desk: Desk) {
+    val player = desk.player
+    // A video that does not load says so in its own place and has its own button.
+    val own = desk.live.playing.now?.owner == desk.owner || player.problem.isNotEmpty() || player.id.isEmpty()
+    Unproven(desk, !own && desk.app.foreground && !player.away && !desk.live.website, { player.reprove() })
+}
+
+@Composable
+private fun Unproven(desk: Desk, waits: Boolean, again: () -> Unit, more: @Composable RowScope.() -> Unit = {}) {
+    val offline = desk.app.reach.offline
     var tries by remember(desk) { mutableIntStateOf(0) }
     var stuck by remember(desk) { mutableStateOf(false) }
     LaunchedEffect(desk, waits, tries, offline) { stuck = false; if (waits) { delay(if (offline) SLOW_OFFLINE else SLOW); stuck = true } }
@@ -165,7 +178,7 @@ private fun Stuck(desk: Desk) {
         desk.live.guest -> "YouTube is taking a while to answer."
         else -> "YouTube has not said whose page this is, so what belongs to your account is hidden."
     }, if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
-        Action("Try again", tone = Tone.PLAIN, small = true) { tries++; app.prove() }
-        Others(app, desk.live.person)
+        Action("Try again", tone = Tone.PLAIN, small = true) { tries++; again() }
+        more()
     }
 }

@@ -61,6 +61,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
             Passed(player, Modifier.align(Alignment.BottomCenter))
         }
         ShortsBar(desk, frame, !plain)
+        Column(Modifier.padding(top = px(frame.top) + TopHeight)) { PlayerStuck(desk) }
         if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + TopHeight).background(Shade, Corner).padding(horizontal = 12.dp, vertical = 8.dp), 13, Night.ink)
         if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Night.ink, size = 44.dp) } }
         if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {

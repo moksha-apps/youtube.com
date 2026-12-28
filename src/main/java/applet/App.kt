@@ -182,13 +182,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     private fun known(person: Person) = people.all.any { it.handle == person.handle }
     fun retry() = attempt.let { enter(it.person, it.adding) }
-    /** Asks again whose page is there, without closing what is open. A page that failed to load can say nothing, so it is loaded again. */
+    /** Asks the first page again whose it is, without closing what is open. A page that failed to load can say nothing, so it is loaded again. The page that plays has [Player.reprove]. */
     fun prove() {
         val now = live ?: return
         now.scope.launch {
             reload(now)
             now.main.lost()
-            if (stand().playerHeld && now.playing.now == null) now.playing.lost()
         }
     }
     /** Watching goes on as a guest. Nothing of the account shows until it is proven again. */

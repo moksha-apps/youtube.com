@@ -57,7 +57,7 @@ private fun ColumnScope.Waiting(app: App, person: Person) {
     val offline = app.reach.offline
     Notice(offline || slow, if (offline) "You're offline. YouTube opens when the connection is back." else "YouTube is taking a while. It opens here as soon as it answers.",
         if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
-        if (!offline) Action("Try again", tone = Tone.PLAIN, small = true) { slow = false; app.retry() }
+        Action("Try again", tone = Tone.PLAIN, small = true) { slow = false; app.retry() }
         Others(app, person)
     }
     CardBones(3)
