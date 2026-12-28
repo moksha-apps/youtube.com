@@ -100,11 +100,11 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 else if (!desk.live.person.privateViewing) Line(Glyph.WEB, "All search filters on YouTube") { desk.app.website(page.path, page.title) }
             }
             if (page.hasTools && list.known) item("tools", whole) { CollectionTools(page, all, shorts) }
-            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
+            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { _, row ->
                 if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.again && rows.size == 1) StartSearch(desk)
                 else if (row is Remark && row.again) Blank(row.title, row.text) {
                     if (list.loading) Spinner() else Action("Refresh", tone = Tone.MAIN) { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
-                } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { if (row is Playlist && page.path == "/") PlaylistCard(desk, row) else Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() } }
+                } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { if (row is Playlist && page.path == "/") PlaylistCard(desk, row) else Row(desk, row, compact) }
             }
             if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
@@ -123,6 +123,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         }
     }
 }
+
+internal fun Place.Page.playbackList(id: String): String =
+    if (filtering || order != "YouTube order") "" else id
 
 private val Place.Page.filtering get() = filter != "All" || query.isNotBlank() || channel.isNotEmpty()
 private val recentUpload = Regex("(?i)(?:streamed |premiered )?[0-9]+ (?:second|minute|hour)s? ago")
@@ -329,7 +332,7 @@ fun Chips(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) = LazyRow(Mod
 // ---- Rows -----------------------------------------------------------------
 
 @Composable
-fun Row(desk: Desk, row: Entry, compact: Boolean, after: () -> List<Video> = { emptyList() }) = when (row) {
+fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
     is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
     is ShortVideo -> ShortCard(desk, row, Modifier.padding(2.dp).fillMaxWidth())
     is Playlist -> PlaylistRow(desk, row)
@@ -669,9 +672,9 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         if (maker.isNotEmpty() && by.isNotEmpty()) Label(by, Modifier.clickable(role = Role.Button) { desk.follow(maker, by) }.padding(vertical = 6.dp), 14, accent, weight = FontWeight.Medium)
         Label(listOf(if (maker.isEmpty()) by else "", head.optString("count"), head.optString("privacy").replaceFirstChar(Char::uppercase)).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 4.dp), 13, muted)
         if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(top = 8.dp), 14, lines = 3)
-        if (videos.isNotEmpty()) Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
-            val id = head.optString("id")
-            Action("Play all", Modifier.weight(1f), Tone.MAIN) { desk.playAll(videos, id) }
+        if (videos.any { !it.unavailable }) Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {
+            val id = page.playbackList(head.optString("id"))
+            Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN) { desk.playAll(videos, id) }
             Action("Shuffle", Modifier.weight(1f)) { desk.playAll(videos.shuffled(), "") }
         }
         val id = head.optString("id")

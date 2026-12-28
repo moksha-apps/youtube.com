@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
-import { audioTracks, playerControls } from '../site/player.ts';
+import { audioTracks, opened, playerControls } from '../site/player.ts';
 import { readWatch, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
@@ -141,4 +141,17 @@ test('a Home preview must be an offered animated thumbnail for the same video', 
   assert.equal(previewFor(id, offered(address.replace('i.ytimg.com', 'example.invalid'))), '');
   assert.equal(previewFor(id, offered(address.replace('.webp', '.mp4'))), '');
   assert.equal(previewFor(id, {}), '');
+});
+
+test('the same video in a different playlist requires a new player page', t => {
+  const id = 'AAAAAAAAAAA';
+  const path = '/watch?v=' + id;
+  globalThis.location = new URL('https://example.invalid' + path + '&list=one');
+  t.after(() => { delete globalThis.location; });
+  assert.equal(opened(path + '&list=one', id), true);
+  assert.equal(opened(path + '&list=two', id), false);
+  assert.equal(opened(path, id), false);
+  globalThis.location = new URL('https://example.invalid' + path);
+  assert.equal(opened(path, id), true);
+  assert.equal(opened('/shorts/' + id, id), false);
 });

@@ -22,6 +22,9 @@ internal fun <T : Any> MutableList<T>.consumeThrough(at: Int, current: T?, repea
     }
 }
 
+private val playlistParameter = Regex("[?&]list=([a-zA-Z0-9_-]+)(?:&|$)")
+internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValues?.get(1).orEmpty()
+
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
@@ -106,6 +109,14 @@ class Player(private val desk: Desk) {
             queue.add(0, it)
         }
         follow(item)
+    }
+
+    fun startList(first: Video, rest: List<Video>) {
+        previous.clear()
+        repeatVideo = false
+        editQueue { clear() }
+        queue.addAll(rest)
+        play(first)
     }
 
     fun editQueue(edit: MutableList<Video>.() -> Unit) {
@@ -285,7 +296,8 @@ class Player(private val desk: Desk) {
         counting?.cancel(); pausing?.cancel()
         countdown = null; halted = false
         // The website shows a Short in another page than the same video opened from a list.
-        val same = next.isNotEmpty() && next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/")
+        val same = next.isNotEmpty() && next == id && now.id == next && path.startsWith("/shorts/") == this.path.startsWith("/shorts/") &&
+            playlistId(path) == playlistId(this.path)
         val lost = cut || problem == FAR
         val anew = lost || problem == LATE || problem == "none"
         // The clock of a page that is gone has stopped.
@@ -495,8 +507,14 @@ class Player(private val desk: Desk) {
         ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
     private fun ofList() = playlist
+    // One video may belong to several playlists. Ignore cached details from the previous list.
+    val activeList by derivedStateOf {
+        val requested = playlistId(path)
+        if (requested.isEmpty()) null else about.value?.optJSONObject("list")?.takeIf { it.optString("id") == requested }
+    }
+
     private val playlist by derivedStateOf {
-        val list = about.value?.optJSONObject("list") ?: return@derivedStateOf null
+        val list = activeList ?: return@derivedStateOf null
         val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
         val indicated = list.optInt("at", -1)
         items to if (items.getOrNull(indicated)?.id == id) indicated else items.indexOfFirst { it.id == id }

@@ -49,7 +49,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 item("owner") { Owner(desk, value) }
                 item("buttons") { Buttons(desk, value) }
                 item("talk") { Talk(desk, value) }
-                if (player.queue.isNotEmpty() || value?.optJSONObject("list") != null) item("queue") { UpNext(desk, value) }
+                if (player.queue.isNotEmpty() || player.activeList != null) item("queue") { UpNext(desk) }
                 item("gap") { Spacer(Modifier.height(10.dp)) }
                 if (channel.isNotBlank() && related.known) item("source") {
                     Chips(listOf("All suggestions" to !channelOnly, "From this channel" to channelOnly)) { channelOnly = it == 1 }
@@ -86,7 +86,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                         Panel.ABOUT -> About(desk, value)
                         Panel.CHAPTERS -> Chapters(desk, value)
                         Panel.TRANSCRIPT -> Transcript(desk)
-                        Panel.QUEUE -> Queue(desk, value)
+                        Panel.QUEUE -> Queue(desk)
                         // The website's own chat lies over this. See Stand.
                         Panel.CHAT -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
                         else -> Comments(desk, value)
@@ -181,8 +181,8 @@ private fun TalkRow(name: String, count: String = "", remark: String = "", press
     }
 
 @Composable
-private fun UpNext(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-    val list = value?.optJSONObject("list")?.optString("title").orEmpty()
+private fun UpNext(desk: Desk) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+    val list = desk.player.activeList?.optString("title").orEmpty()
     val next = desk.player.next()
     Icon(Glyph.QUEUE, color = muted, size = 20.dp)
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -266,9 +266,9 @@ private fun Chapters(desk: Desk, value: JSONObject?) {
 }
 
 @Composable
-private fun Queue(desk: Desk, value: JSONObject?) {
+private fun Queue(desk: Desk) {
     val player = desk.player
-    val list = value?.optJSONObject("list")
+    val list = player.activeList
     val state = rememberLazyListState()
     val queue = player.queue.toList()
     var target by remember(queue) { mutableIntStateOf(-1) }

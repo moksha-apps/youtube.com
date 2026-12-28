@@ -1,7 +1,7 @@
 import type { Control, PageRuntime } from '@moksha/page';
 import { go } from './browse.ts';
 import { info } from './store.ts';
-import { isVideo, text, type Json } from './values.ts';
+import { isVideo, listIn, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
 const WANTED = 'moksha-wanted';
@@ -172,11 +172,12 @@ function move() {
 }
 
 /** Whether the page has this video open in the way the address asks for. The same video can be a Short and a common one. */
-const opened = (path: string, id: string) => current() === id && isShort() === path.startsWith('/shorts/');
+export const opened = (path: string, id: string) => current() === id && isShort() === path.startsWith('/shorts/')
+  && listIn(location.href) === listIn(path);
 
 /** A move that led nowhere is made again as a page of its own, twice at most. */
 function persist() {
-  if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (current() !== wanted.id || snapshot().state === 'opening')) move();
+  if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (!opened(wanted.path, wanted.id) || snapshot().state === 'opening')) move();
 }
 
 /** With Autoplay on, the website counts down to its own next video. The app asks that itself, so only this one countdown is cancelled. */
@@ -307,7 +308,8 @@ export const playerControls = {
     if (heard === id) heard = '';
     arrived = false;
     leaving = false;
-    const failed = opened(path, id ?? '') && (again === true || snapshot().state === 'failed');
+    const changedList = current() === id && listIn(location.href) !== listIn(path);
+    const failed = changedList || opened(path, id ?? '') && (again === true || snapshot().state === 'failed');
     want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     leaving = failed;
     if (failed || !opened(path, id ?? '')) move();

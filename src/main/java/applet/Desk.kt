@@ -275,9 +275,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
     fun playAll(videos: List<Video>, list: String) {
         val first = videos.firstOrNull { !it.unavailable } ?: return
-        player.editQueue { clear() }
-        if (list.isEmpty()) player.queue.addAll(videos.filterNot { it.unavailable }.drop(1).map { it.copy(set = "") })
-        player.play(first.copy(set = list))
+        val rest = if (list.isEmpty()) videos.filterNot { it.unavailable }.drop(1).map { it.copy(set = "") } else emptyList()
+        player.startList(first.copy(set = list), rest)
     }
 
     fun close() {

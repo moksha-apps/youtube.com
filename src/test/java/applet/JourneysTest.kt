@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun filteredPlaylistsUseTheVisibleOrderUntilReset() {
+        val page = Place.Page("/playlist?list=PL-one")
+        assertEquals("PL-one", page.playbackList("PL-one"))
+        page.order = "Reverse"
+        assertEquals("", page.playbackList("PL-one"))
+        page.query = "Demo"
+        page.order = "YouTube order"
+        assertEquals("", page.playbackList("PL-one"))
+        page.query = ""
+        assertEquals("PL-one", page.playbackList("PL-one"))
+        assertEquals("PL-one", playlistId("/watch?v=AAAAAAAAAAA&list=PL-one&index=1"))
+        assertEquals("", playlistId("/watch?v=AAAAAAAAAAA"))
+    }
+
     @Test fun previewRestrictionsOverrideTheNetworkChoice() {
         assertTrue(allowPreview("Always", false, false, false))
         assertTrue(allowPreview("Wi-Fi only", true, false, false))

@@ -61,7 +61,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Check the current video, remaining time, shuffle, repeat, move up or down, remove and confirmed clear.
 - [ ] Drag a queue handle between visible rows, cancel a drag and check the move buttons with a screen reader.
 - [ ] Let the next video play, or stop it.
-- [ ] Play a playlist.
+- [ ] Start the same video in two different playlists and verify the queue uses the current list.
+- [ ] Filter or sort a playlist and tap Play shown. Check the order, unavailable rows and return to YouTube order.
 - [ ] Play on a TV.
 
 ## 7. Live and scheduled viewing
