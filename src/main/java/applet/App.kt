@@ -13,6 +13,8 @@ import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 
 enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark");
@@ -49,6 +51,8 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
     internal var admitted = false
     /** Counts how often the website came to the front, so that a check of an earlier visit does not end a later one. */
     internal var visits = 0
+    /** Its page has said who it is for, or is only slow, and the proof is still to come. */
+    internal var waiting = false
     /** Another account or channel is there now, so this session is on its way out. */
     internal var over = false
 }
@@ -58,6 +62,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
 class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
     private val store = activity.getSharedPreferences("app", Context.MODE_PRIVATE)
     val people = People(activity)
+    val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
         get() = look.value
@@ -194,23 +199,50 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         stand().clear()
         last?.session?.close()
         opening = scope.launch {
-            var opened: Session? = null
-            try {
-                withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
-                opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
-                val now = Live(opened, person, scope)
-                live = now
-                opened.onSignal { signal -> now.scope.launch { react(now, signal) } }
-                stand().hold(now)
-                now.scope.launch { opened.follow(MAIN, "session") { now.phase.value = it.optString("phase", "pending") } }
-                now.scope.launch { settle(now, adding) }
-                now.scope.launch { combine(now.main.held, now.phase) { held, phase -> held to phase }.collect { (held, phase) -> judge(now, held, phase) } }
-                opened.failure.collect { if (it != null) { Log.w("applet", "session ended ${it.code}"); broken(now) } }
-            } catch (cancelled: CancellationException) { throw cancelled }
+            withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
+            try { connect(person, adding) }
+            catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 Log.w("applet", "session did not open", failure)
-                opened?.close()
                 state = State.Broken(person)
+            }
+        }
+    }
+
+    /** Opens a session and stays with it. A phone that is only slow to start its browser gets another try, for as long as the person waits. */
+    private suspend fun connect(person: Person, adding: Boolean) {
+        var pause = 500L
+        while (true) {
+            var opened: Session? = null
+            try {
+                opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
+                val session = opened
+                val now = Live(session, person, scope)
+                live = now
+                session.onSignal { signal -> now.scope.launch { react(now, signal) } }
+                stand().hold(now)
+                now.scope.launch { session.follow(MAIN, "session") { now.phase.value = it.optString("phase", "pending") } }
+                now.scope.launch { settle(now, adding) }
+                now.scope.launch { combine(now.main.held, now.phase) { held, phase -> held to phase }.collect { (held, phase) -> judge(now, held, phase) } }
+                session.failure.collect {
+                    if (it != null) {
+                        Log.w("applet", "session ended ${it.code}")
+                        if (it.code in slow && !now.admitted && !now.asked && !now.over) throw it
+                        broken(now)
+                    }
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (failure: Exception) {
+                live?.scope?.cancel()
+                live = null
+                stand().clear()
+                opened?.close()
+                if (failure !is ClientFailure || failure.code !in slow) throw failure
+                Log.w("applet", "session opens again after ${failure.code}")
+                withTimeoutOrNull(5_000) { while (opened?.closed == false) delay(20) }
+                snapshotFlow { foreground }.first { it }
+                delay(pause)
+                pause = (pause * 2).coerceAtMost(8_000)
             }
         }
     }
@@ -239,14 +271,41 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else if (held != null) admit(now, held.owner)
     }
 
-    /** Waits until the page knows who it is for, and then opens that person's things or asks them to sign in. */
+    /**
+     * Waits until the page knows who it is for, and then opens that person's things or asks them to sign in. A slow
+     * page is not a broken one: it is waited for, and now and then loaded again, until it answers.
+     */
     private suspend fun settle(now: Live, adding: Boolean) {
-        var phase: String? = null
-        // YouTube sometimes asks something first, and the person may take their time to answer.
-        while (phase == null) { phase = withTimeoutOrNull(45_000) { now.phase.first { it != "pending" } }; if (phase == null && !now.website) return broken(now) }
+        val phase = patient(now) { now.phase.first { it != "pending" } }
+        if (live !== now || now.over) return
         if (phase == "guest" && !now.person.guest) {
             if (adding) { state = State.SigningIn(now.person); signIn(now) } else state = State.Expired(now.person)
-        } else if (owner(now.main) == null && live === now && !now.website) broken(now)
+            return
+        }
+        // [judge] opens the desk as soon as the proof is there.
+        now.waiting = true
+        now.main.lost()
+        patient(now) { now.main.held.first { it != null } }
+        now.waiting = false
+    }
+
+    /** Waits for [ready]. The page is loaded again when the network returns, and after a minute without an answer, then after longer ones. */
+    private suspend fun <T : Any> patient(now: Live, ready: suspend () -> T?): T? = coroutineScope {
+        val back = launch { snapshotFlow { reach.offline }.drop(1).filter { !it }.collect { reload(now) } }
+        var wait = 60_000L
+        var found: T? = null
+        while (found == null) {
+            found = withTimeoutOrNull(wait) { ready() }
+            if (found == null) { reload(now); wait = (wait * 2).coerceAtMost(240_000) }
+        }
+        back.cancel()
+        found
+    }
+
+    /** Loads the first page again, unless the person has the website in front or the applet is out of sight. */
+    private suspend fun reload(now: Live) {
+        if (live !== now || now.over || !foreground || now.website || now.asked) return
+        try { now.session.loadPath(MAIN, "/") } catch (failure: ClientFailure) { Log.w("applet", "page did not load again ${failure.code}") }
     }
 
     /** Google's own pages, in front, in a profile that nobody else uses. */
@@ -304,7 +363,6 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (live !== now || now.over || now.visits != visit) return
         // Signed out there, which has its own answer.
         if (desk == null) return
-        if (owner == null || plays == null) return broken(now)
         if (plays != owner) return enter(now.person)
         if (desk?.owner == owner) { checking = false; return }
         // Somebody else is there now, and [judge] opens their things as soon as the page has said so.
@@ -312,23 +370,20 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (live === now && now.visits == visit && checking && desk != null) broken(now)
     }
 
-    /** Nothing can be proven while the applet is hidden, so that time does not count. */
-    private suspend fun owner(proof: Proof): String? {
-        while (true) { proof.take()?.let { return it.owner }; if (!proof.resting) return null; delay(300) }
+    /** Whose page it is, however long that takes. Nothing can be proven while the applet is hidden. */
+    private suspend fun owner(proof: Proof): String {
+        while (true) { proof.take()?.let { return it.owner }; delay(300) }
     }
 
     /** Back from Google's pages. The person has signed in, or has changed their mind. */
     private suspend fun returned(now: Live) {
         now.asked = false
         delay(400)
-        val phase = withTimeoutOrNull(25_000) {
-            var last = now.phase.first { it != "pending" }
-            // The page that was there before still says nobody is signed in, until the new one has loaded.
-            for (turn in 1..12) { if (last == "ready") break; delay(500); last = now.phase.first { it != "pending" } }
-            last
-        }
+        var phase = now.phase.first { it != "pending" }
+        // The page that was there before still says nobody is signed in, until the new one has loaded.
+        for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = now.phase.first { it != "pending" } }
         if (live !== now) return
-        if (phase == "ready") { if (owner(now.main) == null) broken(now) else now.session.flushProfile(); return }
+        if (phase == "ready") { owner(now.main); now.session.flushProfile(); return }
         if (people.all.none { it.handle == now.person.handle }) enter(before) else state = State.Expired(now.person)
     }
 
@@ -362,7 +417,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                     if (name.isNotEmpty() && !person.guest) people.keep(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar")))
                 }
             }
-            delay(3_500)
+            // The name and picture of a new account are on this page. The first rows are not kept waiting for it.
+            if (person.guest || person.name.isNotEmpty()) return@launch
+            snapshotFlow { next.feeds.list("/").known }.first { it }
+            delay(1_500)
             next.load(Place.Page("/feed/library"))
         }
     }
@@ -372,10 +430,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     fun visible(shown: Boolean) {
         foreground = shown
+        if (shown && state is State.Broken) return retry()
         val now = live ?: return
         for (proof in listOf(now.main, now.playing)) {
             proof.resting = !shown || proof === now.main && now.website
-            if (shown && !proof.resting && desk != null && (proof === now.main || stand().playerHeld)) proof.lost()
+            if (shown && !proof.resting && (desk != null || now.waiting && proof === now.main) && (proof === now.main || stand().playerHeld)) proof.lost()
         }
         if (shown) desk?.player?.woken()
         else { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
@@ -431,9 +490,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** Ends what is open before the window goes. */
-    fun end() { desk?.close(); live?.session?.close(); live = null }
+    fun end() { reach.end(); desk?.close(); live?.session?.close(); live = null }
 
     companion object {
+        /** What a slow phone or a slow network causes, and time cures. */
+        private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
         /** Once in each process. */
         private var first = true
