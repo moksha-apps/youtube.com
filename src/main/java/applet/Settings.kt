@@ -40,7 +40,7 @@ fun SettingsScreen(desk: Desk, place: Place.Settings, room: PaddingValues) = Pap
     when (place.part) {
         Part.MAIN -> AllSettings(desk)
         Part.ACCOUNT -> AccountSettings(desk)
-        Part.TIME -> TimeSettings(desk)
+        Part.TIME -> Veil(!desk.proven, lines = true) { Column { TimeSettings(desk) } }
         Part.PLAYBACK -> PlaybackSettings(desk)
         Part.QUALITY -> QualitySettings(desk.prefs)
         Part.DATA -> DataSettings(desk.prefs)
@@ -130,6 +130,10 @@ private fun minutes(kept: String, offered: List<Pair<String, String>>) = offered
 @Composable
 private fun TimeSettings(desk: Desk) {
     val prefs = desk.prefs
+    // Android's own clock is a window above all this, so it is taken away by hand.
+    val clock = remember { mutableStateOf<android.app.Dialog?>(null) }
+    LaunchedEffect(desk.proven) { if (!desk.proven) clock.value?.dismiss() }
+    DisposableEffect(Unit) { onDispose { clock.value?.dismiss() } }
     Week(prefs)
     ChoiceLine(desk, "Daily limit for Shorts", prefs.limitMinutes, SHORTS_LIMITS.let { all -> if (all.any { it.first == prefs.limitMinutes }) all else all + (prefs.limitMinutes to minutes(prefs.limitMinutes, all)) }) { prefs.limitMinutes = it }
     val resting = prefs.breakMinutes != "0"
@@ -140,9 +144,10 @@ private fun TimeSettings(desk: Desk) {
     val shown = start?.format(java.time.format.DateTimeFormatter.ofPattern(pattern)).orEmpty()
     Line(null, "Remind me when it's bedtime", if (start != null) "From $shown" else "", start != null) { prefs.bedtime = if (start != null) "" else "23:00" }
     if (start != null) Line(null, "Bedtime", value = shown, chevron = true) {
-        android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
-            if (desk.app.desk === desk) prefs.bedtime = LocalTime.of(hour, minute).toString()
-        }, start.hour, start.minute, DateFormat.is24HourFormat(desk.app.activity)).show()
+        clock.value?.dismiss()
+        if (desk.proven) clock.value = android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
+            if (desk.proven) prefs.bedtime = LocalTime.of(hour, minute).toString()
+        }, start.hour, start.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
     }
 }
 

@@ -43,7 +43,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
     }
     // What plays next and what YouTube suggests are picked for the account. The video and what is said about it are everybody's.
-    val hidden = !desk.live.guest && !desk.provenHere
+    val hidden = !desk.following
     val lost = value == null && player.now.id == player.id && player.now.state == "failed"
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Night.page))
@@ -129,7 +129,7 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         item("votes") { Votes(desk, value) }
         item("share") { Pill(Glyph.SHARE, "Share") { if (player.id == id) desk.shareHere() } }
-        item("save") { Pill(Glyph.SAVE, "Save", value != null && (desk.live.guest || desk.provenHere)) {
+        item("save") { Pill(Glyph.SAVE, "Save", value != null && desk.following) {
             if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() }
             else desk.sheet = Sheets.Save(id)
         } }

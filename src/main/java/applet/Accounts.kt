@@ -27,7 +27,7 @@ internal fun AccountsSheet(desk: Desk) {
     SheetTitle("Accounts")
     for (one in app.people.all + Person.GUEST) {
         val here = one.handle == desk.live.person.handle
-        val person = if (here) desk.face else one
+        val person = desk.named(one)
         PersonRow(person, person.about(), Modifier.clickable(enabled = !here, role = Role.Button) { leave(); app.switch(person) }.semantics { selected = here }) {
             if (here) Icon(Glyph.CHECK, Modifier.padding(end = 12.dp), onSurfaceAccent, 22.dp)
         }
@@ -74,7 +74,8 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
         return true
     }
     Heading("On this phone")
-    order.forEachIndexed { at, person -> key(person.handle) {
+    order.forEachIndexed { at, one -> key(one.handle) {
+        val person = desk.named(one)
         val here = person.handle == desk.live.person.handle
         val mine = held == person.handle
         val lifted by animateFloatAsState(if (mine) 1f else 0f, Motion.quick(), label = "lifted")
@@ -112,7 +113,8 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
 
 /** What can be done with one account. Pages at Google and YouTube open only for the one in use. */
 @Composable
-internal fun PersonMenu(desk: Desk, person: Person) {
+internal fun PersonMenu(desk: Desk, asked: Person) {
+    val person = desk.named(asked)
     val app = desk.app
     val here = person.handle == desk.live.person.handle
     fun leave() { desk.sheet = null }

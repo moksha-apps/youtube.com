@@ -96,15 +96,16 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
 /** What was searched for, ready to be changed, and the way to narrow it. */
 @Composable
 private fun ResultsBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
+    val proven = desk.proven
     val many = place.sift.picks.size
     // Inside a channel YouTube offers no filters.
     val within = if (place.path.startsWith("/results?")) "" else place.path.substringBefore("/search")
     Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.BACK, "Back") { desk.back() }
         Row(Modifier.weight(1f).padding(vertical = 6.dp).heightIn(min = 44.dp).background(card, Corner).border(1.dp, colors.edge, Corner)
-            .clickable(role = Role.Button, onClickLabel = "Change the search") { desk.open(Place.Search(place.title, within)) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clickable(proven, role = Role.Button, onClickLabel = "Change the search") { desk.open(Place.Search(place.title, within)) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.SEARCH, color = muted, size = 20.dp)
-            Label(place.title, Modifier.weight(1f).padding(start = 10.dp), 15, lines = 1)
+            Label(if (proven) place.title else "", Modifier.weight(1f).padding(start = 10.dp), 15, lines = 1)
             IconButton(Glyph.CLOSE, "Start a new search", color = muted, size = 20.dp, room = 44.dp) { desk.open(Place.Search(channel = within)) }
         }
         if (within.isNotEmpty()) Spacer(Modifier.width(8.dp)) else IconButton(Glyph.FILTER, if (many == 0) "Filters" else "Filters, $many on", color = if (many == 0) ink else colors.error) { desk.sheet = Sheets.Sifting(place) }
@@ -128,7 +129,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val hidden = !desk.proven && desk.personal(place, head)
     val title = when { hidden && place.isList && !place.kept -> ""; listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
     if (place.path.startsWith("/results?") || place.part == "search") return ResultsBar(desk, place)
-    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> if (finding) FindBar(place) else PageBar(title, if (hidden) "" else if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
+    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> if (finding) FindBar(desk, place) else PageBar(title, if (hidden) "" else if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
             place.isPost -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
@@ -155,14 +156,14 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
 
 /** Takes the place of the title while a list is searched. It looks only through what the phone has of the list. */
 @Composable
-private fun FindBar(place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
+private fun FindBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(start = 4.dp, end = Gutter), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.BACK, "Close the search") { place.unfind() }
-        Field(place.query, { place.query = it }, if (place.path == "/feed/history") "Search watch history" else "Find in this list", Modifier.weight(1f).padding(vertical = 6.dp).focusRequester(focus), icon = Glyph.SEARCH, high = 44.dp) {
+        Veil(!desk.proven, Modifier.weight(1f)) { Field(place.query, { if (desk.proven) place.query = it }, if (place.path == "/feed/history") "Search watch history" else "Find in this list", Modifier.fillMaxWidth().padding(vertical = 6.dp).focusRequester(focus), icon = Glyph.SEARCH, high = 44.dp) {
             if (place.query.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { place.query = ""; focus.requestFocus() }
-        }
+        } }
     }
     Divider()
 }

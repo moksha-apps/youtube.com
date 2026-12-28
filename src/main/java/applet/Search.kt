@@ -51,6 +51,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         }
         focus.requestFocus()
     }
+    val proven = desk.proven
     val hint = if (place.channel.isEmpty()) "Search YouTube" else "Search this channel"
     var focused by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().imePadding()) {
@@ -61,10 +62,11 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 Icon(Glyph.SEARCH, color = muted, size = 20.dp)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
                     if (field.text.isEmpty()) Label(hint, color = muted)
-                    BasicTextField(field, { field = it; place.text = it.text }, Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, singleLine = true,
-                        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
+                    // The words stay for when the account is proven again. Until then nobody can read or change them.
+                    Veil(!proven && field.text.isNotEmpty()) { BasicTextField(field, { if (desk.proven) { field = it; place.text = it.text } }, Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, readOnly = !proven, singleLine = true,
+                        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { if (desk.proven) go(field.text) }) }
                 }
-                if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
+                if (proven && field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
             if (field.text.isEmpty()) IconButton(Glyph.MIC, "Voice search") { (desk.app.activity as MainActivity).listen(place) }
         }

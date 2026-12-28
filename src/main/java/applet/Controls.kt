@@ -177,13 +177,13 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                         IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
                     }
                     Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); player.previous() }
+                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious && desk.following) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); if (desk.following) player.previous() else player.seek(0.0) }
                         val runs = now.playing || now.busy
                         Box(Modifier.size(56.dp).clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
                             .clickable(role = Role.Button) { used(); player.toggle() }.semantics { contentDescription = if (runs) "Pause" else "Play" }, Alignment.Center) {
                             AnimatedContent(runs, transitionSpec = { fadeIn(Motion.press()) togetherWith fadeOut(Motion.press()) }, label = "play") { Icon(if (it) Glyph.PAUSE else Glyph.PLAY, color = Night.ink, size = 26.dp) }
                         }
-                        IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
+                        IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = desk.following && player.next() != null) { used(); if (desk.following) player.skip() }
                     }
                 }
                 Bar(player, aim, { aim = it; used() }, Modifier.align(Alignment.BottomStart)) {
@@ -279,7 +279,8 @@ private fun Over(title: String, detail: String, modifier: Modifier = Modifier, e
 @Composable
 private fun Finished(desk: Desk, modifier: Modifier) {
     val player = desk.player
-    val more = desk.around.list("related:${player.id}").rows.asSequence().filterIsInstance<Video>().filter { !it.unavailable && !it.live && !it.upcoming }.take(2).toList()
+    // What YouTube offers next is about the account. Watching the same video again is not.
+    val more = if (!desk.following) emptyList() else desk.around.list("related:${player.id}").rows.asSequence().filterIsInstance<Video>().filter { !it.unavailable && !it.live && !it.upcoming }.take(2).toList()
     Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Row(Modifier.weight(1f, false).padding(horizontal = 36.dp), Arrangement.spacedBy(10.dp)) {
             for (video in more) Column(Modifier.weight(1f, false).widthIn(max = 260.dp).clip(Corner).clickable(role = Role.Button) { player.play(video) }) {
@@ -298,10 +299,10 @@ internal fun Slow(content: @Composable () -> Unit) { var late by remember { muta
 @Composable
 private fun Countdown(desk: Desk, player: Player, left: Int) {
     // Which video YouTube picked next is about the account.
-    val next = player.next().takeIf { desk.live.guest || desk.provenHere }
+    val next = player.next().takeIf { desk.following }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", tone = Tone.NIGHT) { player.stay() }
-        Action("Play now", tone = Tone.GOLD) { player.stay(); player.skip() }
+        if (next != null) Action("Play now", tone = Tone.GOLD) { player.stay(); player.skip() }
     }
 }
 

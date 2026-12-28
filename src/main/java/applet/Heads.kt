@@ -154,11 +154,11 @@ fun Follow(desk: Desk, channel: String, now: Boolean?, modifier: Modifier = Modi
 
 /** YouTube looked for something else than was typed, or thinks it should have. */
 @Composable
-private fun Corrected(desk: Desk, head: JSONObject) = Column(Modifier.fillMaxWidth()) {
+private fun Corrected(desk: Desk, head: JSONObject) = Veil(!desk.proven) { Column(Modifier.fillMaxWidth()) {
     val guess = head.optString("guess")
     val typed = head.optString("typed")
     if (typed.isNotEmpty()) {
         Label("Showing results for “$guess”", Modifier.padding(start = Gutter, top = 10.dp), 15, weight = FontWeight.Medium)
         Action("Search for “$typed” instead", tone = Tone.PLAIN, small = true) { desk.open(Place.Page(head.optString("path"), typed)) }
     } else if (guess.isNotEmpty()) Action("Did you mean “$guess”?", tone = Tone.PLAIN, small = true) { desk.open(Place.Page(searchPath(guess), guess)) }
-}
+} }

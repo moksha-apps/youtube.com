@@ -251,10 +251,18 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val proven get() = app.desk === this && !app.checking && live.main.now?.owner == owner
     /** The same for what lies around the video, which comes from a page of its own. */
     val provenHere get() = proven && live.playing.now?.owner == owner
+    /** Whether what YouTube or the person put after this video may show and be played. */
+    val following get() = live.guest || provenHere
     /** Whether nothing should move, as the person or Android asks for. */
     val still get() = prefs.reducedMotion || app.still
     /** The name and picture of this very channel. Until YouTube has said them it has none, whatever the profile was called before. */
     val face: Person get() = live.person.let { now -> if (now.guest) now else app.people.all.find { it.handle == now.handle && it.owner == owner } ?: Person(now.handle) }
+    /** What an account is called at this moment, in every list, label and question. A name from an earlier channel is never used. */
+    fun named(person: Person): Person = when {
+        person.guest -> person
+        person.handle == live.person.handle -> face
+        else -> app.people.all.find { it.handle == person.handle } ?: Person(person.handle)
+    }
 
     var tab by mutableStateOf(Tab.HOME)
         private set

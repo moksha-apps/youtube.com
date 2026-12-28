@@ -182,7 +182,7 @@ internal fun AskOf(desk: Desk) {
             is Sheets.Leave -> Question("Unsubscribe from ${ask.name.ifEmpty { "this channel" }}?", "New videos will stop appearing in Subscriptions.", "Cancel", ::leave, "Unsubscribe", true) {
                 leave(); desk.actions.subscribe(ask.channel, ask.now, false, ask.page, ask.video)
             }
-            is Sheets.Forget -> Question("Remove ${ask.person.title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
             Sheets.Private -> Question("Turn off incognito?", "Searches and videos from this session are forgotten now.", "Stay", ::leave, "Turn off") { leave(); desk.app.switch(desk.app.people.current) }

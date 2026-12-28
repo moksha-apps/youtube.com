@@ -21,8 +21,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
-/** Whether what belongs to the account may show here. The page of a video asks its own page of the website, the rest asks the main one. */
-internal val LocalProven = compositionLocalOf { true }
+/**
+ * Whether what belongs to the account may show here. [Desk.proven] and [Desk.provenHere] decide it and nothing else
+ * does. The page of a video asks its own page of the website, the rest asks the main one. A place that was not told
+ * shows nothing private.
+ */
+internal val LocalProven = compositionLocalOf { false }
 
 /**
  * Hides what belongs to an account while it is not proven that this account's page is open. What is inside keeps its
