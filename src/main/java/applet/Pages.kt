@@ -81,7 +81,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         LaunchedEffect(typed) { if (typed.isNotEmpty()) { delay(120); desk.feeds.tell("suggest", args("text" to typed)) } }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-            if (past.isNotEmpty() && field.text.isBlank()) item("recent head") {
+            if (past.isNotEmpty() && field.text.isBlank()) item("recent-header") {
                 Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label("RECENT", Modifier.weight(1f).semantics { heading() }, 11, colors.error, FontWeight.Medium, family = Mono, spacing = 1.sp)
                     Action("Clear all", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearSearches }

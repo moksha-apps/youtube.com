@@ -52,6 +52,10 @@ internal fun draftKey(video: String, replyTo: String): String {
     return "comment " + digest("$video/$replyTo")
 }
 
+internal fun recentQueries(values: List<String>): List<String> = values.asSequence()
+    .map { it.replace('\n', ' ').replace('\r', ' ').trim() }
+    .filter(String::isNotEmpty).distinct().take(20).toList()
+
 /** The choices of one account on this phone. */
 class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
@@ -121,7 +125,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var mobileQuality by word("mobileQuality", quality)
     var dataSaver by flag("dataSaver", false)
     var rate by word("rate", "1")
-    var searches by mutableStateOf(vault.unlock(store.getString("past", null)).orEmpty().split('\n').filter(String::isNotEmpty))
+    var searches by mutableStateOf(recentQueries(vault.unlock(store.getString("past", null)).orEmpty().split('\n')))
         private set
     private fun past(now: List<String>) { searches = now; store.edit().putString("past", if (now.isEmpty()) "" else vault.lock(now.joinToString("\n"))).apply() }
     fun draft(key: String) = vault.unlock(store.getString(key, null)).orEmpty()
@@ -132,7 +136,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
         true
     }.getOrDefault(false)
 
-    fun searched(text: String) = past((listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20))
+    fun searched(text: String) = past(recentQueries(listOf(text) + searches))
     fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
     /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. False when the disk did not take it. */
     suspend fun sent(write: Submission): Boolean = withContext(Dispatchers.IO) {

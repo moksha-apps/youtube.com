@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun recentSearchesKeepOneKeyPerVisiblePhrase() {
+        val values = listOf("head", "rain\nsounds", "rain sounds", " ", "head", "recent-header")
+        val history = recentQueries(values)
+        assertEquals(listOf("head", "rain sounds", "recent-header"), history)
+        assertEquals(listOf("rain sounds", "head", "recent-header"), recentQueries(listOf("rain sounds") + history))
+        assertEquals(20, recentQueries(List(40) { it.toString() }).size)
+    }
+
     @Test fun sharingUsesTheSelectedVideoAndABoundedRange() {
         assertEquals(0L, shareTime("0:00", 1))
         assertEquals(83L, shareTime("83", 100))
