@@ -62,7 +62,7 @@ private fun centered(desk: Desk, video: Video): Boolean {
     val page = desk.place as? Place.Page ?: return false
     if (page.path != "/" || LocalFrom.current?.path != "/" || desk.player.stage != Stage.HIDDEN ||
         desk.sheet != null || !desk.app.foreground || desk.live.website || desk.app.checking ||
-        desk.live.person.privateViewing || desk.prefs.previews == "Off" || desk.prefs.reducedMotion) return false
+        desk.live.person.privateViewing || desk.prefs.previews == "Off" || desk.still) return false
     val held by desk.live.main.held.collectAsState()
     if (held?.owner != desk.owner) return false
     val centered by remember(page, video.key) { derivedStateOf {
@@ -81,7 +81,7 @@ private fun centered(desk: Desk, video: Video): Boolean {
         val network = manager?.getNetworkCapabilities(manager.activeNetwork)
         val wifi = network?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
             network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        ready = allowPreview(mode, wifi, desk.prefs.dataSaver && desk.prefs.saverPreviews && !wifi, desk.prefs.reducedMotion)
+        ready = allowPreview(mode, wifi, desk.prefs.dataSaver && desk.prefs.saverPreviews && !wifi, desk.still)
     }
     return ready
 }

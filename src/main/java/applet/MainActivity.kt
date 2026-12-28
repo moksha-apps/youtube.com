@@ -24,6 +24,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.AndroidUiDispatcher
+import android.database.ContentObserver
+import android.os.Handler
+import android.os.Looper
 import androidx.core.content.ContextCompat
 import computer.nirvana.moksha.runtime.DebugControls
 import kotlinx.coroutines.CoroutineScope
@@ -37,6 +40,11 @@ class MainActivity : ComponentActivity() {
     private val pace = object : MotionDurationScale { override var scaleFactor = 1f }
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
+    private val speed = object : ContentObserver(Handler(Looper.getMainLooper())) { override fun onChange(self: Boolean) = readPace() }
+    private fun readPace() {
+        pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        app.still = pace.scaleFactor == 0f
+    }
     private lateinit var stand: Stand
 
     private var voiceTarget: Place.Search? = null
@@ -71,6 +79,7 @@ class MainActivity : ComponentActivity() {
         stand.app = app
         setContentView(stand)
         scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true || app.desk?.dark == true || app.desk?.tab == Tab.SHORTS) }.collect { (palette, black) -> paint(palette, black) } }
+        contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, speed)
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { snapshotFlow { app.desk?.let { desk -> Triple(desk.player.floats, desk.player.now.playing, desk.player.tall) } }.collect(::small) }
@@ -133,7 +142,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        pace.scaleFactor = Settings.Global.getFloat(contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f)
+        readPace()
         app.visible(true)
     }
 
@@ -148,6 +157,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        contentResolver.unregisterContentObserver(speed)
         unregisterReceiver(pressed)
         app.end()
         scope.cancel()

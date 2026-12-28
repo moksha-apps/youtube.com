@@ -1,5 +1,7 @@
 package applet
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -87,9 +89,13 @@ internal fun qr(text: String): Array<BooleanArray>? {
 /** Dark on white in every theme, with the light border a camera needs. */
 @Composable
 internal fun QrCode(text: String, modifier: Modifier = Modifier) {
-    val squares = remember(text) { qr(text) } ?: return
+    // Drawing up the code is real work, so it happens away from the screen. Its place is kept meanwhile.
+    val made by produceState<Result<Array<BooleanArray>?>?>(null, text) { value = null; value = withContext(Dispatchers.Default) { Result.success(qr(text)) } }
+    val squares = made?.getOrNull()
+    if (made != null && squares == null) return
     Box(modifier.fillMaxWidth().padding(Gutter), Alignment.Center) {
-        Canvas(Modifier.background(Color.White, Corner).padding(22.dp).size(174.dp).semantics { contentDescription = "QR code for $text" }) {
+        Canvas(Modifier.background(Color.White, Corner).padding(22.dp).size(174.dp).semantics { contentDescription = if (squares == null) "Making the QR code" else "QR code for $text" }) {
+            if (squares == null) return@Canvas
             // Whole pixels, so that no light line shows between two dark squares.
             val one = kotlin.math.floor(size.width / SIDE)
             val edge = kotlin.math.floor((size.width - one * SIDE) / 2)

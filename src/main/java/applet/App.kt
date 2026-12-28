@@ -89,6 +89,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** The website was in front, where the person may have changed the account. Nothing shows until it is proven again. */
     var checking by mutableStateOf(false)
         private set
+    /** Android is set to show no animations. */
+    var still by mutableStateOf(false)
+        internal set
     var told by mutableStateOf<Told?>(null)
     /** The account that Google signed out, while a guest watches in its place. It stays the one that opens at the next start. */
     var signedOut by mutableStateOf<Person?>(null)

@@ -310,7 +310,7 @@ class Player(private val desk: Desk) {
         crop = false
         stage = Stage.WATCH
         leaving?.cancel()
-        origin = tapped.takeIf { before == Stage.HIDDEN && !desk.prefs.reducedMotion }
+        origin = tapped.takeIf { before == Stage.HIDDEN && !desk.still }
         desk.scope.launch {
             dropped.snapTo(0f)
             if (before == Stage.HIDDEN) folded.snapTo(1f)
@@ -696,7 +696,7 @@ class Player(private val desk: Desk) {
 
     /** Lets the picture come to rest, with the [speed] a finger gave it in parts a second. */
     suspend fun settle(to: Float, speed: Float = 0f) {
-        if (desk.prefs.reducedMotion) folded.snapTo(to) else folded.animateTo(to, Motion.settle(), speed)
+        if (desk.still) folded.snapTo(to) else folded.animateTo(to, Motion.settle(), speed)
     }
     /** Goes back to where it was before a finger moved it. */
     fun rest(speed: Float = 0f) { desk.scope.launch { settle(if (stage == Stage.WATCH) 0f else 1f, speed) } }
@@ -714,7 +714,7 @@ class Player(private val desk: Desk) {
     /** Lets the small video sink out of sight and then ends it. */
     fun dismiss(speed: Float = 0f) {
         if (stage != Stage.MINI || leaving?.isActive == true) return
-        if (desk.prefs.reducedMotion) return close()
+        if (desk.still) return close()
         leaving = desk.scope.launch {
             coroutineScope { launch { settle(1f, speed) }; launch { dropped.animateTo(1f, Motion.quick()) } }
             close()
