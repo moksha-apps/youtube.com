@@ -4,7 +4,7 @@ The numbered sections follow the [product specification](SPEC.md). Each describe
 
 ## 1. Accounts and private viewing
 
-Welcome offers Google sign-in, guest viewing and Moksha Settings before the first browser session. A saved choice, previous guest history or an existing account skips Welcome. The applet keeps separate profiles, supports local account ordering and removal, and offers an isolated Incognito profile. Google handles sign-in and security checks. **Switch channel** opens YouTube's You page. The viewer then opens the account menu.
+On the first visit, Welcome shows an arch illustration above Google sign-in and guest viewing. The settings shortcut opens Moksha Settings before the first browser session. A saved choice, previous guest history or an existing account skips Welcome. The applet keeps separate profiles, supports local account ordering and removal, and offers an isolated Incognito profile. Google handles sign-in and security checks. **Switch channel** opens YouTube's You page. The viewer then opens the account menu.
 
 - [ ] On Android, try both first choices on fresh profiles. Reopen each, upgrade a returning guest and check that a failed page offers retry, guest access and Settings.
 - [ ] On Android, add and reorder two test accounts, restart, switch to a brand channel and reconnect after expiry. Check that previous lists and drafts disappear. Check cancellation and confirmed local removal with disposable profiles.
@@ -13,9 +13,9 @@ Welcome offers Google sign-in, guest viewing and Moksha Settings before the firs
 
 ## 2. Home and recommendations
 
-Home draws video details, channel links, Shorts shelves, live and upcoming items, posts and poll choices. YouTube supplies the topic chips. An eligible centered card can show an animated thumbnail after one second. The menu offers queue actions, sharing and site-supplied actions. Undo cancels pending "Not interested" feedback before sending. Poll voting, discussion and video reporting open YouTube.
+Home draws video details, channel links, Shorts shelves, live and upcoming items, posts and poll choices. YouTube supplies the topic chips. An eligible centered card can show an animated thumbnail after one second. The menu offers queue actions, sharing and site-supplied actions. Undo cancels pending "Not interested" feedback before sending. Poll voting, discussion and video reporting open YouTube. Signed-in feeds leave space below the last row for Create. On a main feed, Create moves to the top bar while the mini player is open.
 
-- [ ] On Android, try pull to refresh, topic, live and recent chips when offered, separate channel and video taps, Create, the mini player and Back. Check empty guest Home and retry.
+- [ ] On Android, try pull to refresh, topic, live and recent chips when offered, separate channel and video taps, the mini player and Back. Check that the last row menu clears Create and that Create stays reachable with the mini player open. Check empty guest Home and retry.
 - [ ] On Android 9 or later, check preview start and stop on scroll, menu, playback, tab and foreground changes. Try missing thumbnails, Incognito, metered Wi-Fi, Data saver and Reduce motion.
 - [ ] On Android, open a shelf poll and check one discussion link, image options and return. Check that Incognito hides the link.
 - [ ] On Android, use test data to check Watch later, Undo within five seconds, leaving before dispatch, confirmation for channel feedback and recovery from a refused change.
@@ -42,7 +42,7 @@ The player supports drag to minimize, full screen, seeking, previous and next, a
 
 ## 5. Saving and distribution
 
-The **Save** sheet shows playlist membership. Creating a playlist opens YouTube. The applet shares videos, channels, eligible playlists and single-source sounds. On a recorded video with known duration, Share accepts a fixed start and an optional named passage of 1 to 60 seconds. The player pauses when its media clock reaches the selected end. An ad or player change cancels the preview. The applet retains the last preview in memory for that video.
+The **Save** sheet shows playlist membership. Creating a playlist opens YouTube. The applet shares videos, channels, eligible playlists and single-source sounds. On a recorded video with known duration, Share accepts a fixed start and an optional named passage of 1 to 60 seconds. The sheet shows a name counter, the selected range and the available length. The player pauses when its media clock reaches the selected end. An ad or player change cancels the preview. The applet retains the last preview in memory for that video.
 
 **Share passage** sends the name, range and a start link to Android. Playback through the link continues beyond the selected end. The viewer chooses the recipient. Publishing a public clip requires re-entering details on YouTube where available.
 
@@ -99,7 +99,8 @@ The channel header scrolls with the list. YouTube supplies the available tabs. T
 
 Search accepts typing, suggestions, speech results, hashtags and channel queries. Outside Incognito the applet keeps up to 20 distinct recent searches per profile. It trims phrases, replaces line breaks with spaces and gives the heading and rows separate keys. Search filters and sorting operate on loaded rows. YouTube supplies extra filter links when available. Watch history has its own list and a link to YouTube for pause, resume and clear.
 
-- [ ] On Android, search for `head`, `recent-header` and whitespace variants. Reopen Search, remove one query, cancel and confirm Clear all, and check that YouTube history stays separate.
+- [x] ✅ On a Samsung phone at `2e350d1`, guest search for `head` showed live suggestions and result filter labels. After Back and clearing the input, the Recent heading, saved `head` row and Clear all were visible. This path did not crash.
+- [ ] On Android, search for `recent-header` and whitespace variants. Reopen Search, remove one query, cancel and confirm Clear all, and check that YouTube history stays separate.
 - [ ] On Android, try recognized speech, denial, cancellation and a missing recognizer. Keep typing available and discard results for a search the viewer left.
 - [ ] On Android, check suggestions, hashtag pages, result types, alphabetical and reverse sorting, more results, site filters, fallback and Back.
 - [ ] On Android, find a watched video, cancel and confirm one removal on a fixture. Check pause confirmation, resume and clearing on YouTube. Check the layout with long histories.
@@ -141,8 +142,10 @@ Time management shows today's local viewing and Shorts totals, break reminders, 
 
 ## Recovery and device checks
 
+The applet bundles Zen Maru Gothic for text and IBM Plex Mono for labels such as Recent. Navigation and player controls use outlined icons. Classic Dark uses a brighter red for text and icons than for button fills.
+
 - [ ] On Android, check loading, guest, empty, offline, retry and expired session states. Distinguish buffering, ads, age limits, membership restrictions, unavailable videos and closed comments. Verify that private content stays hidden while the account is uncertain.
-- [ ] On Android, verify the default Moksha theme, then Classic Light and Classic Dark after restarting each profile. Check Reduce motion on the watch page, panels, menus and mini player.
+- [ ] On Android, verify the default Moksha theme, then Classic Light and Classic Dark after restarting each profile. Check text scaling, icon contrast and the Welcome layout in all three themes. Check Reduce motion on the watch page, panels, menus and mini player.
 - [ ] On Android, open Moksha Settings on Welcome, guest Home, during loading, at sign-in and after failure. With TalkBack, open it under Accessibility in Settings and check labels, focus order and return.
 - [ ] On Android, open Licenses in Moksha Settings while offline and read both bundled font notices to the end. Verify that the shared viewer works in this applet.
 - [ ] On Android, check browser availability without a companion. With a matching companion already present, switch to GeckoView, check separate sign-ins and return to WebView. Try Reader on an outside article, restore the original and return to the same list position.
@@ -166,8 +169,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Check closed versus empty discussions, highlighted links, draft keys, stale reply requests and the difference between editing and moderation.
 - [x] ✅ Check duplicate history targets, ambiguous feedback, refused or stale playlist responses and unique search filter links.
 - [x] ✅ Check guest, Incognito, pending and mismatched account guards and the separation of Studio and Google destinations.
-- [x] ✅ Confirm the packaged browser trust file and Reader script match their inputs in the default Dev build checked before the latest UI changes.
-- [ ] Recheck both browser assets and the bundled font notices in the next Dev APK.
+- [x] ✅ Compare the default Dev APK's browser trust file, Reader script and both bundled font notices with their inputs. All four files matched byte for byte.
 
 ### Distribution
 
