@@ -224,6 +224,11 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
 /** Lies over everything for as long as it is not proven whose page is open. */
 @Composable
 fun Cover(app: App) {
+    val state = app.state
+    if (state == State.Welcome) {
+        Welcome({ app.chooseEntry(true) }, { app.chooseEntry(false) }) { BrowserSettings(app) }
+        return
+    }
     val frame = LocalFrame.current
     Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
         Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -232,7 +237,8 @@ fun Cover(app: App) {
                 Action("Sign in", tone = Tone.PLAIN) { app.add() }
             BrowserSettings(app)
         }
-        when (val state = app.state) {
+        when (state) {
+            State.Welcome -> Unit
             is State.Opening -> CardBones(3)
             is State.SigningIn -> Middle("Sign in with Google",
                 if (state.refused) "The sign-in page did not open. Try again or check Moksha Settings."

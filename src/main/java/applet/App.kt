@@ -19,8 +19,12 @@ enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Lig
     companion object { fun named(name: String?) = entries.firstOrNull { it.name == name } ?: MOKSHA }
 }
 
+internal fun initialScreen(person: Person, hasAccounts: Boolean, hasGuestHistory: Boolean, choseEntry: Boolean): State =
+    if (person.guest && !hasAccounts && !hasGuestHistory && !choseEntry) State.Welcome else State.Opening(person)
+
 /** What the window shows. [Open] is the only one with anybody's rows in it. */
 sealed interface State {
+    data object Welcome : State
     data class Opening(val person: Person) : State
     data class SigningIn(val person: Person, val refused: Boolean = false) : State
     data class Open(val desk: Desk) : State
@@ -62,7 +66,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun wear(value: Theme) { look.value = value; store.edit().putString("theme", value.name).apply() }
     val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
-    var state by mutableStateOf<State>(State.Opening(people.current))
+    var state by mutableStateOf(initialScreen(people.current, people.all.isNotEmpty(),
+        owners(Person.GUEST.handle).isNotEmpty(), store.getBoolean("choseEntry", false)))
         private set
     val desk: Desk? get() = (state as? State.Open)?.desk
     var live by mutableStateOf<Live?>(null)
@@ -82,7 +87,23 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     fun tell(text: String, action: String = "", run: () -> Unit = {}) { told = Told(text, action, run = run) }
 
-    fun begin() { scope.launch { if (first) { first = false; sweep() }; enter(people.current) } }
+    fun begin() {
+        if (state != State.Welcome) start(false)
+    }
+
+    fun chooseEntry(signIn: Boolean) {
+        if (state != State.Welcome) return
+        state = State.Opening(people.current)
+        store.edit().putBoolean("choseEntry", true).apply()
+        start(signIn)
+    }
+
+    private fun start(signIn: Boolean) {
+        scope.launch {
+            if (first) { first = false; sweep() }
+            if (signIn) add() else enter(people.current)
+        }
+    }
 
     /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
     private suspend fun sweep() {
@@ -99,7 +120,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun add() = leave {
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave") { switch(people.current) }
         val fresh = people.fresh()
-        if (!people.started(fresh)) return@leave tell("This phone could not write down a new account")
+        if (!people.started(fresh)) {
+            if (live == null) state = State.Broken(people.current)
+            return@leave tell("This phone could not write down a new account")
+        }
         before = people.current
         enter(fresh, adding = true)
     }

@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun welcomeIsOnlyForAnUndecidedFirstVisit() {
+        val guest = Person.GUEST
+        assertEquals(State.Welcome, initialScreen(guest, false, false, false))
+        assertEquals(State.Opening(guest), initialScreen(guest, false, false, true))
+        assertEquals(State.Opening(guest), initialScreen(guest, false, true, false))
+        assertEquals(State.Opening(guest), initialScreen(guest, true, false, false))
+        val account = Person("current")
+        assertEquals(State.Opening(account), initialScreen(account, true, false, false))
+    }
+
     @Test fun creatorAndAccountLinksNeedFreshProofForTheSelectedProfile() {
         val person = Person("profile")
         val held = Held("channel", 1)
