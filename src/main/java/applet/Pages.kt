@@ -244,13 +244,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
                 Action("Clear", Modifier.weight(1f), Tone.MAIN) { player.editQueue { clear() }; close() }
             }
         }
-        is Sheets.Share -> {
-            SheetTitle("Share video", sheet.title)
-            Line(Glyph.SHARE, "From the beginning") { close(); desk.share(sheet.videoId, sheet.title) }
-            Line(Glyph.CLOCK, "Start at ${clock(sheet.seconds.toDouble())}") {
-                close(); desk.send("https://youtu.be/${sheet.videoId}?t=${sheet.seconds}", sheet.title)
-            }
-        }
+        is Sheets.Share -> ShareOptions(desk, sheet)
         Sheets.ShortDetails -> {
             val value = player.about.value
             SheetTitle(player.title, player.by)

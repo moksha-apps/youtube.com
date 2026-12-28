@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun sharingUsesTheSelectedVideoAndABoundedRange() {
+        assertEquals(0L, shareTime("0:00", 1))
+        assertEquals(83L, shareTime("83", 100))
+        assertEquals(83L, shareTime("1:23", 100))
+        assertEquals(3723L, shareTime("1:02:03", 3724))
+        for (bad in listOf("1:2", "1:60", "2:00", "0:01:99", "1::02", "-1", "1.5", "", "99999999999999999999"))
+            assertNull(shareTime(bad, 120))
+        val id = "test1234567"
+        assertEquals("Chapter · " + clock(10.0) + "–" + clock(70.0) + "\nhttps://youtu.be/$id?t=10",
+            passage(id, " Chapter ", 10, 60, 70))
+        assertNull(passage(id, "Chapter", 10, 61, 90))
+        assertNull(passage(id, "Chapter", 10, 60, 69))
+        assertNull(passage(id, "Chapter", 0, 0, 20))
+        assertNull(passage(id, " ", 11, 1, 20))
+        assertNull(passage("bad&id=1234", "Chapter", 10, 60, 70))
+    }
+
     @Test fun welcomeIsOnlyForAnUndecidedFirstVisit() {
         val guest = Person.GUEST
         assertEquals(State.Welcome, initialScreen(guest, false, false, false))

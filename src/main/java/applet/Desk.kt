@@ -306,7 +306,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object ClearQueue : Sheets
     data object ShortDetails : Sheets
     data object ShortMenu : Sheets
-    data class Share(val videoId: String, val title: String, val seconds: Long) : Sheets
+    data class Share(val videoId: String, val title: String, val seconds: Long, val duration: Long) : Sheets
     data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets

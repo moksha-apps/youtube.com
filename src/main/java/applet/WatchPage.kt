@@ -150,9 +150,16 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
         item { Pill(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", value != null, "Like") { desk.actions.like(id, told, if (vote == "like") "none" else "like") } }
         item { Pill(Glyph.DISLIKE, "", vote == "dislike", value != null, "Dislike") { desk.actions.like(id, told, if (vote == "dislike") "none" else "dislike") } }
         item { Pill(Glyph.SHARE, "Share") {
-            val seconds = player.now.time().toLong()
-            if (seconds > 0 && player.now.id == id && !player.now.live && !player.now.ad) desk.sheet = Sheets.Share(id, player.title, seconds)
-            else desk.share(id, player.title)
+            val now = player.now
+            if (player.id != id) return@Pill
+            val position = now.time().toLong().coerceAtLeast(0)
+            val duration = now.duration.takeIf { it.isFinite() && it >= 1 }?.toLong() ?: 0L
+            if (now.id != id || now.live || now.ad || (duration == 0L && position == 0L)) {
+                desk.share(id, player.title)
+            } else {
+                val start = if (duration > 0) position.coerceAtMost(duration - 1) else position
+                desk.sheet = Sheets.Share(id, player.title, start, duration)
+            }
         } }
         item { Pill(Glyph.QUEUE, "Queue") { player.panel = Panel.QUEUE } }
         item { Pill(Glyph.SAVE, "Save", enabled = value != null) {
@@ -444,5 +451,11 @@ fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
 
 fun Desk.send(address: String, title: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address).putExtra(Intent.EXTRA_SUBJECT, title)
-    app.activity.startActivity(Intent.createChooser(send, "Share"))
+    try {
+        app.activity.startActivity(Intent.createChooser(send, "Share"))
+    } catch (_: android.content.ActivityNotFoundException) {
+        app.tell("No app is available to share this link")
+    } catch (_: SecurityException) {
+        app.tell("This phone did not allow sharing")
+    }
 }
