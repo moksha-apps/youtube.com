@@ -93,7 +93,8 @@ When the channel header scrolls out of view, the top bar shows a compact identit
 
 - [ ] On Android, check the header and tabs for Home, videos, Shorts, live, podcasts, playlists and posts. Search within one channel and return to the same tab.
 - [ ] On Android, check unsubscribe confirmation, alert and membership entry points and post discussion. Verify the selected channel after returning.
-- [ ] On Android, scroll past the channel header and tap the compact identity to return. Check large text and Reduce motion. Compare an empty tab, a missing page and a connection failure. Check retry, search and Back.
+- [x] ✅ On Samsung at `3d866e9`, a guest opened a channel from search results. Scrolling past the header showed the channel title and handle in the top bar. Tapping them restored the full header.
+- [ ] On Android, repeat the header check with large text and Reduce motion. Compare an empty tab, a missing page and a connection failure. Check retry, search and Back.
 - [ ] Provide a supported way to hide a channel from comments.
 
 ## 11. Search and history
@@ -103,7 +104,8 @@ Search accepts typing, suggestions, speech results, hashtags and channel queries
 - [x] ✅ On a Samsung phone at `2e350d1`, guest search for `head` showed live suggestions and result filter labels. After Back and clearing the input, the Recent heading, saved `head` row and Clear all were visible. This path did not crash.
 - [ ] On Android, search for `recent-header` and whitespace variants. Reopen Search, remove one query, cancel and confirm Clear all, and check that YouTube history stays separate.
 - [ ] On Android, try recognized speech, denial, cancellation and a missing recognizer. Keep typing available and discard results for a search the viewer left.
-- [ ] On Android, check suggestions, hashtag pages, result types, alphabetical and reverse sorting, more results, site filters, fallback and Back.
+- [x] ✅ On Samsung at `3d866e9`, Back returned the guest to search results from the channel. Selecting **Playlists** filtered the results, and a playlist opened.
+- [ ] On Android, check suggestions, hashtag pages, other result types, alphabetical and reverse sorting, more results, site filters and fallback.
 - [ ] On Android, find a watched video, cancel and confirm one removal on a fixture. Check pause confirmation, resume and clearing on YouTube. Check the layout with long histories.
 
 ## 12. Personal library
@@ -112,7 +114,8 @@ The **You** tab links to History, Watch later, Liked videos, Playlists and chann
 
 - [ ] On Android, search and sort playlists, try Play shown, shuffle and restore YouTube order. Check removal of a video from an editable playlist, invitation options, Watch later and Liked videos restrictions.
 - [ ] On Android, open channel creation or editing, purchases and Downloads on eligible test profiles. Check the return screen and unavailable cases.
-- [ ] On Android, use **Arrange playback** with filtered rows and repeated videos. Review, move and remove selections, then go Back and check that the current queue is intact. Reopen, play the selection and check that the queue follows it while the playlist on YouTube stays unchanged.
+- [x] ✅ On Samsung at `3d866e9`, a guest selected two rows in reverse order in **Arrange playback**. The count rose from one to two. In **Review order**, moving the second row up swapped the rows. After one local removal, Back restored the playlist. The run stopped before playback and included no edits to the source playlist.
+- [ ] On Android, try filtered playlist rows and repeated videos. Check that Back preserves an existing queue. Reopen **Arrange playback**, play the selection and verify the queue follows the chosen order while the playlist on YouTube stays unchanged.
 - [ ] Implement eligible offline downloads. Show size estimates for three qualities, status, expiry, renewal, individual removal and confirmed bulk removal. Provide network, quality, storage and suggested download settings.
 
 ## 13. Creating
@@ -157,6 +160,7 @@ The applet bundles Zen Maru Gothic for text and IBM Plex Mono for labels such as
 ### Startup and playback performance
 
 - [x] ✅ On the same Samsung phone at `f9f18c7`, one cold launch with `am start -W` took 2,527 ms to first display. Android reported 26 janky frames out of 34 over 10 seconds. The Dev build was debuggable and network conditions varied. This run did not measure time to live content.
+- [x] ✅ After an in-place update to signed Dev v1 at `3d866e9` on Samsung, one cold launch took 2,205 ms to first display. Android reported 22 janky frames out of 24 in the first 10 seconds. The build was debuggable and network conditions varied. These samples cannot establish a performance change.
 - [ ] On Android, repeat cold launch, guest search, first playback and Back on the same phone and network for the baseline and candidate builds. Record first display, first live content and frame counts separately.
 
 ## Host checks
