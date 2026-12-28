@@ -32,11 +32,16 @@ internal fun AccountsSheet(desk: Desk) {
             if (here) Icon(Glyph.CHECK, Modifier.padding(end = 12.dp), onSurfaceAccent, 22.dp)
         }
     }
-    Line(Glyph.ADD, "Add another account") { leave(); app.add() }
-    if (app.people.all.isNotEmpty()) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
+    if (app.people.unfinished.isEmpty()) Line(Glyph.ADD, "Add another account") { leave(); app.add() }
+    for (one in app.people.unfinished) Unfinished(desk, one)
+    if (app.people.all.isNotEmpty() || app.people.unfinished.isNotEmpty()) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
     if (!desk.live.person.privateViewing) Line(Glyph.HIDE, "Turn on Incognito") { desk.sheet = Sheets.Private }
     Label("Each account keeps its own sign-in, drafts and settings inside the YouTube applet.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
+
+/** Google's page was open for it, so it may hold a sign-in. Only the person can say that it may go. */
+@Composable
+private fun Unfinished(desk: Desk, person: Person) = Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before. Choose to go on or remove it") { desk.sheet = Sheets.PersonMenu(person) }
 
 private fun Person.about() = detail.ifEmpty { if (guest) "Without an account" else "" }
 
@@ -100,7 +105,8 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
                 IconButton(Glyph.MORE, "Options for ${person.title}", color = muted, size = 20.dp) { desk.sheet = Sheets.PersonMenu(person) }
             })
     } }
-    Line(Glyph.ADD, "Add another account") { app.add() }
+    if (app.people.unfinished.isEmpty()) Line(Glyph.ADD, "Add another account") { app.add() }
+    for (one in app.people.unfinished) Unfinished(desk, one)
     Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
@@ -111,7 +117,8 @@ internal fun PersonMenu(desk: Desk, person: Person) {
     val here = person.handle == desk.live.person.handle
     fun leave() { desk.sheet = null }
     SheetTitle(person.title, person.detail)
-    if (!here) Line(Glyph.CHECK, "Use this channel") { leave(); app.switch(person) }
+    if (app.people.unfinished.any { it.handle == person.handle }) Line(Glyph.CHECK, "Continue the sign-in") { leave(); app.resume(person) }
+    else if (!here) Line(Glyph.CHECK, "Use this channel") { leave(); app.switch(person) }
     else {
         Line(Glyph.BELL, "Notifications") { leave(); desk.open(Place.Page(NOTICES, "Notifications")) }
         Line(Glyph.SWAP, "Switch channel", "Opens the original page") { leave(); desk.visit(Destination.SWITCH) }

@@ -37,7 +37,8 @@ fun Cover(app: App) {
                 if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
                 Others(app, state.person)
             }
-            is State.Broken -> Middle("YouTube didn't open", "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
+            is State.Broken -> Middle(if (state.unkept) "This account couldn't be kept" else "YouTube didn't open",
+                if (state.unkept) "This phone couldn't write it down. Its sign-in is still here. Free some space and try again." else "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
                 Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH) { app.retry() }
                 if (state.person == Person.GUEST) Action("Sign in") { app.add() }
                 Others(app, state.person)

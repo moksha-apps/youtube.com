@@ -33,7 +33,8 @@ sealed interface State {
     data class Opening(val person: Person) : State
     data class SigningIn(val person: Person, val refused: Boolean = false) : State
     data class Open(val desk: Desk) : State
-    data class Broken(val person: Person) : State
+    /** [unkept] when YouTube answered but the phone could not write the account down. */
+    data class Broken(val person: Person, val unkept: Boolean = false) : State
 }
 
 /** [open] says nothing about anybody, so it also shows while it is not proven whose page is there. */
@@ -133,6 +134,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
     private suspend fun sweep() {
+        for (handle in people.inherited) {
+            // An account that could not be written down still has its settings here. What the person removed has none.
+            val used = owners(handle).any { java.io.File(activity.dataDir, "shared_prefs/${settings(it, handle)}.xml").exists() }
+            if (!people.inherit(handle, !used)) Log.w("applet", "an older profile stays until the next start")
+        }
         for (handle in people.gone) try {
             if (!erase(handle)) Log.w("applet", "files stay until the next start")
             else if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) && people.erased(handle)) store.edit().remove("owners $handle").commit()
@@ -145,8 +151,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     fun add() = leave {
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { switch(people.current) }
-        val fresh = people.fresh()
-        if (!people.started(fresh)) {
+        // A sign-in that was begun goes on where it was. If Google finished it, the account opens and is kept.
+        val begun = people.unfinished.lastOrNull()
+        val fresh = begun ?: people.fresh()
+        if (begun == null && !people.started(fresh)) {
             if (live == null) { attempt = Attempt(people.current, false); state = State.Broken(people.current) }
             return@leave tell("This phone could not write down a new account", open = true)
         }
@@ -191,7 +199,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!known(person)) return@leave
         before = person; enter(person, adding = true)
     }
-    /** Google's page opens in a session that has shown nobody's things yet. */
+    /** Goes on with a sign-in that was begun earlier. */
+    fun resume(person: Person) = leave {
+        if (people.unfinished.any { it.handle == person.handle }) { before = people.current; enter(person, adding = true) }
+    }
+    /** Google's page once more, in the session that is open. */
     fun signInAgain() {
         val now = live
         if (now == null || now.admitted || now.over) return enter(now?.person ?: attempt.person, adding = true)
@@ -297,14 +309,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** What is proven later does not open it again. The person does, with a new session. */
-    private fun broken(now: Live) {
+    private fun broken(now: Live, unkept: Boolean = false) {
         if (live !== now || now.over) return
         now.over = true
         // A session that ended no longer says that its website was closed.
         now.website = false
         desk?.close()
         told = null
-        state = State.Broken(now.person)
+        state = State.Broken(now.person, unkept)
     }
 
     /** Both pages share one browser, so a player that belongs to somebody else means that this account is not there any more. */
@@ -376,6 +388,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Google's own pages, in front, in a profile that nobody else uses. */
     private suspend fun signIn(now: Live) {
         if (live !== now || now.over || now.asked || now.website) return
+        // From here somebody may be signed in there, whatever the page says later.
+        if (!people.shown(now.person)) { state = State.SigningIn(now.person, refused = true); return }
         now.asked = true
         now.main.resting = true
         try {
@@ -435,9 +449,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.asked = false
         if (live === now && !now.over && desk == null) state = State.Opening(now.person)
         delay(400)
-        var phase = now.phase.first { it != "pending" }
+        now.waiting = true
         // The page that was there before still says nobody is signed in, until the new one has loaded.
-        for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = now.phase.first { it != "pending" } }
+        var phase = patient(now) { now.phase.first { it != "pending" } }
+        for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = patient(now) { now.phase.first { it != "pending" } } }
+        now.waiting = false
         if (live !== now || now.over) return
         if (phase == "ready") {
             now.waiting = true
@@ -463,8 +479,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             return
         }
         val scopes = owners(person.handle)
-        if (owner !in scopes) store.edit().putStringSet("owners ${person.handle}", scopes + owner).commit()
-        if (!now.guest && !person.guest) { if (people.all.none { it.handle == person.handle }) people.keep(person); people.current = person }
+        // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
+        if (owner !in scopes && !store.edit().putStringSet("owners ${person.handle}", scopes + owner).commit()) return broken(now, unkept = true)
+        if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); people.current = person }
         attempt = Attempt(person, false)
         now.admitted = true
         val next = Desk(this, now, owner, activity)
