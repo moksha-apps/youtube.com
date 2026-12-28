@@ -1,10 +1,40 @@
-# YouTube
+# YouTube for Moksha
 
-An Android app with its own screens on top of https://m.youtube.com, built with [Moksha](https://github.com/nirvanacp/moksha).
+Find a moment in a long video, preview it and share a link that starts there. This independent Android applet uses [Moksha](https://github.com/nirvanacp/moksha) to play videos from [YouTube](https://m.youtube.com/).
 
-Browse videos and open a player without losing the current list. The applet keeps separate browser contexts for browsing, playback and chat.
+<p>
+  <a href="docs/screenshots/welcome.png"><img src="docs/screenshots/welcome.png" width="230" alt="Welcome screen with Sign in with Google, Watch without an account and a settings button"></a>
+  <a href="docs/screenshots/feed.png"><img src="docs/screenshots/feed.png" width="230" alt="Search results for Field recording filtered to Channels, with channel names and subscriber counts"></a>
+  <a href="docs/screenshots/share.png"><img src="docs/screenshots/share.png" width="230" alt="Share video with a 30-second passage named Reedbed at first light, starting at 1:24 and ending at 1:54"></a>
+</p>
 
-## Build and run
+*Android Layoutlib rendered these applet screens in the Moksha theme with sample data. Tap an image to see it full size.*
+
+## Find a recording
+
+On your first visit, choose **Watch without an account** or **Sign in with Google**. Search for `field recording` and choose **Channels** to narrow the loaded results. Open a channel and use **Search channel** to look for a subject such as birdsong.
+
+While watching, open **Transcript** if the video offers one. Tap a line to jump to that point. Turn off **Follow playback** to read ahead. To line up another recording, open its menu and choose **Play next**. Open **Queue** under the player to change the order.
+
+## Share a passage
+
+1. Open a recorded video at least two minutes long. Once the player shows its length, tap **Share** and enter `1:24` as the start time.
+2. Turn on **Name a passage**, give it a name and enter a length of 1 to 60 seconds. Try 30 seconds and tap **Preview here**. The preview uses the video clock to pause at `1:54`. An ad or a switch to another video cancels the preview.
+3. Reopen **Share** on the same video, choose **Last preview** and tap **Share passage**. Choose where to send it in the Android share sheet.
+
+The message includes the name, time range and a link to the original video. The link starts at `1:24` and playback continues past `1:54`. The applet keeps the last preview in memory for the current video.
+
+Sharing a passage doesn't publish a public clip. To create one, sign in and choose **Open video on YouTube**. If you see **Clip**, enter the name and times there.
+
+## Choose how to watch
+
+Open **You**, then **Settings**. Under **Appearance**, switch between the default Moksha theme, Classic Light and Classic Dark. Under **Time management**, set a break reminder or a daily Shorts limit. Turn off **Show Shorts** to hide the Shorts tab and shelves.
+
+## For developers
+
+The applet keeps separate browser contexts for browsing, playback and chat. The player opens over the current list so you can return to your place.
+
+### Build and run
 
 The Kotlin feeds require a Moksha checkout that includes `Session.observeObjects` from commit `3d0645c3`.
 
@@ -25,7 +55,7 @@ npm run build
 
 The Standalone app is written to `build/outputs/apk/standalone/developer/applet-standalone-developer.apk`. Install it on the assigned emulator with `adb -s <serial> install -r <apk>`.
 
-## Layout
+### Layout
 
 | Path | What it does |
 | --- | --- |
@@ -40,6 +70,10 @@ The Standalone app is written to `build/outputs/apk/standalone/developer/applet-
 - For playback, follow [watch data](site/watch.ts) and [player controls](site/player.ts). Check both the first open and switching videos.
 - For account changes, check [identity](site/identity.ts) before accepting [saved items](site/saves.ts). Treat a pending website action as unresolved until [evidence](site/evidence.ts) confirms the outcome.
 
-## Contributing
+### Contributing
 
 See the [product spec](SPEC.md) and [contribution guide](CONTRIBUTING.md). See [project instructions](AGENTS.md) for local conventions and [open follow-ups](TODO.md) for work that still needs verification.
+
+### Font licenses
+
+The applet bundles [Zen Maru Gothic](src/main/assets/licenses/zenmarugothic-OFL.txt) and [IBM Plex Mono](src/main/assets/licenses/ibmplexmono-OFL.txt) under the SIL Open Font License. The links open the original notices.
