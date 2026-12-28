@@ -14,6 +14,8 @@ internal enum class Destination(val title: String, val address: String, val deta
     SETTINGS("YouTube settings", "/select_site", "Check available privacy, notification and language settings"),
     HISTORY("Watch history", "/feed/history", "Manage your history on YouTube"),
     COMMENT_HISTORY("Comment history", "/feed/history/comment_history", "Find comments you posted on YouTube"),
+    POST_HISTORY("Your posts", "/feed/history/community_history"),
+    CHAT_HISTORY("Your live chat messages", "/feed/history/live_chat_history"),
     BILLING("Purchases and memberships", "/paid_memberships", "Review billing on YouTube"),
     CONNECTED("Connected apps", "/account_sharing", "Review connections on YouTube"),
     REPORTS("Report history", "/reporthistory", "Open YouTube"),

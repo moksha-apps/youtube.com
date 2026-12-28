@@ -122,9 +122,9 @@ private fun QueueRow(video: Video, detail: String, modifier: Modifier, grip: @Co
         Box(Modifier.width(48.dp), Alignment.Center) { grip() }
         Thumb(video, Modifier.width(116.dp), width = 256)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 2)
-            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 2.dp), 12.5f, muted, lines = 1)
-            if (detail.isNotEmpty()) Label(detail, size = 12.5f, color = muted, lines = 1)
+            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
+            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 2.dp), 12.5f, muted, lines = roomy(1))
+            if (detail.isNotEmpty()) Label(detail, size = 12.5f, color = muted, lines = roomy(1))
         }
         end()
     }

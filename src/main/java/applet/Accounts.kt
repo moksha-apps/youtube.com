@@ -44,8 +44,8 @@ private fun PersonRow(person: Person, detail: String, modifier: Modifier, end: @
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(person, size = 40.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 11.dp)) {
-            Label(person.name.ifEmpty { "Google account" }, size = 15, weight = FontWeight.Medium, lines = 1)
-            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13.5f, muted, lines = 1)
+            Label(person.name.ifEmpty { "Google account" }, size = 15, weight = FontWeight.Medium, lines = roomy(1))
+            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13.5f, muted, lines = roomy(1))
         }
         end()
     }

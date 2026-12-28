@@ -205,7 +205,7 @@ internal fun TabBar(desk: Desk, modifier: Modifier) {
                     drawRect(mark, Offset((size.width - wide) / 2, 0f), Size(wide, 2.dp.toPx()), alpha = part.value)
                 }.padding(top = 2.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                     Icon(tab.glyph, color = tint, size = 23.dp, fill = if (on) mark.copy(alpha = if (dark) .28f else .14f) else Color.Transparent)
-                    Label(tab.title, Modifier.padding(top = 2.dp), 11.5f, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+                    Label(tab.title, Modifier.padding(top = 2.dp), held(11.5f, 1.2f), tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
                 }
             }
         }
@@ -257,8 +257,8 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         // The picture itself lies above this.
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label(player.title, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(player.by, size = 12, color = muted, lines = 1)
+            Label(player.title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(player.by, size = held(12f), color = muted, lines = 1)
         }
         IconButton(if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", room = 44.dp) { player.toggle() }
         IconButton(Glyph.CLOSE, "Close the video", room = 44.dp) { player.dismiss() }

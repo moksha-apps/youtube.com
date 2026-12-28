@@ -20,7 +20,7 @@ internal fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWid
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, 1)
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Label(listOf(person.detail, "View channel").filter(String::isNotEmpty).joinToString(" · "), Modifier.weight(1f, false), 13.5f, muted, lines = 1)
+                Label(listOf(person.detail, "View channel").filter(String::isNotEmpty).joinToString(" · "), Modifier.weight(1f, false), 13.5f, muted, lines = roomy(1))
                 Icon(Glyph.FORWARD, color = muted, size = 14.dp)
             }
         }
@@ -118,7 +118,7 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
         Column(Modifier.weight(1f)) {
             Label(name, Modifier.semantics { heading() }, 21, colors.title, FontWeight.Bold, 2)
             val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
-            Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+            Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = roomy(2))
         }
     }
     val words = head.optString("text").trim().lineSequence().firstOrNull().orEmpty()

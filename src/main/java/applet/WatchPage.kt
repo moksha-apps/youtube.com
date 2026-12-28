@@ -116,9 +116,9 @@ private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().
     Row(Modifier.weight(1f).clip(Corner).clickable(enabled = who.path.isNotEmpty(), role = Role.Button) { desk.follow(who.path, who.name) }, verticalAlignment = Alignment.CenterVertically) {
         if (who.name.isNotEmpty() || who.avatar.isNotEmpty()) Avatar(who.avatar, who.name, 40.dp)
         Column(Modifier.padding(horizontal = 12.dp)) {
-            Label(who.name, size = 15, color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(who.name, size = 15, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
             val count = told?.optString("subscribers").orEmpty()
-            if (count.isNotEmpty()) Label(count, size = 12.5f, color = muted, lines = 1)
+            if (count.isNotEmpty()) Label(count, size = 12.5f, color = muted, lines = roomy(1))
         }
     }
     if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, told.optBoolean("subscribed"), name = who.name)

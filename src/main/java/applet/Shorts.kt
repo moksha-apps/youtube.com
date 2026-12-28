@@ -15,7 +15,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -148,7 +147,7 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
     if (name.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f, false).heightIn(min = 48.dp).clip(Corner).clickable(enabled = !who?.path.isNullOrEmpty(), role = Role.Button, onClickLabel = "Open the channel") { who?.let { desk.follow(it.path, it.name) } }, verticalAlignment = Alignment.CenterVertically) {
             if (who != null) Avatar(who.avatar, name, 34.dp, Modifier.padding(end = 10.dp))
-            Label(name, size = 14, color = Night.ink, weight = FontWeight.Bold, lines = 1)
+            Label(name, size = 14, color = Night.ink, weight = FontWeight.Bold, lines = roomy(1))
         }
         if (who != null && who.id.isNotEmpty()) {
             val was = owner.optBoolean("subscribed")
@@ -206,7 +205,7 @@ private fun Side(glyph: Glyph, text: String, name: String, on: Boolean = false, 
         val tint = if (on) Night.mark else Night.ink
         Icon(glyph, Modifier.pop(on), tint, 25.dp, if (on) tint else Color.Transparent)
         // Six buttons have to fit beside the picture, so their words grow only a little with the phone's text.
-        Rolling(text, Modifier.padding(top = 3.dp), 12f * (1.3f / LocalDensity.current.fontScale).coerceAtMost(1f), tint, FontWeight.Bold)
+        Rolling(text, Modifier.padding(top = 3.dp), held(12f), tint, FontWeight.Bold)
     }
 
 // ---- Sheets ----------------------------------------------------------------

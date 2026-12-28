@@ -33,6 +33,10 @@ internal fun passage(id: String, title: String, start: Long, length: Long, durat
     return "${title.trim()} · $span\nhttps://youtu.be/$id?t=$start"
 }
 
+/** What a web page needs to show the video, as YouTube writes it. */
+private fun embed(id: String, start: Long) =
+    "<iframe width=\"560\" height=\"315\" src=\"https://www.youtube.com/embed/$id${if (start > 0) "?start=$start" else ""}\" title=\"YouTube video player\" allow=\"encrypted-media; picture-in-picture; fullscreen\" allowfullscreen></iframe>"
+
 @Composable
 internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     var time by remember(sheet) { mutableStateOf(clock(sheet.seconds.toDouble())) }
@@ -52,19 +56,28 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
         desk.send(text, subject)
     }
     var from by remember(sheet) { mutableStateOf(false) }
+    var code by remember(sheet) { mutableStateOf(false) }
     val timed = sheet.seconds > 0
     val link = "https://youtu.be/$id" + if (from) "?t=${sheet.seconds}" else ""
     SheetTitle("Share")
     Row(Modifier.fillMaxWidth().padding(Gutter, 10.dp).border(1.dp, colors.edge, Corner).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Picture(desk.player.seed?.image.orEmpty().ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 240, Modifier.size(80.dp, 45.dp), Corner)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Label(sheet.title, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(link.removePrefix("https://"), Modifier.padding(top = 2.dp), 13, muted, lines = 1)
+            Label(sheet.title, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
+            Label(link.removePrefix("https://"), Modifier.padding(top = 2.dp), 13, muted, lines = roomy(1))
         }
         IconButton(Glyph.COPY, "Copy the link", size = 20.dp) { if (current()) { desk.copy("Link", link, "Link copied"); desk.sheet = null } }
     }
     if (timed) Tick("Start at ${clock(sheet.seconds.toDouble())}", from) { from = !from }
     Line(Glyph.SHARE, "Share with another app", "Opens Android's share sheet") { share(link, sheet.title) }
+    if (!desk.live.guest && !desk.live.person.privateViewing) Line(Glyph.EDIT, "Create post", "Opens the original page. The link is copied") {
+        if (current()) { desk.copy("Link", link, "Link copied"); desk.sheet = null; desk.visit(Destination.POST) }
+    }
+    Line(Glyph.CODE, "Embed code", "Copies it for a web page") {
+        if (current()) { desk.copy("Embed code", embed(id, if (from) sheet.seconds else 0), "Embed code copied"); desk.sheet = null }
+    }
+    Line(Glyph.QR, if (code) "Hide QR code" else "Show QR code") { code = !code }
+    if (code) QrCode(link)
     if (sheet.duration == 0L) return
     Line(Glyph.CROP, "Name a passage", "Up to a minute, with its start and its end", on = named) { named = !named }
     if (!named) return

@@ -105,7 +105,7 @@ internal fun ChaptersSheet(desk: Desk) {
                 .semantics { selected = at == now }.padding(start = Gutter, top = 9.dp, bottom = 9.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Picture(one.optString("image"), 256, Modifier.width(92.dp).aspectRatio(16f / 9f), Corner)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-                    Label(title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = 2)
+                    Label(title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = roomy(2))
                     Label(one.optString("time"), size = 13, color = muted)
                 }
                 IconButton(Glyph.SHARE, "Share from $title", color = muted, size = 20.dp) { desk.send("https://youtu.be/${player.id}?t=${one.optDouble("at").toLong()}", "${player.title} · $title") }

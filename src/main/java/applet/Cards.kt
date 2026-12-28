@@ -141,9 +141,9 @@ fun VideoCard(desk: Desk, video: Video) {
         Row(Modifier.padding(start = Gutter, top = 12.dp)) {
             Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
-                Label(video.title, size = 15, color = colors.title, weight = FontWeight.Bold, lines = 2)
+                Label(video.title, size = 15, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
                 Label(video.line(), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
-                if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = 1)
+                if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = roomy(1))
             }
             More(video.title, menu)
         }
@@ -159,9 +159,9 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
     Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 8.dp, bottom = 8.dp)) {
         Thumb(video, Modifier.width(150.dp), width = 384, spot = spot)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 2)
-            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12.5f, muted, lines = 1)
-            if (video.facts.isNotEmpty()) Label(video.facts, size = 12.5f, color = muted, lines = 1)
+            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
+            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12.5f, muted, lines = roomy(1))
+            if (video.facts.isNotEmpty()) Label(video.facts, size = 12.5f, color = muted, lines = roomy(1))
         }
         if (end != null) end() else More(video.title, menu)
     }
@@ -171,7 +171,7 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
 fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Column(modifier.clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
     Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
     Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
-    if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = 1)
+    if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
 }
 
 private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty()) player.open("/watch?v=${list.first}&list=${list.id}") else follow("/playlist?list=${list.id}", list.title)
@@ -207,8 +207,8 @@ fun PlaylistRow(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().pressing("Open", menu) { desk.show(list) }.padding(start = Gutter, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Cover(list, Modifier.width(96.dp), 384)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Label(list.title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = 2)
-            Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13.5f, muted, lines = 2)
+            Label(list.title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = roomy(2))
+            Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13.5f, muted, lines = roomy(2))
         }
         More(list.title, menu)
     }
@@ -220,9 +220,9 @@ fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(channel.who.path, channel.who.name) }.padding(horizontal = Gutter, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(channel.who.avatar, channel.who.name, 44.dp)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-            Label(channel.who.name, size = 15, weight = FontWeight.Medium, lines = 1)
+            Label(channel.who.name, size = 15, weight = FontWeight.Medium, lines = roomy(1))
             val facts = listOf(channel.handle, channel.subscribers).filter(String::isNotEmpty).joinToString(" · ")
-            if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = 1)
+            if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = roomy(1))
         }
         if (LocalFrom.current?.path?.startsWith("/results?") == true && channel.who.id.isNotEmpty()) Follow(desk, channel.who.id, channel.subscribed, Modifier.padding(start = 12.dp), channel.who.path, channel.who.name)
         else Icon(Glyph.FORWARD, color = muted, size = 18.dp)

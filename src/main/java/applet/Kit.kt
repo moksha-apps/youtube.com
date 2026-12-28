@@ -169,6 +169,14 @@ fun Label(text: String, modifier: Modifier = Modifier, size: Float, color: Color
         fontFamily = family, letterSpacing = spacing))
 }
 
+/** How many lines a row gives its text. Large text gets twice as many, so that a name is still a name. */
+@Composable
+internal fun roomy(lines: Int) = if (LocalDensity.current.fontScale >= 1.5f) lines * 2 else lines
+
+/** The size of text in a bar that keeps its height. It grows with the phone's setting only while it still fits. */
+@Composable
+internal fun held(size: Float, most: Float = 1.3f) = size * (most / LocalDensity.current.fontScale).coerceAtMost(1f)
+
 /** The small mono line above a set of rows. */
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier) =

@@ -48,7 +48,7 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
         Row(Modifier.weight(1f).clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.by.avatar, post.by.name, 38.dp)
             Column(Modifier.padding(start = 11.dp)) {
-                Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = 1)
+                Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
                 Label(post.age + if (post.members) " · Members only" else "", size = 12.5f, color = muted)
             }
         }
@@ -75,7 +75,7 @@ internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth())
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(post.by.avatar, post.by.name, 38.dp)
         Column(Modifier.padding(start = 11.dp)) {
-            Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
             Label(post.age + if (post.members) " · Members only" else "", size = 12.5f, color = muted)
         }
     }

@@ -85,7 +85,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Glyph.CLOCK, color = muted, size = 20.dp)
-                        Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = 1)
+                        Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = roomy(1))
                         IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.prefs.unsearched(one) }
                     }
                 }
@@ -97,8 +97,8 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button) { manager.clearFocus(); desk.follow(channel.optString("path"), name) }.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
                         Avatar(channel.optString("image"), name, 36.dp)
                         Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                            Label(name, size = 15, weight = FontWeight.Medium, lines = 1)
-                            Label(listOf("Channel", channel.optString("handle")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted, lines = 1)
+                            Label(name, size = 15, weight = FontWeight.Medium, lines = roomy(1))
+                            Label(listOf("Channel", channel.optString("handle")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted, lines = roomy(1))
                         }
                     }
                     Divider()
@@ -109,7 +109,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
             items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).distinct().filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
                 Column { Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.SEARCH, color = muted, size = 20.dp)
-                    Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = 1)
+                    Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = roomy(1))
                     IconButton(Glyph.TO_TOP, "Put $one in the search box", color = muted, size = 19.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
                 }; Divider() }
             }

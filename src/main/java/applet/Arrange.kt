@@ -58,8 +58,8 @@ internal fun ArrangeScreen(desk: Desk, draft: Place.Arrange, room: PaddingValues
                         if (at != null) stateDescription = "Position $at"
                     }, 14, if (at != null) onSurfaceAccent else muted, FontWeight.Bold)
                     Column(Modifier.weight(1f).padding(vertical = 8.dp)) {
-                        Label(title, weight = FontWeight.Medium, lines = 2)
-                        Label(listOf(video.by.name, video.length).filter { it.isNotBlank() }.joinToString(" · "), size = 12, color = muted, lines = 1)
+                        Label(title, weight = FontWeight.Medium, lines = roomy(2))
+                        Label(listOf(video.by.name, video.length).filter { it.isNotBlank() }.joinToString(" · "), size = 12, color = muted, lines = roomy(1))
                     }
                     if (review) {
                         IconButton(Glyph.PREVIOUS, "Move $title up", Modifier.rotate(90f), enabled = index > 0) { draft.move(video.key, -1) }

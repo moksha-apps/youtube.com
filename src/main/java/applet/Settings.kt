@@ -70,7 +70,7 @@ private fun AllSettings(desk: Desk) {
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.sheet = Sheets.Accounts }.padding(Gutter, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Face(person, size = 40.dp)
         Column(Modifier.weight(1f)) {
-            Label(person.name.ifEmpty { if (person.guest) "Not signed in" else "Google account" }, size = 15, weight = FontWeight.Medium, lines = 1)
+            Label(person.name.ifEmpty { if (person.guest) "Not signed in" else "Google account" }, size = 15, weight = FontWeight.Medium, lines = roomy(1))
             Label(if (person.guest) "Sign in or change account" else "Change account", size = 13, color = muted)
         }
         Icon(Glyph.FORWARD, color = muted, size = 20.dp)

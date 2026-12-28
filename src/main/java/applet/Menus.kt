@@ -158,6 +158,8 @@ internal fun HistoryMenu(desk: Desk) {
     Line(Glyph.DELETE, "Clear all watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
     Line(Glyph.PAUSE, "Pause watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
     Line(Glyph.COMMENT, "Your comments", "Opens the original page") { desk.sheet = null; desk.visit(Destination.COMMENT_HISTORY) }
+    Line(Glyph.EDIT, "Your posts", "Opens the original page") { desk.sheet = null; desk.visit(Destination.POST_HISTORY) }
+    Line(Glyph.LIVE, "Your live chat messages", "Opens the original page") { desk.sheet = null; desk.visit(Destination.CHAT_HISTORY) }
     Line(Glyph.DATA, "Your data in YouTube", "Opens your Google Account") { desk.sheet = null; desk.visit(Destination.DATA) }
 }
 
