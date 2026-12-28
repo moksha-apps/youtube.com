@@ -124,7 +124,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?, val talks: Boolean)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?, val talks: Boolean)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -135,7 +135,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
         val open = app.state is State.Open && !app.checking
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true,
             if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null, player?.talks == true)
     }
 
@@ -164,6 +164,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             pivotX = 0f; pivotY = 0f
             scaleX = it.scale; scaleY = it.scale
             translationX = it.x; translationY = it.y
+            alpha = it.alpha
         }
         chat?.apply {
             // A page that is out of sight does not draw itself, so until it has it is only clear.
@@ -219,10 +220,16 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         fun move(player: Player, frame: Frame): Move {
             val rest = place(player, frame)
             val t = if (player.stage == Stage.SHORTS || filling(player, frame)) 0f else player.folded.value
+            val from = player.origin
+            if (from != null && t > 0f) {
+                // Out of the thumbnail that was tapped.
+                val wide = from.box.width / rest.width.coerceAtLeast(1)
+                return Move(rest, 1f + (wide - 1f) * t, rest.x + (from.box.left - rest.x) * t, rest.y + (from.box.top - rest.y) * t)
+            }
             val end = min(frame.mini / rest.height.coerceAtLeast(1).toFloat(), frame.mini * 16f / 9f / rest.width.coerceAtLeast(1))
             val low = (frame.height - frame.bottom - frame.tabs - frame.mini).toFloat()
             val scale = 1f + (end - 1f) * t
-            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else 0f)
+            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else player.dropped.value * frame.mini)
         }
     }
 }

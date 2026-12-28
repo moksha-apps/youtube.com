@@ -168,6 +168,9 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private fun name(context: String, command: String, target: String) = "sent ${digest("$context $command $target")}"
 }
 
+/** A page, its tab, and how many pages lie below it there. */
+data class Spot(val place: Place, val tab: Tab, val depth: Int)
+
 /**
  * Everything one account sees and has open. Another account or channel gets a new one, so nothing can stay behind.
  */
@@ -190,6 +193,21 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     private val roots = mapOf(Tab.HOME to Place.Page("/"), Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
     val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
     val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
+    /** Whether this is the page a tab starts with. */
+    fun root(place: Place) = roots.values.any { it === place }
+    /** The open page and where it lies. */
+    val spot get() = Spot(place, tab, stacks.getValue(tab).size)
+    /** The page that Back would show, or nothing where Back leaves the applet. */
+    val beneath: Spot? get() {
+        val stack = stacks.getValue(tab)
+        if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
+        if (tab == Tab.HOME) return null
+        return stacks.getValue(Tab.HOME).let { Spot(it.lastOrNull() ?: roots.getValue(Tab.HOME), Tab.HOME, it.size) }
+    }
+    /** Whether the page on screen wears the dark bar of Incognito. */
+    val dark get() = live.person.privateViewing && tab != Tab.SHORTS && root(place)
+    /** How far a finger has pulled the open page away with the Back gesture. */
+    var leaving by mutableStateOf<Float?>(null)
     val tabs: List<Tab> get() = Tab.entries.filter { it != Tab.SHORTS || prefs.shorts }
 
     /** The menu or choice shown over everything. */
@@ -295,9 +313,9 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     /** A video chosen in a playlist plays as part of it. */
-    fun play(video: Video, from: From? = null) {
+    fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
-        if (video.unavailable) app.tell("This video is not available") else { player.play(if (list == null) video else video.copy(set = list)); player.panel = Panel.NONE }
+        if (video.unavailable) app.tell("This video is not available") else { player.play(if (list == null) video else video.copy(set = list), tapped); player.panel = Panel.NONE }
     }
 
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */

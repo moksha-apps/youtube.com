@@ -48,14 +48,14 @@ private fun Desk.canVisit(): Boolean {
     return false
 }
 
-@Composable
-internal fun DestinationLine(desk: Desk, target: Destination, icon: Glyph = Glyph.WEB) {
-    Line(icon, target.title, target.detail) {
-        if (!desk.canVisit()) return@Line
-        if (target.separate) desk.app.browse(target.address)
-        else desk.app.website(target.address, target.title)
-    }
+/** Opens one of YouTube's own pages for this account. */
+internal fun Desk.visit(target: Destination) {
+    if (!canVisit()) return
+    if (target.separate) app.browse(target.address) else app.website(target.address, target.title)
 }
+
+@Composable
+internal fun DestinationLine(desk: Desk, target: Destination, icon: Glyph = Glyph.WEB) = Line(icon, target.title, target.detail) { desk.visit(target) }
 
 @Composable
 internal fun CreatorOptions(desk: Desk, create: Boolean) {

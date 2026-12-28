@@ -2,7 +2,6 @@ package applet
 
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.spring
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.PagePlace
@@ -70,7 +69,13 @@ class Player(private val desk: Desk) {
     var stage by mutableStateOf(Stage.HIDDEN)
         private set
     /** 0 is the open page, 1 the small bar. A finger moves it, so it is not the same as [stage]. */
-    val folded = Animatable(1f)
+    val folded = Animatable(1f).apply { updateBounds(0f, 1f) }
+    /** The thumbnail this video was opened from, for as long as the picture is on its way out of it. */
+    var origin by mutableStateOf<Tapped?>(null)
+        private set
+    /** How far the small bar has been pulled away, 0 to 1. */
+    val dropped = Animatable(0f).apply { updateBounds(0f, 1f) }
+    private var leaving: Job? = null
     /** Asked for by hand. A phone on its side fills the window in any case. */
     var full by mutableStateOf(false)
     var crop by mutableStateOf(false)
@@ -284,7 +289,7 @@ class Player(private val desk: Desk) {
         return job.await().also { if (mounting === job) mounting = null }
     }
 
-    fun open(path: String, video: Video? = null, from: Double? = null) {
+    fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
         val next = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1) ?: return
         if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
@@ -292,12 +297,19 @@ class Player(private val desk: Desk) {
         val before = stage
         crop = false
         stage = Stage.WATCH
-        desk.scope.launch { if (before == Stage.HIDDEN) folded.snapTo(1f); settle(0f) }
+        leaving?.cancel()
+        origin = tapped.takeIf { before == Stage.HIDDEN && !desk.prefs.reducedMotion }
+        desk.scope.launch {
+            dropped.snapTo(0f)
+            if (before == Stage.HIDDEN) folded.snapTo(1f)
+            if (origin != null) folded.animateTo(0f, Motion.page()) else settle(0f)
+            origin = null
+        }
         if (from != null) desk.scope.launch { snapshotFlow { now.playing && now.id == next }.collect { if (it) { seek(from); cancel() } } }
     }
 
     private fun path(video: Video) = video.path + if (video.set.isNotEmpty()) "&list=${video.set}" else ""
-    fun play(video: Video) = open(path(video), video)
+    fun play(video: Video, tapped: Tapped? = null) = open(path(video), video, tapped = tapped)
     /** Goes on with another video without opening the player, so a person who browses is not interrupted. */
     private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
 
@@ -625,12 +637,33 @@ class Player(private val desk: Desk) {
     }
     fun leaveShorts() { if (stage == Stage.SHORTS) { desk.prefs.saveTime(); close() } }
 
-    suspend fun settle(to: Float) {
-        if (desk.prefs.reducedMotion) folded.snapTo(to)
-        else folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))
+    /** Lets the picture come to rest, with the [speed] a finger gave it in parts a second. */
+    suspend fun settle(to: Float, speed: Float = 0f) {
+        if (desk.prefs.reducedMotion) folded.snapTo(to) else folded.animateTo(to, Motion.settle(), speed)
     }
-    fun fold() { if (stage == Stage.WATCH) { if (!desk.prefs.mini) return close(); full = false; stage = Stage.MINI; desk.scope.launch { settle(1f) } } }
-    fun unfold() { if (stage == Stage.MINI) { stage = Stage.WATCH; desk.scope.launch { settle(0f) } } }
+    /** Goes back to where it was before a finger moved it. */
+    fun rest(speed: Float = 0f) { desk.scope.launch { settle(if (stage == Stage.WATCH) 0f else 1f, speed) } }
+    /** Whether Back would make the open video small, so that the gesture can show it coming. */
+    val folds get() = stage == Stage.WATCH && !full && !fills && thread == null && panel == Panel.NONE
+    fun lean(part: Float) { if (folds) desk.scope.launch { folded.snapTo(part) } }
+    fun fold(speed: Float = 0f) {
+        if (stage != Stage.WATCH) return
+        full = false
+        origin = null
+        stage = Stage.MINI
+        if (desk.prefs.mini) desk.scope.launch { settle(1f, speed) } else dismiss(speed)
+    }
+    fun unfold(speed: Float = 0f) { if (stage == Stage.MINI && leaving?.isActive != true) { stage = Stage.WATCH; desk.scope.launch { settle(0f, speed) } } }
+    /** Lets the small video sink out of sight and then ends it. */
+    fun dismiss(speed: Float = 0f) {
+        if (stage != Stage.MINI || leaving?.isActive == true) return
+        if (desk.prefs.reducedMotion) return close()
+        leaving = desk.scope.launch {
+            coroutineScope { launch { settle(1f, speed) }; launch { dropped.animateTo(1f, Motion.quick()) } }
+            close()
+            dropped.snapTo(0f)
+        }
+    }
 
     /** Ends the video. The page that played it stays, without a video in it. */
     fun close() {
@@ -638,6 +671,7 @@ class Player(private val desk: Desk) {
         starting?.cancel(); counting?.cancel(); sleeping?.cancel(); pausing?.cancel()
         countdown = null; sleep = 0; full = false
         stage = Stage.HIDDEN
+        origin = null
         clip = null
         id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null
         queue.clear()

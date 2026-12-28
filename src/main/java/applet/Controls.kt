@@ -53,13 +53,17 @@ private fun Poster(player: Player, frame: Frame) {
         val rest = Stand.place(player, frame)
         Box(Modifier.size(px(rest.width), px(rest.height)).graphicsLayer {
             val at = Stand.move(player, frame)
-            transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y
-        }.background(Color.Black)) { Still(player.id, player.seed?.image.orEmpty()) }
+            transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y; alpha = 1f - player.dropped.value
+        }.background(Color.Black)) {
+            // The thumbnail that was tapped is already here, and the sharper picture comes over it.
+            player.origin?.let { Picture(player.seed?.image.orEmpty(), it.width, Modifier.fillMaxSize(), bed = Color.Black) }
+            Still(player.id, player.seed?.image.orEmpty())
+        }
     }
 }
 
 @Composable
-private fun Still(id: String, image: String) { if (id.isNotEmpty()) Picture(image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 720, Modifier.fillMaxSize(), bed = Color.Black) }
+private fun Still(id: String, image: String) { if (id.isNotEmpty()) Picture(image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 720, Modifier.fillMaxSize(), bed = Color.Transparent) }
 
 /** The time as people write it. */
 fun clock(seconds: Double): String {
@@ -119,13 +123,13 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 var decided = false
                 var began = 0.0
                 detectDragGestures(onDragStart = { moved = Offset.Zero; decided = false; speed.resetTracking(); began = player.now.time() },
-                    onDragCancel = { aim = null; scope.launch { player.settle(0f) } },
+                    onDragCancel = { aim = null; player.rest() },
                     onDragEnd = {
                         val y = speed.calculateVelocity().y
                         if (across) { aim?.let(player::seek); aim = null; touched = SystemClock.elapsedRealtime() }
                         else if (full) { if (moved.y > 48.dp.toPx() || y > 900) player.full = false }
-                        else if (moved.y < -48.dp.toPx() || y < -900) { player.full = true; scope.launch { player.settle(0f) } }
-                        else if (moved.y > size.height * .5f || y > 900) player.fold() else scope.launch { player.settle(0f) }
+                        else if (moved.y < -48.dp.toPx() || y < -900) { player.full = true; player.rest() }
+                        else (frame.height - rest.y - rest.height).let { way -> if (y > 900 || y > -300 && moved.y > size.height * .5f) player.fold(y / way) else player.rest(y / way) }
                     }) { change, by ->
                     change.consume()
                     speed.addPosition(change.uptimeMillis, change.position)

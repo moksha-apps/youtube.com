@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -25,7 +26,10 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.*
@@ -65,7 +69,11 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
             if (warm && !desk.app.stand().playerHeld) desk.scope.launch { desk.player.prepare() }
         }
     }
-    if (!desk.deep) LaunchedEffect(desk.top) { if (desk.top > 0) page.list.animateScrollToItem(0) }
+    // Only a tab pressed while its page is open goes to the top. Coming back to the page leaves it as it was.
+    if (desk.root(page)) LaunchedEffect(page) {
+        val before = desk.top
+        snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) page.list.animateScrollToItem(0) }
+    }
     LaunchedEffect(page) {
         snapshotFlow { page.list.layoutInfo.let { !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
     }
@@ -390,9 +398,20 @@ private fun TitleRow(title: String, open: (() -> Unit)?) = Row(Modifier.fillMaxW
     if (open != null) Icon(Glyph.FORWARD, color = muted, size = 20.dp)
 }
 
+/** Where the picture of a video was when it was tapped, in the window, and the width it was read at. */
+class Tapped(val box: Rect, val width: Int)
+
+/** Remembers where a thumbnail lies, so that its video can open out of it. */
+class Spotting {
+    private var at: LayoutCoordinates? = null
+    private var width = 0
+    fun on(width: Int) = Modifier.onPlaced { at = it }.also { this.width = width }
+    fun now(): Tapped? = at?.takeIf { it.isAttached }?.let { Tapped(Rect(it.positionInWindow(), it.size.toSize()), width) }
+}
+
 /** The picture of a video with its length and how much was watched. */
 @Composable
-fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: Boolean = false) = Box(modifier.aspectRatio(16f / 9f)) {
+fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: Boolean = false, spot: Spotting? = null) = Box((if (spot == null) modifier else modifier.then(spot.on(width))).aspectRatio(16f / 9f)) {
     Picture(video.image, width, Modifier.fillMaxSize(), corner)
     if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner))
     val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
@@ -479,12 +498,13 @@ private fun AnimatedPreview(url: String, modifier: Modifier) {
 
 @Composable
 fun VideoCard(desk: Desk, video: Video) {
+    val spot = remember { Spotting() }
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from) }.padding(bottom = 18.dp)) {
+    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = 18.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
             !video.upcoming && !video.unavailable && centered(desk, video)
-        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = preview)
+        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = preview, spot = spot)
         Row(Modifier.padding(start = Gutter, top = 12.dp)) {
             Avatar(video.by.avatar, video.by.name, 38.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
@@ -499,10 +519,11 @@ fun VideoCard(desk: Desk, video: Video) {
 
 @Composable
 fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? = null) {
+    val spot = remember { Spotting() }
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from) }).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
-        Thumb(video, Modifier.width(152.dp), width = 384)
+    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
+        Thumb(video, Modifier.width(152.dp), width = 384, spot = spot)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, weight = FontWeight.Medium, lines = 2)
             if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12, muted, lines = 1)
@@ -564,11 +585,11 @@ private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().
         items(strip.items, { it.key }, { it::class }) { one ->
             when (one) {
                 is ShortVideo -> ShortCard(desk, one, Modifier.width(156.dp))
-                is Video -> Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one, from) }) {
-                    Thumb(one, Modifier.fillMaxWidth(), width = 480)
+                is Video -> { val spot = remember { Spotting() }; Column(Modifier.width(220.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one, from, spot.now()) }) {
+                    Thumb(one, Modifier.fillMaxWidth(), width = 480, spot = spot)
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
-                }
+                } }
                 is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { desk.show(one) }) {
                     Box { Picture(one.image, 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), Corner); if (one.count.isNotEmpty()) Badge(one.count, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)

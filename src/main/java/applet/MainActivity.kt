@@ -16,6 +16,7 @@ import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
 import androidx.activity.ComponentActivity
+import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -69,12 +70,24 @@ class MainActivity : ComponentActivity() {
         app = App(this, scope) { stand }
         stand.app = app
         setContentView(stand)
-        scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true) }.collect { (palette, black) -> paint(palette, black) } }
+        scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true || app.desk?.dark == true) }.collect { (palette, black) -> paint(palette, black) } }
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         scope.launch { snapshotFlow { app.desk?.let { desk -> Triple(desk.player.floats, desk.player.now.playing, desk.player.tall) } }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() { if (!back()) finish() }
+            private var held: Player? = null
+            override fun handleOnBackStarted(event: BackEventCompat) { held = app.desk?.takeIf { it.sheet == null }?.player?.takeIf { it.folds } }
+            override fun handleOnBackProgressed(event: BackEventCompat) {
+                val desk = app.desk ?: return
+                val player = held
+                when {
+                    desk.sheet != null -> Unit
+                    player != null -> player.lean(event.progress * .3f)
+                    desk.player.stage == Stage.HIDDEN || desk.player.stage == Stage.MINI -> desk.leaving = event.progress
+                }
+            }
+            override fun handleOnBackCancelled() { app.desk?.leaving = null; held?.rest(); held = null }
+            override fun handleOnBackPressed() { app.desk?.leaving = null; held = null; if (!back()) finish() }
         })
         app.begin()
     }
@@ -83,13 +96,13 @@ class MainActivity : ComponentActivity() {
         val desk = app.desk ?: return false
         if (desk.sheet != null) { desk.sheet = null; return true }
         if (desk.player.back() || desk.back()) return true
-        if (desk.player.stage == Stage.MINI) { desk.player.close(); return true }
+        if (desk.player.stage == Stage.MINI) { desk.player.dismiss(); return true }
         return false
     }
 
     private fun paint(palette: Palette, black: Boolean) {
         val bars = if (palette.dark || black) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
-        enableEdgeToEdge(bars, if (palette.dark || black && app.desk?.player?.stage == Stage.SHORTS && palette.dark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0))
+        enableEdgeToEdge(bars, if (palette.dark || black && app.desk?.player?.stage == Stage.SHORTS) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0))
         stand.paper = palette.paper.toArgb()
     }
 
