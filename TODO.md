@@ -33,7 +33,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 4. Watching
 
-- [ ] Control playback.
+- [ ] Check previous and next, looping, hold speed, control timeout and mini player preference across two videos.
 - [ ] Subscribe from a video.
 - [ ] Read the description and jump to a chapter.
 - [ ] Follow the transcript.
@@ -48,14 +48,16 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Save a video to playlists.
 - [ ] Create a playlist.
-- [ ] Share a video, channel, playlist or sound.
+- [ ] Check sharing a video from the start or the current second, and sharing a channel or public playlist.
+- [ ] Share a sound.
 - [ ] Make a clip.
 - [ ] Download a video.
 - [ ] Report something.
 
 ## 6. Playback order and TV
 
-- [ ] Manage the queue.
+- [ ] Check the current video, remaining time, shuffle, repeat, move up or down, remove and confirmed clear.
+- [ ] Drag queue rows by a handle.
 - [ ] Let the next video play, or stop it.
 - [ ] Play a playlist.
 - [ ] Play on a TV.
@@ -78,11 +80,11 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 9. Shorts
 
 - [ ] Watch and react to shorts.
-- [ ] Read a short's description.
+- [ ] Open the description and playback menu for a Short and verify the content follows the current video.
 - [ ] Skip shorts you don't like.
 - [ ] Explore and use a sound.
 - [ ] Remix a short.
-- [ ] Reach the daily Shorts limit.
+- [ ] Reach the daily Shorts limit, leave and reopen Shorts, then check that the limit resets the next day.
 
 ## 10. Channels
 
@@ -137,8 +139,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Open and tidy notifications.
 - [ ] Allow notifications.
-- [ ] Set a daily limit for Shorts.
-- [ ] Take a break when reminded.
+- [ ] Set a daily limit for Shorts and verify the choice after restart.
+- [ ] Check the break prompt pauses playback and only resumes on request.
 - [ ] Unlink a connected app.
 - [ ] Change the applet's language or location.
 - [ ] Verify the Help Center opens and Back returns to the applet.

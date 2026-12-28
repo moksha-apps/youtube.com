@@ -107,10 +107,18 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         for (theme in Theme.entries) Pick(theme.title, app.theme == theme) { app.theme = theme }
     }
     Group("Playback") {
+        ChoiceLine(desk, "Double-tap to seek", prefs.skip, listOf("5", "10", "15", "20", "30", "60"), " seconds") { prefs.skip = it }
+        ChoiceLine(desk, "Hold speed", prefs.holdSpeed, listOf("0", "1.5", "2"), "×") { prefs.holdSpeed = it }
+        ChoiceLine(desk, "Hide controls after", prefs.timeout, listOf("0", "3", "5", "10", "30"), " seconds") { prefs.timeout = it }
+        Line(null, "Mini player", "Keep playing when you leave the watch page", prefs.mini) { prefs.mini = !prefs.mini }
         Line(null, "Play the next video", "Starts it five seconds after the end", prefs.autoplay) { prefs.autoplay = !prefs.autoplay }
         Line(null, "Picture in picture", "Keeps a video in a small window when you leave, if YouTube allows that for your account", prefs.picture) { prefs.picture = !prefs.picture }
         Line(null, "Captions", "Turns them on when a video has them", prefs.captions) { prefs.captions = !prefs.captions }
         Line(null, "Quality", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") { desk.sheet = Sheets.Preferred }
+    }
+    Group("Time management") {
+        ChoiceLine(desk, "Daily Shorts limit", prefs.limitMinutes, listOf("0", "5", "10", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.limitMinutes = it }
+        ChoiceLine(desk, "Remind me to take a break", prefs.breakMinutes, listOf("0", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.breakMinutes = it }
     }
     Group("Accessibility") {
         Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(app.activity) }
@@ -135,6 +143,12 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
     }
     Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(horizontal = 4.dp), 12, muted)
+}
+
+@Composable
+private fun ChoiceLine(desk: Desk, title: String, selected: String, options: List<String>, unit: String, choose: (String) -> Unit) {
+    fun label(value: String) = if (value == "0") "Off" else value + unit
+    Line(null, title, label(selected)) { desk.sheet = Sheets.Option(title, options.map { it to label(it) }, selected, choose) }
 }
 
 internal val QUALITIES = listOf("" to "Automatic", "hd2160" to "2160p", "hd1440" to "1440p", "hd1080" to "1080p", "hd720" to "720p", "large" to "480p", "medium" to "360p", "small" to "240p", "tiny" to "144p")
@@ -181,11 +195,50 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
     val player = desk.player
     val close = { desk.sheet = null }
     when (sheet) {
+        is Sheets.Option -> {
+            SheetTitle(sheet.title)
+            for ((value, label) in sheet.options) Pick(label, value == sheet.selected) { sheet.choose(value); close() }
+        }
+        Sheets.ClearQueue -> {
+            SheetTitle("Clear the queue?", "This removes upcoming videos. The current video keeps playing.")
+            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
+                Action("Cancel", Modifier.weight(1f)) { close() }
+                Action("Clear", Modifier.weight(1f), Tone.MAIN) { player.editQueue { clear() }; close() }
+            }
+        }
+        is Sheets.Share -> {
+            SheetTitle("Share video", sheet.title)
+            Line(Glyph.SHARE, "From the beginning") { close(); desk.share(sheet.videoId, sheet.title) }
+            Line(Glyph.CLOCK, "Start at ${clock(sheet.seconds.toDouble())}") {
+                close(); desk.send("https://youtu.be/${sheet.videoId}?t=${sheet.seconds}", sheet.title)
+            }
+        }
+        Sheets.ShortDetails -> {
+            val value = player.about.value
+            SheetTitle(player.title, player.by)
+            val words = Read.words(value?.optJSONObject("text"))
+            if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(Gutter), 15)
+            Line(Glyph.WEB, "Open Short on YouTube") { close(); desk.app.website(player.path, "Short") }
+        }
+        Sheets.ShortMenu -> {
+            SheetTitle("Short", player.title)
+            Line(Glyph.LIST, "Description") { desk.sheet = Sheets.ShortDetails }
+            Line(Glyph.PLAY, "Speed") { desk.sheet = Sheets.Speed }
+            if (player.choices.tracks.isNotEmpty()) Line(Glyph.CAPTIONS, "Captions") { desk.sheet = Sheets.Captions }
+            Line(Glyph.WEB, "Open on YouTube", "Check sound, remix and reporting options") { close(); desk.app.website(player.path, "Short") }
+        }
+        Sheets.Break, Sheets.Limit -> {
+            val limited = sheet == Sheets.Limit
+            SheetTitle(if (limited) "Daily Shorts limit reached" else "Time for a break", if (limited) "Come back tomorrow or change the limit in Settings." else "Playback is paused.")
+            Line(Glyph.HOME, "Back to Home") { close(); player.close(); desk.show(Tab.HOME) }
+            if (limited) Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
+            else Line(Glyph.PLAY, "Keep watching") { close(); player.play() }
+        }
         is Sheets.VideoMenu -> {
             val video = sheet.video
             SheetTitle(video.title, video.by.name)
-            Line(Glyph.QUEUE, "Play next") { close(); player.queue.add(0, video); desk.app.tell("Plays next") }
-            Line(Glyph.ADD, "Add to the queue") { close(); player.queue.add(video); desk.app.tell("Added to the queue") }
+            Line(Glyph.QUEUE, "Play next") { close(); player.editQueue { add(0, video) }; desk.app.tell("Plays next") }
+            Line(Glyph.ADD, "Add to the queue") { close(); player.editQueue { add(video) }; desk.app.tell("Added to the queue") }
             val from = sheet.from
             if (from != null) for ((act, text) in video.acts.distinctBy { it.first }) Line(when (act) { "later" -> Glyph.CLOCK; "hide" -> Glyph.HIDE; "block" -> Glyph.BLOCK; else -> Glyph.DELETE }, text) { close(); desk.actions.choose(video, from, act, text) }
             if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to ${video.by.name.ifEmpty { "the channel" }}") { close(); desk.follow(video.by.path, video.by.name) }
@@ -197,6 +250,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (desk.prefs.quality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
             Line(Glyph.PLAY, "Speed", if (player.now.rate == 1.0) "Normal" else "${player.now.rate}×", enabled = !player.now.live) { desk.sheet = Sheets.Speed }
             Line(Glyph.CAPTIONS, "Captions", player.choices.tracks.find { it.id == player.choices.track }?.label ?: "Off", enabled = player.choices.tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
+            if (!player.now.live) Line(Glyph.REPLAY, "Loop this video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
             Line(Glyph.CLOCK, "Sleep timer", when { player.sleep == 0L -> "Off"; player.sleep < 0 -> "At the end of the video"; else -> "On" }) { desk.sheet = Sheets.Sleep }
             Line(Glyph.PLAY, "Play the next video", on = desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
         }

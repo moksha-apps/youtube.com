@@ -62,6 +62,25 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var captions by flag("captions", false)
     /** The language of the captions the person chose last. */
     var tongue by word("tongue", "")
+    var skip by word("skip", "10")
+    var holdSpeed by word("holdSpeed", "2")
+    var timeout by word("timeout", "3")
+    var mini by flag("mini", true)
+    var breakMinutes by word("breakMinutes", "0")
+    var limitMinutes by word("limitMinutes", "0")
+    private var day = store.getString("day", null)
+    private var watched = store.getInt("shortsSeconds", 0)
+    private fun rollDay() {
+        val today = java.time.LocalDate.now().toString()
+        if (day != today) { day = today; watched = 0; saveTime() }
+    }
+    fun saveTime() { store.edit().putString("day", day).putInt("shortsSeconds", watched).apply() }
+    fun shortsFull(addSecond: Boolean = false): Boolean {
+        rollDay()
+        if (addSecond && ++watched % 10 == 0) saveTime()
+        val limit = limitMinutes.toIntOrNull() ?: 0
+        return limit > 0 && watched >= limit * 60
+    }
     var quality by word("quality", "")
     var rate by word("rate", "1")
     var searches by mutableStateOf(vault.unlock(store.getString("past", null)).orEmpty().split('\n').filter(String::isNotEmpty))
@@ -214,12 +233,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
     fun playAll(videos: List<Video>, list: String) {
         val first = videos.firstOrNull { !it.unavailable } ?: return
-        player.queue.clear()
-        if (list.isEmpty()) player.queue.addAll(videos.filter { !it.unavailable && it.id != first.id }.map { it.copy(set = "") })
+        player.editQueue { clear() }
+        if (list.isEmpty()) player.queue.addAll(videos.filterNot { it.unavailable }.drop(1).map { it.copy(set = "") })
         player.play(first.copy(set = list))
     }
 
     fun close() {
+        prefs.saveTime()
         player.close()
         scope.cancel()
         images.trim()
@@ -237,6 +257,13 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Speed : Sheets
     data object Captions : Sheets
     data object More : Sheets
+    data object ClearQueue : Sheets
+    data object ShortDetails : Sheets
+    data object ShortMenu : Sheets
+    data class Share(val videoId: String, val title: String, val seconds: Long) : Sheets
+    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val choose: (String) -> Unit) : Sheets
+    data object Break : Sheets
+    data object Limit : Sheets
     data object ClearSearches : Sheets
     data object Create : Sheets
     data object Accounts : Sheets

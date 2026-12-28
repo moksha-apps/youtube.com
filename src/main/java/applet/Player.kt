@@ -81,6 +81,42 @@ class Player(private val desk: Desk) {
     /** The person paused and has not played on since. An end that YouTube reports late then starts nothing. */
     private var halted = false
     val queue = mutableStateListOf<Video>()
+    private val previous = mutableStateListOf<Video>()
+    var repeatVideo by mutableStateOf(false)
+    var repeatQueue by mutableStateOf(false)
+    val hasPrevious get() = previous.isNotEmpty() || (ofList()?.second ?: -1) > 0
+
+    fun previous() {
+        val item = previous.removeLastOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at - 1) }
+        if (item == null) return seek(0.0)
+        seed?.takeIf { it.id == id }?.let { queue.add(0, it) }
+        follow(item)
+    }
+
+    fun editQueue(edit: MutableList<Video>.() -> Unit) {
+        if (countdown != null) stay()
+        queue.edit()
+        if (queue.isEmpty()) repeatQueue = false
+    }
+
+    fun advance(at: Int = 0) {
+        if (asleep) return
+        val item = queue.getOrNull(at) ?: next() ?: return
+        val current = seed?.takeIf { it.id == id }
+        if (current != null) {
+            previous.add(current)
+            if (previous.size > 50) previous.removeAt(0)
+        }
+        if (at in queue.indices) {
+            val passed = queue.take(at)
+            repeat(at + 1) { queue.removeAt(0) }
+            if (repeatQueue) {
+                if (current != null) queue.add(current)
+                queue.addAll(passed)
+            }
+        }
+        follow(item)
+    }
     /** Seconds until the next video starts by itself, or null. */
     var countdown by mutableStateOf<Int?>(null)
         private set
@@ -240,6 +276,7 @@ class Player(private val desk: Desk) {
         // The clock of a page that is gone has stopped.
         val at = if (next == id && now.id == next && !now.live && !now.ad && now.state != "ended" && !path.startsWith("/shorts/")) if (cut) now.time else now.time() else 0.0
         if (anew && at > 5) resume = next to at else if (resume?.first != next) resume = null
+        if (next != id) repeatVideo = false
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
@@ -391,13 +428,13 @@ class Player(private val desk: Desk) {
         // This can be news from before the video was paused, or from before the app went out of sight.
         if (asleep || halted) return
         if (sleep == -1L) { sleep = 0; over = id; return }
-        if (stage == Stage.SHORTS || !desk.prefs.autoplay && queue.isEmpty()) return
-        val next = next() ?: return
+        if (stage == Stage.SHORTS) return
+        if (repeatVideo && !now.live) { play(); return }
+        if (!desk.prefs.autoplay && queue.isEmpty() || next() == null) return
         counting = desk.scope.launch {
             for (left in 5 downTo 1) { countdown = left; delay(1_000) }
             countdown = null
-            if (queue.firstOrNull() == next) queue.removeAt(0)
-            follow(next)
+            if (!asleep && !halted && (desk.prefs.autoplay || queue.isNotEmpty())) advance()
         }
     }
     fun stay() { counting?.cancel(); countdown = null; over = id }
@@ -411,9 +448,42 @@ class Player(private val desk: Desk) {
         val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
         return items to items.indexOfFirst { it.id == id }
     }
-    fun skip() { if (asleep) return; val next = next() ?: return; if (queue.firstOrNull() == next) queue.removeAt(0); follow(next) }
+    fun skip() = advance()
+
+    // Count only active viewing. Playback samples also arrive during ads, buffering and background pauses.
+    private var sinceBreak = 0
+    init {
+        desk.scope.launch {
+            snapshotFlow { stage != Stage.HIDDEN && now.id == id && now.playing && !now.ad && !away && !live.website }
+                .collectLatest { active ->
+                    while (active) {
+                        delay(1_000)
+                        if (asleep) continue
+                        if (stage == Stage.SHORTS && desk.prefs.shortsFull(addSecond = true)) {
+                            limitReached()
+                            break
+                        }
+                        val interval = desk.prefs.breakMinutes.toIntOrNull() ?: 0
+                        if (interval == 0) sinceBreak = 0
+                        else if (++sinceBreak >= interval * 60 && desk.sheet == null && !picture) {
+                            sinceBreak = 0
+                            pause()
+                            desk.sheet = Sheets.Break
+                            break
+                        }
+                    }
+                }
+        }
+    }
+
+    private fun limitReached() {
+        desk.prefs.saveTime()
+        desk.show(Tab.HOME)
+        desk.sheet = Sheets.Limit
+    }
 
     fun shorts(start: String? = null) {
+        if (desk.prefs.shortsFull()) return limitReached()
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
         full = false
         stage = Stage.SHORTS
@@ -434,10 +504,10 @@ class Player(private val desk: Desk) {
             if (gone == from) gone = ""
         }
     }
-    fun leaveShorts() { if (stage == Stage.SHORTS) close() }
+    fun leaveShorts() { if (stage == Stage.SHORTS) { desk.prefs.saveTime(); close() } }
 
     suspend fun settle(to: Float) = folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))
-    fun fold() { if (stage == Stage.WATCH) { full = false; stage = Stage.MINI; desk.scope.launch { settle(1f) } } }
+    fun fold() { if (stage == Stage.WATCH) { if (!desk.prefs.mini) return close(); full = false; stage = Stage.MINI; desk.scope.launch { settle(1f) } } }
     fun unfold() { if (stage == Stage.MINI) { stage = Stage.WATCH; desk.scope.launch { settle(0f) } } }
 
     /** Ends the video. The page that played it stays, without a video in it. */
@@ -448,11 +518,16 @@ class Player(private val desk: Desk) {
         stage = Stage.HIDDEN
         id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null
         queue.clear()
+        previous.clear()
+        repeatQueue = false
+        repeatVideo = false
+        panel = Panel.NONE
+        thread = null
         live.scope.launch { try { live.session.control(PLAYER, "leave", JSONObject(), Json) { it } } catch (_: ClientFailure) { } }
     }
 
     /** The app is not on the screen any more. */
-    fun stopped() { asleep = true; counting?.cancel(); countdown = null; pause() }
+    fun stopped() { desk.prefs.saveTime(); asleep = true; counting?.cancel(); countdown = null; pause() }
     fun woken() { asleep = false }
 
     /** True when Back was for the player. */

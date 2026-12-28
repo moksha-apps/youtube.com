@@ -104,8 +104,16 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         item { Pill(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", value != null, "Like") { desk.actions.like(id, told, if (vote == "like") "none" else "like") } }
         item { Pill(Glyph.DISLIKE, "", vote == "dislike", value != null, "Dislike") { desk.actions.like(id, told, if (vote == "dislike") "none" else "dislike") } }
-        item { Pill(Glyph.SHARE, "Share") { desk.share(id, player.title) } }
-        item { Pill(Glyph.SAVE, "Save", enabled = value != null) { desk.sheet = Sheets.Save(id) } }
+        item { Pill(Glyph.SHARE, "Share") {
+            val seconds = player.now.time().toLong()
+            if (seconds > 0 && player.now.id == id && !player.now.live && !player.now.ad) desk.sheet = Sheets.Share(id, player.title, seconds)
+            else desk.share(id, player.title)
+        } }
+        item { Pill(Glyph.QUEUE, "Queue") { player.panel = Panel.QUEUE } }
+        item { Pill(Glyph.SAVE, "Save", enabled = value != null) {
+            if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() }
+            else desk.sheet = Sheets.Save(id)
+        } }
         if (value?.optJSONArray("chapters").objects().isNotEmpty()) item { Pill(Glyph.LIST, "Chapters") { player.panel = Panel.CHAPTERS } }
         item { Pill(Glyph.WEB, "Website") { desk.app.website(player.path, player.title) } }
     }
@@ -180,21 +188,42 @@ private fun Queue(desk: Desk, value: JSONObject?) {
     val list = value?.optJSONObject("list")
     val items = remember(list) { list?.optJSONArray("items").objects().mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list!!.optString("id")) }.getOrNull() } }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
+        item("current") {
+            Column(Modifier.padding(Gutter)) {
+                Label("Now playing", size = 13, color = muted)
+                Label(player.title, weight = FontWeight.Bold, lines = 2)
+                val now = player.now
+                if (now.id == player.id && now.duration > 0 && !now.live && !now.ad) {
+                    Label("${clock(now.duration - now.time())} remaining", size = 13, color = muted)
+                }
+            }
+        }
         if (player.queue.isNotEmpty()) {
-            item { Row(Modifier.padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) { Label("Your queue", Modifier.weight(1f), 15, weight = FontWeight.Bold); Action("Clear", tone = Tone.PLAIN) { player.queue.clear() } } }
+            item("options") {
+                Row(Modifier.padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Label("Your queue · ${player.queue.size}", Modifier.weight(1f), 15, weight = FontWeight.Bold)
+                    Action("Shuffle", tone = Tone.PLAIN, enabled = player.queue.size > 1) { player.editQueue { shuffle() } }
+                    Action("Clear", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearQueue }
+                }
+                Line(Glyph.REPLAY, "Repeat queue", on = player.repeatQueue) { player.repeatQueue = !player.repeatQueue }
+            }
             itemsIndexed(player.queue.toList(), { at, it -> "$at ${it.id}" }) { at, video ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { VideoRow(desk, video) { repeat(at + 1) { player.queue.removeAt(0) }; desk.play(video) } }
+                    Box(Modifier.weight(1f)) { VideoRow(desk, video) { if (player.queue.getOrNull(at) == video) player.advance(at) } }
                     Column {
-                        IconButton(Glyph.REMOVE, "Take ${video.title} out", color = muted, size = 20.dp) { player.queue.removeAt(at) }
-                        if (at > 0) IconButton(Glyph.PREVIOUS, "Move ${video.title} up", Modifier.rotate(90f), muted, 20.dp) { player.queue.add(at - 1, player.queue.removeAt(at)) }
+                        IconButton(Glyph.REMOVE, "Take ${video.title} out", color = muted, size = 20.dp) { player.editQueue { if (getOrNull(at) == video) removeAt(at) } }
+                        if (at > 0) IconButton(Glyph.PREVIOUS, "Move ${video.title} up", Modifier.rotate(90f), muted, 20.dp) { player.editQueue { if (getOrNull(at) == video) add(at - 1, removeAt(at)) } }
+                        if (at < player.queue.lastIndex) IconButton(Glyph.NEXT, "Move ${video.title} down", Modifier.rotate(90f), muted, 20.dp) {
+                            player.editQueue { if (at < lastIndex && getOrNull(at) == video) add(at + 1, removeAt(at)) }
+                        }
                     }
                 }
             }
         }
+        if (items.isEmpty() && player.queue.isEmpty()) item("empty") { Blank("Queue is empty", "Choose Add to the queue from a video's menu.") }
         if (items.isNotEmpty()) {
             item { Label(list?.optString("title").orEmpty(), Modifier.padding(Gutter, 12.dp), 15, weight = FontWeight.Bold) }
-            items(items, { "list ${it.key}" }) { VideoRow(desk, it, it.id == player.id) }
+            itemsIndexed(items, { at, it -> "list $at ${it.key}" }) { _, video -> VideoRow(desk, video, video.id == player.id) }
         }
     }
 }
@@ -243,5 +272,5 @@ fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
 
 fun Desk.send(address: String, title: String) {
     val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, address).putExtra(Intent.EXTRA_SUBJECT, title)
-    app.activity.startActivity(Intent.createChooser(send, "Share video"))
+    app.activity.startActivity(Intent.createChooser(send, "Share"))
 }

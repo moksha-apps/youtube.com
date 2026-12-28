@@ -81,11 +81,16 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     var touched by remember { mutableLongStateOf(0) }
     var jump by remember { mutableStateOf<Pair<Boolean, Long>?>(null) }
     var fast by remember { mutableStateOf(false) }
+    val skip = desk.prefs.skip.toIntOrNull() ?: 10
+    val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
     /** Where a finger has put the time, before it is let go. */
     var aim by remember { mutableStateOf<Double?>(null) }
     val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id
     val ad = now.ad && now.id == player.id
-    LaunchedEffect(open, touched, now.playing, aim == null) { if (open && now.playing && aim == null) { delay(3_200); open = false } }
+    val timeout = desk.prefs.timeout.toLongOrNull() ?: 3L
+    LaunchedEffect(open, touched, now.playing, aim == null, timeout) {
+        if (open && now.playing && aim == null && timeout > 0) { delay(timeout * 1_000); open = false }
+    }
     val still = now.id == player.id && now.state == "paused"
     val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null
     LaunchedEffect(shown) { player.raised = shown }
@@ -95,11 +100,11 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.size(px(rest.width), px(rest.height))) {
         // During an ad every touch belongs to YouTube's own player.
         if (!ad) Box(Modifier.fillMaxSize().semantics { contentDescription = "Video"; onClick("Show the controls") { open = !open; true } }
-            .pointerInput(player, full) {
+            .pointerInput(player, full, skip, hold) {
                 detectTapGestures(
                     onTap = { open = !open; touched = SystemClock.elapsedRealtime() },
-                    onDoubleTap = { at -> val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) 10 else -10); jump = ahead to SystemClock.elapsedRealtime() } },
-                    onLongPress = { if (player.now.playing && !player.now.live) { fast = true; player.rate(2.0, keep = false) } })
+                    onDoubleTap = { at -> val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) skip else -skip); jump = ahead to SystemClock.elapsedRealtime() } },
+                    onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) } })
             }
             .pointerInput(player) {
                 awaitEachGesture {
@@ -165,7 +170,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                         IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
                     }
                     Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
-                        IconButton(Glyph.PREVIOUS, "Back to the start", color = Color.White, size = 30.dp, room = 52.dp) { used(); player.seek(0.0) }
+                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious) "Previous video" else "Back to the start", color = Color.White, size = 30.dp, room = 52.dp) { used(); player.previous() }
                         IconButton(if (now.state == "ended") Glyph.REPLAY else if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", color = Color.White, size = 42.dp, room = 64.dp, back = Color(0x66000000)) { used(); player.toggle() }
                         IconButton(Glyph.NEXT, "Next video", color = Color.White, size = 30.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
                     }
@@ -176,8 +181,8 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 }
             }
         }
-        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+10 s" else "−10 s", color = Color.White, weight = FontWeight.Bold) } }
-        if (fast) Label("2× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
+        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+$skip s" else "−$skip s", color = Color.White, weight = FontWeight.Bold) } }
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
         player.countdown?.let { left -> Countdown(player, left) }
         if (waits) Column(Modifier.fillMaxSize().background(Color(0xD9000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Label(player.problem.ifEmpty { now.error.ifEmpty { "This video cannot be played" } }, size = 15, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
@@ -256,6 +261,8 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
     val rest = Stand.place(player, frame)
     val scope = rememberCoroutineScope()
     val ad = now.ad && now.id == player.id
+    var fast by remember(player.id) { mutableStateOf(false) }
+    val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
     val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
     Box(Modifier.size(px(rest.width), px(rest.height))) {
         // Paused before its first moment, a Short has not drawn anything yet.
@@ -276,7 +283,22 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
             contentDescription = "Short"
             onClick(if (now.playing) "Pause" else "Play") { player.toggle(); true }
             customActions = listOf(CustomAccessibilityAction("Next Short") { player.nextShort(true); true }, CustomAccessibilityAction("Previous Short") { player.nextShort(false); true })
-        }.pointerInput(player) { detectTapGestures(onDoubleTap = { val told = vote(player); if (told != "like") desk.actions.like(player.id, told, "like") }) { player.toggle() } }
+        }.pointerInput(player.id, hold) {
+            val id = player.id
+            detectTapGestures(
+                onPress = {
+                    val before = player.now.rate
+                    try { tryAwaitRelease() } finally {
+                        if (fast && player.id == id) player.rate(before, keep = false)
+                        fast = false
+                    }
+                },
+                onLongPress = {
+                    if (hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) }
+                },
+                onDoubleTap = { val told = vote(player); if (told != "like") desk.actions.like(player.id, told, "like") },
+                onTap = { player.toggle() })
+        }
             .pointerInput(player, rest) {
                 val speed = VelocityTracker()
                 var moved = 0f
@@ -292,6 +314,8 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                     }
                 }) { change, by -> change.consume(); speed.addPosition(change.uptimeMillis, change.position); moved += by; player.pull = moved }
             })
+        IconButton(Glyph.MORE, "Short options", Modifier.align(Alignment.TopEnd).padding(top = px(frame.top)), Color.White) { desk.sheet = Sheets.ShortMenu }
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 10.dp).background(Shade, CircleShape).padding(10.dp), 13, Color.White)
         val value = player.about.value
         val told = vote(player)
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
@@ -310,13 +334,16 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                                 .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "", player.id) else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
                         }
                     }
-                    Label(player.title, size = 14, color = Color.White, lines = 2)
+                    Label(player.title, Modifier.clickable(role = Role.Button, onClickLabel = "Description") { desk.sheet = Sheets.ShortDetails }, size = 14, color = Color.White, lines = 2)
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     val vote = desk.actions.chosen["like ${player.id}"] ?: told
                     Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", "Like") { desk.actions.like(player.id, told, if (vote == "like") "none" else "like") }
                     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, false, "Comments") { desk.sheet = Sheets.Talk }
-                    Side(Glyph.SAVE, "Save", false, "Save") { desk.sheet = Sheets.Save(player.id) }
+                    Side(Glyph.SAVE, "Save", false, "Save") {
+                        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() }
+                        else desk.sheet = Sheets.Save(player.id)
+                    }
                     Side(Glyph.SHARE, "Share", false, "Share") { desk.share(player.id, player.title) }
                 }
             }
