@@ -37,6 +37,15 @@ import org.json.JSONObject
 /** How wide one column of videos may become before there is room for another. */
 private val COLUMN = 420.dp
 
+internal fun List<Entry>.hasMedia(shorts: Boolean): Boolean = any {
+    when (it) {
+        is Video -> !it.unavailable
+        is ShortVideo -> shorts
+        is Strip -> (shorts || !it.shorts) && it.items.hasMedia(shorts)
+        else -> false
+    }
+}
+
 /** Any list of the website: its header, filters and rows, with paging, and a way out of every problem. */
 @Composable
 fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
@@ -45,17 +54,22 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
     LaunchedEffect(page) { desk.load(page) }
     // Empty guest Home, settings and private gates don't need a second browser.
-    LaunchedEffect(page, list.rows.isNotEmpty()) {
-        if (!desk.app.stand().playerHeld && list.rows.any { it is Video || it is ShortVideo || it is Strip }) {
+    val warm by remember(page) { derivedStateOf {
+        desk.app.foreground && desk.place === page && !desk.live.website && !desk.app.checking &&
+            desk.player.stage == Stage.HIDDEN && list.rows.hasMedia(desk.prefs.shorts)
+    } }
+    LaunchedEffect(page, warm) {
+        if (warm && !desk.app.stand().playerHeld) {
             kotlinx.coroutines.delay(1_500)
-            if (desk.place === page) desk.scope.launch { desk.player.prepare() }
+            if (warm && !desk.app.stand().playerHeld) desk.scope.launch { desk.player.prepare() }
         }
     }
     if (!desk.deep) LaunchedEffect(desk.top) { if (desk.top > 0) page.list.animateScrollToItem(0) }
     LaunchedEffect(page) {
         snapshotFlow { page.list.layoutInfo.let { !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
     }
-    CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(list.loading && list.known && page.list.firstVisibleItemIndex == 0, { desk.load(page, again = true) }) {
+    val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
+    CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
         Rows(desk, page, list, info.value, room)
     } }
 }

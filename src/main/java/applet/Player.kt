@@ -8,6 +8,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.PagePlace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -190,12 +191,14 @@ class Player(private val desk: Desk) {
     /** A page that is there proves whose it is and tells what it plays, so without both for a while it is gone. */
     init {
         desk.scope.launch {
-            live.playing.held.collectLatest { held ->
+            // A hidden or unmounted player can remain unproven indefinitely. Wait for a change without polling.
+            val visible = snapshotFlow { mountedState && stage != Stage.HIDDEN && !away && desk.app.foreground && !live.website }
+            combine(live.playing.held, visible) { held, watching -> watching && held == null }.collectLatest { missing ->
                 cut = false
                 var turns = 0
-                while (held == null) {
+                while (missing) {
                     delay(250)
-                    turns = if (mountedState && stage != Stage.HIDDEN && !away && !asleep && starting?.isActive != true && SystemClock.elapsedRealtime() - heardAt > 1_500) turns + 1 else 0
+                    turns = if (starting?.isActive != true && SystemClock.elapsedRealtime() - heardAt > 1_500) turns + 1 else 0
                     cut = turns >= 4
                     if (turns >= 16 && problem.isEmpty()) problem = FAR
                 }
@@ -206,7 +209,7 @@ class Player(private val desk: Desk) {
     /** YouTube's player does not always go on by itself after the connection was lost. */
     init {
         desk.scope.launch {
-            snapshotFlow { (stage != Stage.HIDDEN && !away && now.id == id && now.busy && !now.ad) to swipes }.collectLatest { (stuck) ->
+            snapshotFlow { (desk.app.foreground && stage != Stage.HIDDEN && !away && !live.website && now.id == id && now.busy && !now.ad) to swipes }.collectLatest { (stuck) ->
                 var waited = 0
                 while (stuck) {
                     delay(250)
@@ -525,7 +528,7 @@ class Player(private val desk: Desk) {
     private var sinceBreak = 0
     init {
         desk.scope.launch {
-            snapshotFlow { stage != Stage.HIDDEN && now.id == id && now.playing && !now.ad && !away && !live.website }
+            snapshotFlow { desk.app.foreground && stage != Stage.HIDDEN && now.id == id && now.playing && !now.ad && !away && !live.website }
                 .collectLatest { active ->
                     while (active) {
                         delay(1_000)

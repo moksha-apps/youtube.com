@@ -186,6 +186,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [x] ✅ Check queue rotation with duplicates and invalid selections, transcript seek boundaries and daily bedtime prompts on the JVM.
 - [x] ✅ Exercise missing transcript rows, duplicate segments, stale player controls and closed discussions with synthetic pages.
 - [x] ✅ Verify ambiguous feedback and stale or refused playlist replies cannot confirm changes in synthetic fixtures.
+- [x] ✅ Check that a guest prompt, an unavailable video or a hidden Shorts shelf alone cannot trigger player warmup.
 - [x] ✅ Verify that the default Dev APK contains the generated browser trust file.
 
 ## Appearance and browser

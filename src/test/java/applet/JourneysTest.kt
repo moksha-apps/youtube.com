@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun onlyPlayableRowsStartTheSecondBrowser() {
+        val prompt = Remark("empty", "Search", "")
+        val clips = Strip("shorts", "", "", true, listOf(ShortVideo("a", "a", "A", "", "")))
+        assertFalse(listOf(prompt).hasMedia(true))
+        assertFalse(listOf(prompt, clips).hasMedia(false))
+        assertTrue(listOf(prompt, clips).hasMedia(true))
+        val video = Video("v", "v", "Video", "", Who("", "", ""), "", "", "", "", false, false, 0L, 0, false, "", "", "")
+        assertFalse(listOf(video.copy(unavailable = true)).hasMedia(true))
+        assertTrue(listOf(Strip("videos", "", "", false, listOf(video))).hasMedia(false))
+    }
+
     @Test fun scheduleRequiresAFutureTimeInSecondsAndAnExactVideo() {
         val id = "AAAAAAAAAAA"
         val now = 1_800_000_000_000L

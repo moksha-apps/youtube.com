@@ -37,6 +37,15 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     var channelOnly by remember(player.id) { mutableStateOf(false) }
     val channel = value?.optJSONObject("owner")?.let(Read::owner)?.path.orEmpty()
     val from = remember(player.id) { From(PLAYER, "related:${player.id}") }
+    // Progress updates do not change which recommendations belong in this list.
+    val rows = remember(related.rows, channelOnly, channel, desk.prefs.shorts, desk.gone.toMap(), from) {
+        val selected = when {
+            channelOnly && channel.isNotBlank() -> related.rows.filterIsInstance<Video>().filter { it.by.path == channel }
+            desk.prefs.shorts -> related.rows
+            else -> related.rows.mapNotNull(::withoutShorts)
+        }
+        selected.filter { from.path to it.key !in desk.gone }
+    }
     LaunchedEffect(player.id) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
@@ -55,13 +64,8 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (channel.isNotBlank() && related.known) item("source") {
                     Chips(listOf("All suggestions" to !channelOnly, "From this channel" to channelOnly)) { channelOnly = it == 1 }
                 }
-                val rows = when {
-                    channelOnly && channel.isNotBlank() -> related.rows.filterIsInstance<Video>().filter { it.by.path == channel }
-                    desk.prefs.shorts -> related.rows
-                    else -> related.rows.mapNotNull(::withoutShorts)
-                }
                 if (channelOnly && rows.isEmpty()) item("none") { Blank("No matches in loaded suggestions") }
-                items(rows.filter { from.path to it.key !in desk.gone }, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, !frame.phone) } }
+                items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, !frame.phone) } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { if (value == null && player.now.state == "failed") Spacer(Modifier) else RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(related.problem, false) { related.problem = "" } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
