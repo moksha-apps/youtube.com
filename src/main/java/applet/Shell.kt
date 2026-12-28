@@ -58,7 +58,11 @@ private fun BoxScope.Screens(desk: Desk) {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val place = desk.place
             if (desk.tab != Tab.SHORTS && place !is Place.Search) TopBar(desk, place)
-            AnimatedContent(place, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) using null }, label = "place") { at ->
+            val reduceMotion = LocalReducedMotion.current
+            AnimatedContent(place, Modifier.weight(1f), transitionSpec = {
+                if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None using null
+                else fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) using null
+            }, label = "place") { at ->
                 val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + 12.dp)
                 when (at) {
                     is Place.Page -> if (desk.tab != Tab.SHORTS || at.path != "/shorts") PageScreen(desk, at, room) else Spacer(Modifier.fillMaxSize().background(Color.Black))

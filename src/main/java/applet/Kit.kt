@@ -72,6 +72,8 @@ fun Themed(palette: Palette, content: @Composable () -> Unit) =
 /** Every screen edge, and the space between groups. */
 internal val Gutter = 16.dp
 
+internal val LocalReducedMotion = compositionLocalOf { false }
+
 internal object Motion {
     val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
     fun <T> quick(): TweenSpec<T> = tween(180, easing = ease)
@@ -206,8 +208,12 @@ fun Notice(shown: Boolean, text: String, actions: @Composable RowScope.() -> Uni
 fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
     var last by remember { mutableStateOf<T?>(null) }
     val open = remember { Animatable(0f) }
-    LaunchedEffect(value) {
-        if (value != null) {
+    val reduceMotion = LocalReducedMotion.current
+    LaunchedEffect(value, reduceMotion) {
+        if (reduceMotion) {
+            last = value
+            open.snapTo(if (value != null) 1f else 0f)
+        } else if (value != null) {
             last = value
             open.animateTo(1f, Motion.page())
         } else if (last != null) {

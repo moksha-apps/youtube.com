@@ -73,7 +73,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
         // Mounting moves this view. What it shows must survive that.
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent { Themed(app.palette) { CompositionLocalProvider(LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, content = content) } }
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.prefs?.reducedMotion == true), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, content = content) } }
     }
 
     /** New views for a new session. Those of the last one are gone by now. */
@@ -95,7 +95,16 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         page = slot
         into.addView(slot, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
         // A page with no size does not lay out, so it has one before it is seen.
-        live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
+        var attached = false
+        try {
+            live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
+            attached = true
+        } finally {
+            if (!attached) {
+                into.removeView(slot)
+                if (page === slot) page = null
+            }
+        }
     }
 
     /** The website's own chat, which goes in the place of the page under the picture. */

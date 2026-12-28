@@ -25,7 +25,7 @@ internal fun <T : Any> MutableList<T>.consumeThrough(at: Int, current: T?, repea
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
-enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, QUEUE, CHAT }
+enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, TRANSCRIPT, QUEUE, CHAT }
 
 /** What the website's player last said. [at] is this phone's clock, to count on from there. */
 @Immutable
@@ -40,8 +40,9 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
 }
 
 @Immutable data class Offer(val id: String, val label: String, val playable: Boolean = true)
-@Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false) {
-    fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background)
+@Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false,
+    val audio: List<Offer> = emptyList(), val active: String = "") {
+    fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background, audio, active)
 }
 
 private const val LATE = "This video is taking long to load"
@@ -137,7 +138,7 @@ class Player(private val desk: Desk) {
     private var pausing: Job? = null
     /** The app is out of sight, so nothing may start. */
     private var asleep = false
-    private var mounted = false
+    private var mounting: Deferred<Boolean>? = null
     private var mountedState by mutableStateOf(false)
     private var dressedFor = ""
     /** The video after which nothing more should play. */
@@ -183,7 +184,7 @@ class Player(private val desk: Desk) {
                 var turns = 0
                 while (held == null) {
                     delay(250)
-                    turns = if (mounted && stage != Stage.HIDDEN && !away && !asleep && starting?.isActive != true && SystemClock.elapsedRealtime() - heardAt > 1_500) turns + 1 else 0
+                    turns = if (mountedState && stage != Stage.HIDDEN && !away && !asleep && starting?.isActive != true && SystemClock.elapsedRealtime() - heardAt > 1_500) turns + 1 else 0
                     cut = turns >= 4
                     if (turns >= 16 && problem.isEmpty()) problem = FAR
                 }
@@ -245,14 +246,21 @@ class Player(private val desk: Desk) {
     private suspend fun dress(share: Double) = desk.around.tell("dress", args("on" to true, "part" to share, "up" to raised, "zoom" to zoom()))
 
     /** Loads the page that plays, so that the first video starts sooner. */
-    suspend fun prepare() {
-        if (mounted) return
-        mounted = true
-        desk.app.stand().holdPlayer(live)
-        mountedState = true
-        desk.scope.launch { live.session.follow(PLAYER, "playback", ::heard) }
-        desk.scope.launch { live.session.follow(PLAYER, "choices") { choices = choices(it) } }
-        live.playing.lost()
+    suspend fun prepare(): Boolean {
+        if (mountedState) return true
+        // Start in the desk scope so a second tap can cancel the first request without
+        // cancelling the shared browser mount or losing its playback subscriptions.
+        val job = mounting ?: desk.scope.async {
+            try {
+                desk.app.stand().holdPlayer(live)
+                mountedState = true
+                desk.scope.launch { live.session.follow(PLAYER, "playback", ::heard) }
+                desk.scope.launch { live.session.follow(PLAYER, "choices") { choices = choices(it) } }
+                live.playing.lost()
+                true
+            } catch (_: ClientFailure) { false }
+        }.also { mounting = it }
+        return job.await().also { if (mounting === job) mounting = null }
     }
 
     fun open(path: String, video: Video? = null, from: Double? = null) {
@@ -296,7 +304,10 @@ class Player(private val desk: Desk) {
         starting?.cancel()
         if (anew) now = Now()
         starting = desk.scope.launch {
-            prepare()
+            if (!prepare()) {
+                problem = "Could not open the video player"
+                return@launch
+            }
             val end = SystemClock.elapsedRealtime() + 30_000
             var loaded = 0L
             var asked = 0L
@@ -351,7 +362,34 @@ class Player(private val desk: Desk) {
     fun step(seconds: Int) = seek(now.time() + seconds)
     fun edge() = tell("head")
     fun rate(to: Double, keep: Boolean = true) { tell("rate", "to" to to); if (keep) desk.prefs.rate = "$to" }
-    fun quality(to: String) { desk.prefs.quality = to; tell("quality", "to" to to) }
+    var selectedQuality by mutableStateOf("")
+        private set
+
+    fun quality(to: String) {
+        selectedQuality = to
+        tell("quality", "to" to to)
+    }
+
+    private fun preferredQuality(): String {
+        val manager = desk.app.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        val mobile = manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+        return when {
+            !mobile -> desk.prefs.quality
+            desk.prefs.dataSaver -> "small"
+            else -> desk.prefs.mobileQuality
+        }
+    }
+    fun audio(track: String) {
+        val video = id
+        desk.scope.launch {
+            val result = desk.around.tell("audioTrack", args("id" to video, "track" to track))
+            if (result?.optBoolean("done") == true) withTimeoutOrNull(5_000) {
+                while (id == video && (choices.id != video || choices.active != track)) delay(200)
+            }
+            if (id == video && (choices.id != video || choices.active != track)) desk.app.tell("YouTube did not select that audio track")
+        }
+    }
+    fun styleCaptions() = tell("captionStyle", "size" to desk.prefs.captionSize, "contrast" to desk.prefs.contrast)
     fun captions(id: String) {
         desk.prefs.captions = id.isNotEmpty()
         if (id.isNotEmpty()) desk.prefs.tongue = tongue(id)
@@ -387,6 +425,8 @@ class Player(private val desk: Desk) {
         // The website moves to another Short by itself.
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) {
             id = now.id; path = "/shorts/$id"; seed = null
+            thread = null
+            if (desk.sheet is Sheets.Captions || desk.sheet is Sheets.Speed || desk.sheet is Sheets.ShortDetails || desk.sheet is Sheets.Talk) desk.sheet = null
             // A Short that comes after the wait was over may still not start.
             if (problem.isNotEmpty()) problem = LATE
         }
@@ -398,7 +438,10 @@ class Player(private val desk: Desk) {
         if (now.playing && dressedFor != id) dressUp()
         // Without a length the player cannot be told where to go yet.
         if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
-        if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) ended()
+        if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) {
+            if (now.live) { panel = Panel.NONE; problem = "This live stream has ended" }
+            else ended()
+        }
     }
 
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
@@ -420,9 +463,10 @@ class Player(private val desk: Desk) {
         dressedFor = id
         problem = ""
         desk.aged("/feed/history", "/feed/library")
-        if (stage == Stage.SHORTS) { tell("loop", "on" to true); return }
+        styleCaptions()
+        if (stage == Stage.SHORTS) tell("loop", "on" to true)
         desk.prefs.rate.toDoubleOrNull()?.let { if (it != now.rate && !now.live) tell("rate", "to" to it) }
-        if (desk.prefs.quality.isNotEmpty()) tell("quality", "to" to desk.prefs.quality)
+        quality(preferredQuality())
         val video = id
         desk.scope.launch {
             // YouTube also shows captions by itself, after a start without sound.
@@ -468,8 +512,14 @@ class Player(private val desk: Desk) {
                     while (active) {
                         delay(1_000)
                         if (asleep) continue
-                        if (stage == Stage.SHORTS && desk.prefs.shortsFull(addSecond = true)) {
+                        desk.prefs.viewed(stage == Stage.SHORTS)
+                        if (stage == Stage.SHORTS && desk.prefs.shortsFull()) {
                             limitReached()
+                            break
+                        }
+                        if (desk.sheet == null && !picture && desk.prefs.bedtimeDue(java.time.LocalDateTime.now())) {
+                            pause()
+                            desk.sheet = Sheets.Bedtime
                             break
                         }
                         val interval = desk.prefs.breakMinutes.toIntOrNull() ?: 0
@@ -515,7 +565,10 @@ class Player(private val desk: Desk) {
     }
     fun leaveShorts() { if (stage == Stage.SHORTS) { desk.prefs.saveTime(); close() } }
 
-    suspend fun settle(to: Float) = folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))
+    suspend fun settle(to: Float) {
+        if (desk.prefs.reducedMotion) folded.snapTo(to)
+        else folded.animateTo(to, spring(dampingRatio = 1f, stiffness = 420f))
+    }
     fun fold() { if (stage == Stage.WATCH) { if (!desk.prefs.mini) return close(); full = false; stage = Stage.MINI; desk.scope.launch { settle(1f) } } }
     fun unfold() { if (stage == Stage.MINI) { stage = Stage.WATCH; desk.scope.launch { settle(0f) } } }
 
@@ -553,5 +606,6 @@ class Player(private val desk: Desk) {
     private fun choices(it: JSONObject) = Choices(it.optString("id"), it.optString("quality"), it.optDouble("rate", 1.0),
         it.optJSONArray("qualities").objects().map { one -> Offer(one.optString("id"), one.optString("label"), one.optBoolean("playable", true)) },
         it.optJSONArray("rates").let { all -> if (all == null) emptyList() else List(all.length()) { at -> all.optDouble(at) } },
-        it.optJSONArray("tracks").objects().map { one -> Offer(one.optString("id"), one.optString("name")) }, it.optString("track"), it.optBoolean("background"))
+        it.optJSONArray("tracks").objects().map { one -> Offer(one.optString("id"), one.optString("name")) }, it.optString("track"), it.optBoolean("background"),
+        it.optJSONArray("audio").objects().map { one -> Offer(one.optString("id"), one.optString("label")) }, it.optString("active"))
 }

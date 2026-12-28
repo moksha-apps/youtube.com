@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:icon="@mipmap/ic_launcher" android:label="YouTube${labelSuffix}" android:allowBackup="false" android:usesCleartextTraffic="false"
         android:theme="@style/AppTheme">
         <meta-data android:name="moksha.browserEngine" android:value="webview" />

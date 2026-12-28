@@ -37,12 +37,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Check previous and next, looping, hold speed, control timeout and mini player preference across two videos.
 - [ ] Subscribe from a video.
 - [ ] Read the description and jump to a chapter.
-- [ ] Follow the transcript.
+- [ ] Open a transcript, follow playback, pause scrolling and seek by tapping a line. Verify recovery when YouTube omits the requested transcript.
 - [ ] Open a link and keep the video.
-- [ ] Change picture quality for this video.
+- [ ] Change quality for this video and verify the next video uses the Wi-Fi or mobile preference. Check data saver independently.
 - [ ] Change playback speed.
 - [ ] Turn on captions and style them.
-- [ ] Change the audio track.
+- [ ] Change the audio track on a video that offers more than one. Switch videos before the response and check the second track selection.
 - [ ] Set a sleep timer.
 
 ## 5. Saving and distribution
@@ -58,7 +58,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 6. Playback order and TV
 
 - [ ] Check the current video, remaining time, shuffle, repeat, move up or down, remove and confirmed clear.
-- [ ] Drag queue rows by a handle.
+- [ ] Drag a queue handle between visible rows, cancel a drag and check the move buttons with a screen reader.
 - [ ] Let the next video play, or stop it.
 - [ ] Play a playlist.
 - [ ] Play on a TV.
@@ -68,11 +68,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Watch a live stream and chat.
 - [ ] Change the chat view.
 - [ ] Send a Super Chat.
+- [ ] Verify the countdown for an upcoming video.
 - [ ] Get told when a premiere starts.
 
 ## 8. Comments and replies
 
-- [ ] Read and sort comments.
+- [ ] Open comments and replies. Check that offered sorting options change the site order and unavailable options lead to YouTube.
 - [ ] Write a comment.
 - [ ] Reply to a comment.
 - [ ] Act on someone's comment.
@@ -141,7 +142,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Open and tidy notifications.
 - [ ] Allow notifications.
 - [ ] Set a daily limit for Shorts and verify the choice after restart.
-- [ ] Check the break prompt pauses playback and only resumes on request.
+- [ ] Check the break and bedtime prompts pause playback and only resume on request.
+- [ ] Compare total and Shorts time during ads, pauses, tab changes and a new day.
 - [ ] Unlink a connected app.
 - [ ] Change the applet's language or location.
 - [ ] Verify the Help Center opens and Back returns to the applet.
@@ -161,7 +163,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Control subscription and playlist privacy, live rankings, paid chat celebrations, ad preferences, history and connected services.
 - [ ] Configure autoplay, muted previews, skip length, hold speed, mini player, picture in picture, background eligibility, volume, captions, audio languages and control timeout.
 - [ ] Set Wi-Fi and mobile quality, data saving, download quality and network restrictions, suggested downloads and storage.
-- [ ] Include language, location, Restricted Mode and reduced motion.
+- [ ] Verify reduced motion on the watch page, panel, menu and mini player.
+- [ ] Include language, location and Restricted Mode.
 
 ## Recovery and decisions
 

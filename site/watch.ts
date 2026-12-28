@@ -4,7 +4,7 @@ import type { Answer } from './network.ts';
 import { readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { find, source, text, trim, type Json } from './values.ts';
+import { all, find, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
@@ -76,12 +76,36 @@ export function begin(): boolean {
   return true;
 }
 
+/** A transcript can repeat segments in nested engagement panels. Keep one row per time and text. */
+export function transcriptRows(data: Json): Row[] {
+  const rows: Row[] = [];
+  const seen = new Set<string>();
+  for (const part of [...all(data, 'transcriptSegmentRenderer'), ...all(data, 'transcriptSegmentViewModel')]) {
+    const start = part?.startMs;
+    const words = text(part?.snippet ?? part?.text).trim().slice(0, 1200);
+    if (!words || !/^[0-9]{1,10}$/.test(String(start))) continue;
+    const key = Number(start) + ' ' + words;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    rows.push({ key: 'segment ' + rows.length, kind: 'segment', data: { seconds: Number(start) / 1000, words } });
+    if (rows.length === 2000) break;
+  }
+  return rows.sort((a, b) => Number(a.data.seconds) - Number(b.data.seconds));
+}
+
 /** An answer the page that plays got from YouTube. */
 export function watched(answer: Answer) {
   if (!isPlayer() || !answer.body || signedOut(answer.body) !== (ownerId() === GUEST)) return;
   if (answer.kind === 'reel/reel_item_watch' || answer.body.overlay) return shown(answer.body);
   const id = named(answer.path);
   if (!id) return;
+  if (answer.kind === 'get_transcript') {
+    if (current() !== id || !partOf(id)) return;
+    const rows = transcriptRows(answer.body);
+    if (rows.length) accept(`transcript:${id}`, rows, false, false);
+    else reject(`transcript:${id}`, 'changed');
+    return;
+  }
   if (answer.kind === 'page') return opened(id, answer.body);
   // A Short's comments come as part of a page, a video's as what is next to it.
   if (answer.kind !== 'next' && answer.kind !== 'browse') return;
@@ -187,6 +211,34 @@ function openComments(id: string): { started: boolean } {
 }
 
 export const watchControls = {
+  transcript: ({ id }: { id: string }) => {
+    const part = partOf(id);
+    if (!isPlayer() || !part || location.pathname !== '/watch') return { started: false };
+    const key = `transcript:${id}`;
+    return once(key, async () => {
+      const owner = ownerId();
+      const before = replies(key);
+      const show = () => buttonIn(document, /^show transcript$/i);
+      if (!show()) buttonIn(part, /^(more|show more|description)$/i)?.click();
+      for (let turn = 0; turn < 20 && current() === id && !show(); turn++) await wait(100);
+      if (id !== current() || !owner || owner !== ownerId() || !partOf(id)) return;
+      const button = show();
+      if (!button) return reject(key, 'changed');
+      button.click();
+      for (let turn = 0; turn < 80 && current() === id && replies(key) === before; turn++) await wait(100);
+      if (current() === id && replies(key) === before) reject(key, 'failed');
+    });
+  },
+  sortComments: ({ id, title }: { id: string; title: string }) => {
+    if (!isPlayer() || id !== current() || !title || threads.video !== id || !partOf(id)) return { done: false };
+    const headers = [...document.querySelectorAll('ytm-comments-header-renderer, comments-header-view-model')].filter(shownAt);
+    if (headers.length !== 1) return { done: false };
+    const choices = [...headers[0]!.querySelectorAll<HTMLElement>('button, [role=tab], .chip-container')].filter(
+      it => shownAt(it) && plain(it.textContent ?? '') === title && !it.hasAttribute('disabled'));
+    if (choices.length !== 1) return { done: false };
+    choices[0]!.click();
+    return { done: true };
+  },
   comments: ({ id }: { id: string }) => openComments(id),
   moreComments: ({ id }: { id: string }) => {
     if (id !== current()) return { started: false };

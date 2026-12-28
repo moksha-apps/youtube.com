@@ -12,7 +12,7 @@ function operation(address: string) {
 }
 /** Only these say in their question what they change, and a write is confirmed only for the thing it names. */
 const WRITES = /^(like|subscription|browse\/edit_playlist|playlist|comment|feedback|live_chat\/send|notification\/modify|flag)/;
-const READS = /^(browse|search|next|guide|get_panel$|get_watch$|reel|account|notification|player$)/;
+const READS = /^(browse|search|next|guide|get_panel$|get_watch$|get_transcript$|reel|account|notification|player$)/;
 
 /** What a write asked for, without the part that says who asks. The website packs its questions. */
 async function question(request: Request | null, body: unknown): Promise<Json> {

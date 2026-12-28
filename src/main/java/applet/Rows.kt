@@ -34,6 +34,7 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
     val facts get() = meta.ifEmpty { listOf(views, age).filter(String::isNotEmpty).joinToString(" · ") }
 }
 
+@Immutable data class Segment(override val key: String, val seconds: Double, val words: String) : Entry
 @Immutable data class ShortVideo(override val key: String, val id: String, val title: String, val views: String, val image: String) : Entry
 @Immutable data class Playlist(override val key: String, val id: String, val title: String, val image: String, val count: String, val lines: List<String>, val first: String, val mix: Boolean) : Entry
 @Immutable data class Channel(override val key: String, val who: Who, val handle: String, val subscribers: String, val subscribed: Boolean) : Entry
@@ -69,6 +70,7 @@ object Read {
 
     private fun entry(key: String, kind: String, it: JSONObject): Entry? = when (kind) {
         "video" -> video(key, it)
+        "segment" -> Segment(key, it.getDouble("seconds"), it.getString("words"))
         "short" -> ShortVideo(key, it.getString("id"), it.optString("title"), it.optString("views"), it.optString("image"))
         "playlist" -> Playlist(key, it.getString("id"), it.optString("title"), it.optString("image"), it.optString("count"), it.optJSONArray("lines").words(), it.optString("first"), it.optBoolean("mix"))
         "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), it.optBoolean("subscribed"))

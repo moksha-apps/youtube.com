@@ -1,5 +1,6 @@
 import type { Control, PageRuntime } from '@moksha/page';
 import { go } from './browse.ts';
+import { info } from './store.ts';
 import { isVideo, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
@@ -68,6 +69,8 @@ function dress() {
       html.moksha-watch #player-container-id #player{width:100%!important;height:100%!important;padding:0!important}
       html.moksha-watch #movie_player{width:100%!important;height:100%!important}
       html.moksha-fill:not(.moksha-ad) #player-control-container,html.moksha-fill #player-cinematics-container{display:none!important}
+      html.moksha-fill[data-caption-size] #movie_player .ytp-caption-segment {font-size:var(--caption-size)!important}
+      html.moksha-fill[data-caption-contrast] #movie_player .ytp-caption-segment {background:#000!important;color:#fff!important}
       html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-40px)!important}
       @media (orientation:landscape){html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-68px)!important}}
       html.moksha-fill:not(.moksha-watch) #movie_player .ytp-caption-window-top{transform:translateY(60px)!important}
@@ -196,7 +199,7 @@ function report(soon = true) {
   }
   if (wanted) {
     // The website may pause a video again in its first moment, so it counts as started once it has moved on.
-    if (now.id === wanted.id && now.state === 'playing' && !now.ad && video()!.currentTime > wanted.from + 1 || Date.now() > wanted.until) want(null);
+    if (now.id === wanted.id && now.state === 'playing' && !now.ad && (video()?.currentTime ?? 0) > wanted.from + 1 || Date.now() > wanted.until) want(null);
     else if (now.id === wanted.id && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !now.ad && !small()) ask(() => site()?.playVideo(), null);
   }
   const { time, buffered, start, end, ...state } = now;
@@ -214,15 +217,31 @@ function report(soon = true) {
 /** The captions of this video, as YouTube describes them. The website loads its caption part only when one is shown. */
 const captions = (): Json[] => ask(() => site()?.getPlayerResponse()?.captions?.playerCaptionsTracklistRenderer?.captionTracks, []);
 
+export function audioTracks(player: Json): Json[] {
+  if (typeof player?.setAudioTrack !== 'function' || typeof player?.getAudioTrack !== 'function') return [];
+  const tracks = ask(() => player.getAvailableAudioTracks(), []);
+  return Array.isArray(tracks) ? tracks.filter(one => typeof one?.languageInfo?.id === 'string' && one.languageInfo.id &&
+    typeof one.languageInfo.displayName === 'string' && one.languageInfo.displayName).slice(0, 60) : [];
+}
+
 /** What can be chosen for this video. */
 function offer(id: string) {
   const player = site();
   if (!player) return;
   const tracks = captions();
+  if (isShort() && id && current() === id) {
+    const details = ask(() => player.getPlayerResponse()?.videoDetails, null);
+    if (details?.videoId === id && typeof details.shortDescription === 'string') {
+      info(`description:${id}`, { text: details.shortDescription.slice(0, 5000) });
+    }
+  }
   const track: Json = ask(() => player.getOption('captions', 'track'), {});
   const data: Json[] = ask(() => player.getAvailableQualityData(), []);
+  const audio = audioTracks(player);
+  const active = ask(() => player.getAudioTrack()?.languageInfo?.id, '');
   const value = {
-    id, quality: ask(() => player.getPlaybackQuality(), ''), rate: ask(() => player.getPlaybackRate(), 1),
+    id, audio: audio.map(track => ({ id: track.languageInfo.id, label: track.languageInfo.displayName })), active,
+    quality: ask(() => player.getPlaybackQuality(), ''), rate: ask(() => player.getPlaybackRate(), 1),
     qualities: (data.length ? data : ask(() => player.getAvailableQualityLevels(), [] as Json[]).map((quality: string) => ({ quality })))
       .map((one: Json) => ({ id: one.quality, label: one.qualityLabel ?? one.quality, playable: one.isPlayable !== false }))
       .filter((one: Json, at: number, all: Json[]) => one.id && one.id !== 'auto' && all.findIndex(other => other.id === one.id) === at),
@@ -314,6 +333,23 @@ export const playerControls = {
     };
     set(20);
   }),
+  audioTrack: ({ id, track }: { id: string; track: string }) => {
+    const player = site();
+    if (!isPlayer() || !player || !id || id !== current() || ask(() => player.getVideoData()?.video_id, '') !== id) return { done: false };
+    const matches = audioTracks(player).filter(one => one.languageInfo.id === track);
+    if (matches.length !== 1) return { done: false };
+    if (!ask(() => { player.setAudioTrack(matches[0]); return true; }, false)) return { done: false };
+    setTimeout(report, 250);
+    return done;
+  },
+  captionStyle: ({ size, contrast }: { size: string; contrast: boolean }) => {
+    const root = document.documentElement;
+    const sizes = new Map([['Small', '14px'], ['Large', '22px'], ['Extra large', '28px']]);
+    root.toggleAttribute('data-caption-size', sizes.has(size));
+    root.style.setProperty('--caption-size', sizes.get(size) ?? '');
+    root.toggleAttribute('data-caption-contrast', contrast === true);
+    return done;
+  },
   mute: withPlayer((player, { on }) => on ? player.mute() : player.unMute()),
   loop: withPlayer((player, { on }) => player.setLoopVideo(on === true)),
   nextShort: () => press('Next video'),

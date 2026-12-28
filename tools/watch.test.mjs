@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { transcriptRows, watchControls } from '../site/watch.ts';
+import { audioTracks, playerControls } from '../site/player.ts';
+import { readWatch } from '../site/normalize.ts';
+import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
+
+test('transcript rows normalize times and text without repeating nested segments', () => {
+  const cue = { transcriptSegmentRenderer: { startMs: '1234', snippet: { runs: [{ text: 'One' }, { text: ' two' }] } } };
+  const items = [cue, cue, { transcriptSegmentViewModel: { startMs: 0, text: { content: 'First' } } },
+    { transcriptSegmentRenderer: { startMs: -1, snippet: 'Invalid' } },
+    { transcriptSegmentRenderer: { startMs: 1, snippet: ' ' } }];
+  const rows = transcriptRows({ panel: { contents: items } });
+  assert.deepEqual(rows.map(row => row.data), [{ seconds: 0, words: 'First' }, { seconds: 1.234, words: 'One two' }]);
+  assert.equal(new Set(rows.map(row => row.key)).size, rows.length);
+  assert.deepEqual(transcriptRows({}), []);
+});
+
+test('a long transcript stays inside the list and segment limits', () => {
+  const rows = transcriptRows(Array.from({ length: 2010 }, (_, startMs) => ({
+    transcriptSegmentRenderer: { startMs, snippet: 'x'.repeat(1201) },
+  })));
+  assert.equal(rows.length, 2000);
+  assert.equal(rows[0].data.words.length, 1200);
+});
+
+test('the player only offers labeled tracks it can select', () => {
+  const item = { languageInfo: { id: 'a', displayName: 'Track A' } };
+  const player = { getAvailableAudioTracks: () => [item, null, {}, { languageInfo: { id: 'b' } }] };
+  assert.deepEqual(audioTracks(player), []);
+  player.setAudioTrack = () => {};
+  player.getAudioTrack = () => item;
+  assert.deepEqual(audioTracks(player), [item]);
+  player.getAvailableAudioTracks = () => { throw Error('unavailable'); };
+  assert.deepEqual(audioTracks(player), []);
+});
+
+test('controls from a replaced video do not affect its successor', t => {
+  const id = 'AAAAAAAAAAA';
+  const calls = [];
+  const player = { getPlayerState: () => 1, getVideoData: () => ({ video_id: 'BBBBBBBBBBB' }),
+    setAudioTrack: item => calls.push(item), getAudioTrack: () => null,
+    getAvailableAudioTracks: () => [{ languageInfo: { id: 'a', displayName: 'Track A' } }] };
+  globalThis.location = new URL('https://example.invalid/watch?v=' + id + '#player');
+  globalThis.document = { querySelector: () => player };
+  t.after(() => { delete globalThis.location; delete globalThis.document; });
+  assert.equal(playerControls.audioTrack({ id, track: 'a' }).done, false);
+  assert.equal(watchControls.transcript({ id }).started, false);
+  assert.equal(watchControls.sortComments({ id, title: 'Newest' }).done, false);
+  assert.deepEqual(calls, []);
+});
+
+test('a closed discussion is distinct from an open empty one', () => {
+  const data = item => ({ contents: { singleColumnWatchNextResults: { results: { results: { contents: [item] } } } } });
+  const closed = readWatch(data({ commentsEntryPointMessageViewModel: { messageText: 'Comments are off. Learn more.' } })).about;
+  assert.equal(closed.closed, 'Comments are off.');
+  assert.ok(!closed.comments);
+  const open = readWatch(data({ commentsEntryPointHeaderRenderer: { commentCount: '0' } })).about;
+  assert.ok(open.comments);
+  assert.equal(open.commentCount, '0');
+  assert.ok(!open.closed);
+});
+
+test('a missing, stale or unrelated playlist reply cannot confirm a save', () => {
+  const target = 'playlist-a';
+  const submissionId = 'save-one';
+  begin({ target, submissionId, attemptId: 'attempt-a', kinds: /^browse\/edit_playlist$/, mentions: [['playlistId', target]] });
+  const response = { kind: 'browse/edit_playlist', sentAt: Date.now(), status: 200, asked: { playlistId: target }, body: { status: 'STATUS_SUCCEEDED' } };
+  settle({ ...response, asked: { playlistId: 'playlist-b' } });
+  settle({ ...response, asked: null });
+  settle({ ...response, sentAt: 0 });
+  settle({ ...response, status: 503 });
+  assert.equal(settled(submissionId), false);
+  settle(response);
+  assert.equal(carried(submissionId), true);
+  assert.equal(writeEvidence(null, { target: 'playlist-b', submissionId }).accepted, undefined);
+  assert.equal(writeEvidence(null, { target, submissionId }).accepted, true);
+});
+
+test('a refused save stays refused after a late duplicate response', () => {
+  const target = 'playlist-b';
+  const submissionId = 'save-two';
+  begin({ target, submissionId, attemptId: 'attempt-b', kinds: /^browse\/edit_playlist$/, mentions: [['playlistId', target]] });
+  const response = { kind: 'browse/edit_playlist', sentAt: Date.now(), status: 200, asked: { playlistId: target }, body: { status: 'STATUS_FAILED' } };
+  settle(response);
+  settle({ ...response, body: { status: 'STATUS_SUCCEEDED' } });
+  assert.equal(settled(submissionId), true);
+  assert.equal(carried(submissionId), false);
+});

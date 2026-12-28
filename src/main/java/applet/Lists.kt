@@ -327,6 +327,7 @@ fun Row(desk: Desk, row: Entry, compact: Boolean, after: () -> List<Video> = { e
     is Playlist -> PlaylistRow(desk, row)
     is Channel -> ChannelRow(desk, row)
     is Post -> PostCard(desk, row)
+    is Segment -> Label(row.words)
     is Comment -> CommentRow(desk, row)
     is Title -> TitleRow(row.title, if (row.path.isEmpty()) null else ({ desk.follow(row.path, row.title) }))
     is Strip -> StripRow(desk, row)
@@ -510,6 +511,13 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Uni
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
             Label(if (it.by.name.isEmpty()) it.age else " · ${it.age}", size = 12, color = muted, lines = 1)
+            val video = desk.player.id
+            val comment = it.key
+            if (!desk.live.person.privateViewing && video.isNotBlank() && comment.matches(Regex("[A-Za-z0-9._-]+"))) {
+                IconButton(Glyph.MORE, "Comment options on YouTube", color = muted, size = 20.dp) {
+                    desk.app.website("/watch?v=$video&lc=$comment", "Comment options")
+                }
+            }
         }
         var all by remember { mutableStateOf(open == null && !child) }
         Linked(desk, it.body, Modifier.clickable { all = !all }.padding(vertical = 3.dp), 14, if (all) Int.MAX_VALUE else 5)

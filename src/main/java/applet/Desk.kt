@@ -37,6 +37,11 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
     class People : Place()
 }
 
+internal fun isBedtime(now: java.time.LocalDateTime, bedtime: String, reminded: String): Boolean {
+    val scheduled = runCatching { java.time.LocalTime.parse(bedtime) }.getOrNull() ?: return false
+    return now.toLocalDate().toString() != reminded && now.toLocalTime() >= scheduled
+}
+
 /** The choices of one account on this phone. */
 class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
@@ -59,6 +64,9 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var shorts by flag("shorts", true)
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
+    var reducedMotion by flag("reducedMotion", false)
+    var captionSize by word("captionSize", "Default")
+    var contrast by flag("contrast", false)
     var captions by flag("captions", false)
     /** The language of the captions the person chose last. */
     var tongue by word("tongue", "")
@@ -68,20 +76,39 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var mini by flag("mini", true)
     var breakMinutes by word("breakMinutes", "0")
     var limitMinutes by word("limitMinutes", "0")
+    var bedtime by word("bedtime", "")
+    private var reminded by word("reminded", "")
     private var day = store.getString("day", null)
-    private var watched = store.getInt("shortsSeconds", 0)
+    private var total by mutableIntStateOf(store.getInt("watchedSeconds", 0))
+    val todaySeconds get() = if (day == java.time.LocalDate.now().toString()) total else 0
+    val shortsSeconds get() = if (day == java.time.LocalDate.now().toString()) watched else 0
+    private var watched by mutableIntStateOf(store.getInt("shortsSeconds", 0))
     private fun rollDay() {
         val today = java.time.LocalDate.now().toString()
-        if (day != today) { day = today; watched = 0; saveTime() }
+        if (day != today) { day = today; watched = 0; total = 0; saveTime() }
     }
-    fun saveTime() { store.edit().putString("day", day).putInt("shortsSeconds", watched).apply() }
-    fun shortsFull(addSecond: Boolean = false): Boolean {
+    fun saveTime() { store.edit().putString("day", day).putInt("shortsSeconds", watched).putInt("watchedSeconds", total).apply() }
+
+    fun viewed(short: Boolean) {
         rollDay()
-        if (addSecond && ++watched % 10 == 0) saveTime()
+        if (short) watched++
+        if (++total % 10 == 0) saveTime()
+    }
+
+    fun bedtimeDue(now: java.time.LocalDateTime): Boolean {
+        if (bedtime.isEmpty() || !isBedtime(now, bedtime, reminded)) return false
+        reminded = now.toLocalDate().toString()
+        return true
+    }
+
+    fun shortsFull(): Boolean {
+        rollDay()
         val limit = limitMinutes.toIntOrNull() ?: 0
         return limit > 0 && watched >= limit * 60
     }
     var quality by word("quality", "")
+    var mobileQuality by word("mobileQuality", quality)
+    var dataSaver by flag("dataSaver", false)
     var rate by word("rate", "1")
     var searches by mutableStateOf(vault.unlock(store.getString("past", null)).orEmpty().split('\n').filter(String::isNotEmpty))
         private set
@@ -262,6 +289,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object ShortMenu : Sheets
     data class Share(val videoId: String, val title: String, val seconds: Long) : Sheets
     data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val choose: (String) -> Unit) : Sheets
+    data object Bedtime : Sheets
     data object Break : Sheets
     data object Limit : Sheets
     data object ClearSearches : Sheets
@@ -269,7 +297,6 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Private : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets
-    data object Preferred : Sheets
     data object Talk : Sheets
     data class Save(val id: String) : Sheets
     /** Links to other parts of YouTube, as title and path. */

@@ -117,13 +117,30 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(null, "Play the next video", "Starts it five seconds after the end", prefs.autoplay) { prefs.autoplay = !prefs.autoplay }
         Line(null, "Picture in picture", "Keeps a video in a small window when you leave, if YouTube allows that for your account", prefs.picture) { prefs.picture = !prefs.picture }
         Line(null, "Captions", "Turns them on when a video has them", prefs.captions) { prefs.captions = !prefs.captions }
-        Line(null, "Quality", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") { desk.sheet = Sheets.Preferred }
+        CaptionStyle(desk)
+        Line(null, "Quality on Wi-Fi", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") {
+            desk.sheet = Sheets.Option("Quality on Wi-Fi", QUALITIES, prefs.quality) { prefs.quality = it }
+        }
+        Line(null, "Quality on mobile data", QUALITIES.find { it.first == prefs.mobileQuality }?.second ?: "Automatic", enabled = !prefs.dataSaver) {
+            desk.sheet = Sheets.Option("Quality on mobile data", QUALITIES, prefs.mobileQuality) { prefs.mobileQuality = it }
+        }
+        Line(null, "Data saver", "Request 240p on mobile data when a video starts", prefs.dataSaver) { prefs.dataSaver = !prefs.dataSaver }
     }
     Group("Time management") {
+        Label("Today on this profile · ${clock(prefs.todaySeconds.toDouble())} watched, including ${clock(prefs.shortsSeconds.toDouble())} of Shorts",
+            Modifier.padding(Gutter, 12.dp), 14, muted)
+        Line(Glyph.CLOCK, "Bedtime reminder", prefs.bedtime.ifEmpty { "Off" }) {
+            val start = runCatching { java.time.LocalTime.parse(prefs.bedtime) }.getOrNull() ?: java.time.LocalTime.of(22, 0)
+            android.app.TimePickerDialog(app.activity, { _, hour, minute ->
+                if (app.desk === desk) prefs.bedtime = java.time.LocalTime.of(hour, minute).toString()
+            }, start.hour, start.minute, android.text.format.DateFormat.is24HourFormat(app.activity)).show()
+        }
+        if (prefs.bedtime.isNotEmpty()) Line(null, "Turn off bedtime reminder") { prefs.bedtime = "" }
         ChoiceLine(desk, "Daily Shorts limit", prefs.limitMinutes, listOf("0", "5", "10", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.limitMinutes = it }
         ChoiceLine(desk, "Remind me to take a break", prefs.breakMinutes, listOf("0", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.breakMinutes = it }
     }
     Group("Accessibility") {
+        Line(null, "Reduce motion", "Skip page, sheet and player transitions", prefs.reducedMotion) { prefs.reducedMotion = !prefs.reducedMotion }
         Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(app.activity) }
     }
     Group("Shorts") {
@@ -146,6 +163,19 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
     }
     Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(horizontal = 4.dp), 12, muted)
+}
+
+@Composable
+private fun CaptionStyle(desk: Desk) {
+    val prefs = desk.prefs
+    ChoiceLine(desk, "Caption size", prefs.captionSize, listOf("Small", "Default", "Large", "Extra large"), "") {
+        prefs.captionSize = it
+        if (desk.player.id.isNotEmpty()) desk.player.styleCaptions()
+    }
+    Line(null, "High contrast captions", "White text on black", prefs.contrast) {
+        prefs.contrast = !prefs.contrast
+        if (desk.player.id.isNotEmpty()) desk.player.styleCaptions()
+    }
 }
 
 @Composable
@@ -219,7 +249,8 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
         Sheets.ShortDetails -> {
             val value = player.about.value
             SheetTitle(player.title, player.by)
-            val words = Read.words(value?.optJSONObject("text"))
+            val details = remember(player.id) { desk.around.info("description:${player.id}") }
+            val words = Read.words(details.value ?: value?.optJSONObject("text"))
             if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(Gutter), 15)
             Line(Glyph.WEB, "Open Short on YouTube") { close(); desk.app.website(player.path, "Short") }
         }
@@ -230,9 +261,9 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             if (player.choices.tracks.isNotEmpty()) Line(Glyph.CAPTIONS, "Captions") { desk.sheet = Sheets.Captions }
             Line(Glyph.WEB, "Open on YouTube", "Check sound, remix and reporting options") { close(); desk.app.website(player.path, "Short") }
         }
-        Sheets.Break, Sheets.Limit -> {
+        Sheets.Break, Sheets.Limit, Sheets.Bedtime -> {
             val limited = sheet == Sheets.Limit
-            SheetTitle(if (limited) "Daily Shorts limit reached" else "Time for a break", if (limited) "Come back tomorrow or change the limit in Settings." else "Playback is paused.")
+            SheetTitle(if (limited) "Daily Shorts limit reached" else if (sheet == Sheets.Bedtime) "Time for bed" else "Time for a break", if (limited) "Come back tomorrow or change the limit in Settings." else "Playback is paused.")
             Line(Glyph.HOME, "Back to Home") { close(); player.close(); desk.show(Tab.HOME) }
             if (limited) Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
             else Line(Glyph.PLAY, "Keep watching") { close(); player.play() }
@@ -250,21 +281,21 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
         }
         Sheets.More -> {
             SheetTitle("Playback")
-            Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (desk.prefs.quality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
+            Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (player.selectedQuality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
             Line(Glyph.PLAY, "Speed", if (player.now.rate == 1.0) "Normal" else "${player.now.rate}×", enabled = !player.now.live) { desk.sheet = Sheets.Speed }
             Line(Glyph.CAPTIONS, "Captions", player.choices.tracks.find { it.id == player.choices.track }?.label ?: "Off", enabled = player.choices.tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
+            val choices = player.choices
+            if (choices.id == player.id && choices.audio.size > 1) Line(Glyph.PLAY, "Audio track", choices.audio.find { it.id == choices.active }?.label.orEmpty()) {
+                desk.sheet = Sheets.Option("Audio track", choices.audio.map { it.id to it.label }, choices.active) { if (player.id == choices.id) player.audio(it) }
+            }
             if (!player.now.live) Line(Glyph.REPLAY, "Loop this video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
             Line(Glyph.CLOCK, "Sleep timer", when { player.sleep == 0L -> "Off"; player.sleep < 0 -> "At the end of the video"; else -> "On" }) { desk.sheet = Sheets.Sleep }
             Line(Glyph.PLAY, "Play the next video", on = desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
         }
         Sheets.Quality -> {
-            SheetTitle("Quality", "Kept for the videos after this one")
-            Pick("Automatic", desk.prefs.quality.isEmpty()) { close(); player.quality("") }
-            for (one in player.choices.qualities) Pick(one.label, desk.prefs.quality == one.id, enabled = one.playable) { close(); player.quality(one.id) }
-        }
-        Sheets.Preferred -> {
-            SheetTitle("Quality", "YouTube gives the nearest one a video has")
-            for ((id, name) in QUALITIES) Pick(name, desk.prefs.quality == id) { close(); desk.prefs.quality = id }
+            SheetTitle("Quality", "For this video only. Set defaults for each network in Settings.")
+            Pick("Automatic", player.selectedQuality.isEmpty()) { close(); player.quality("") }
+            for (one in player.choices.qualities) Pick(one.label, player.selectedQuality == one.id, enabled = one.playable) { close(); player.quality(one.id) }
         }
         Sheets.Speed -> {
             SheetTitle("Speed")
@@ -272,6 +303,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
         }
         Sheets.Captions -> {
             SheetTitle("Captions")
+            CaptionStyle(desk)
             Pick("Off", player.choices.track.isEmpty()) { close(); player.captions("") }
             for (track in player.captions) Pick(track.label, player.choices.track == track.id) { close(); player.captions(track.id) }
         }

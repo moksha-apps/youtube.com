@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun bedtimeFiresAtMostOncePerDayAndIgnoresAnUnsetTime() {
+        val time = java.time.LocalDateTime.of(2026, 12, 1, 21, 30)
+        assertFalse(isBedtime(time, "", ""))
+        assertFalse(isBedtime(time, "21:31", ""))
+        assertTrue(isBedtime(time, "21:30", ""))
+        assertFalse(isBedtime(time.plusMinutes(5), "21:30", "2026-12-01"))
+        assertTrue(isBedtime(time.plusDays(1), "21:30", "2026-12-01"))
+    }
+
+    @Test fun transcriptFollowsSeekAndSimultaneousCues() {
+        val cues = listOf(Segment("a", 1.5, "one"), Segment("b", 2.5, "two"), Segment("c", 2.5, "three"))
+        assertEquals(-1, emptyList<Segment>().currentSegment(20.0))
+        assertEquals(-1, cues.currentSegment(1.0))
+        assertEquals(0, cues.currentSegment(1.5))
+        assertEquals(2, cues.currentSegment(2.5))
+        assertEquals(2, cues.currentSegment(20.0))
+        assertEquals(0, cues.currentSegment(2.4))
+    }
+
     @Test fun separatePrivateProfileHasNoSignedInPrivileges() {
         assertTrue(Person.GUEST.guest)
         assertFalse(Person("account").guest)
