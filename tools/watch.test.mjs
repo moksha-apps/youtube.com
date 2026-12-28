@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { publicationClock } from '../site/publication.ts';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, opened, playerControls } from '../site/player.ts';
 import { comment, readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
@@ -238,4 +239,53 @@ test('previews pause on media time and cannot control another item', t => {
   ad = true;
   tick(26);
   assert.equal(calls.at(-1), 'play');
+});
+
+test('relative subscription ages match the page locale and exclude a full day', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  for (const [language, label, seconds] of [
+    ['en', 'Streamed 23 hours ago', 82800], ['en', 'Premiered 1439 minutes ago', 86340],
+    ['en', '86399 seconds ago', 86399], ['es', 'hace 4 horas', 14400], ['de', 'vor 7 Minuten', 420],
+    ['fr', 'il y a 1\u00a0heure', 3600], ['hi', '२ घंटे पहले', 7200],
+    ['ar', 'قبل ٣ ساعات', 10800], ['ar', 'قبل ساعتين', 7200], ['ja', '2 時間前', 7200],
+  ]) assert.equal(publicationClock(now, language)({}, label), now - seconds * 1000, label);
+  const read = publicationClock(now, 'en');
+  for (const label of ['24 hours ago', '48 hours ago', '1440 minutes ago', '86400 seconds ago', 'yesterday',
+    'in 2 hours', '1 hour ago · 2 views', '3 views', '1 day ago', ''])
+    assert.equal(read({}, label), undefined, label);
+  assert.equal(publicationClock(now, 'es')({}, 'hace 24 horas'), undefined);
+  assert.equal(publicationClock(now, 'invalid_locale')({}, '2 días'), undefined);
+});
+
+test('publication evidence overrides stale labels and never uses a scheduled start', () => {
+  const now = Date.parse('2026-12-20T12:00:00Z');
+  const read = publicationClock(now, 'en');
+  assert.equal(read({ publishedAt: '2026-12-19T17:30:00.001+05:30' }, '2 days ago'), now - 86399999);
+  assert.equal(read({ publishedTimeSeconds: (now - 1000) / 1000 }, ''), now - 1000);
+  assert.equal(read({ publishedTimeMs: now }, 'yesterday'), now);
+  assert.equal(read({ publishDate: '2026-12-19T12:00:00Z' }, '1 hour ago'), undefined);
+  assert.equal(read({ publishDate: '2026-12-12' }, '1 minute ago'), undefined);
+  assert.equal(read({ publishedAt: now + 1 }, '1 second ago'), undefined);
+  assert.equal(read({ upcomingEventData: { startTime: now / 1000 } }, '1 hour ago'), undefined);
+  assert.equal(read({ publishedAt: '2026-02-31T12:00:00Z' }, ''), undefined);
+  const local = new Date(2026, 11, 20, 18).getTime();
+  const dates = publicationClock(local, 'en');
+  assert.equal(dates({ publishDate: '2026-12-20' }, ''), new Date(2026, 11, 20).getTime());
+  assert.equal(dates({ publishDate: '2026-12-19' }, ''), undefined);
+  assert.equal(dates({ publishDate: '2026-12-19' }, '23 hours ago'), local - 23 * 3600000);
+});
+
+test('subscription shelves and continuations carry dates and explicit Short bylines', () => {
+  const at = Date.now() - 60000;
+  const item = { videoRenderer: { videoId: 'AAAAAAAAAAA', publishedAt: at } };
+  const bylineText = { runs: [{ text: 'Maker', navigationEndpoint: { browseEndpoint: { browseId: 'UCABC' } } }] };
+  const page = { contents: { horizontalShelfViewModel: { items: [item, { reelItemRenderer: { videoId: 'BBBBBBBBBBB', bylineText } }] } } };
+  const [video, short] = readPage(page, '/feed/subscriptions').rows[0].data.items;
+  assert.equal(video.publishedAtMs, at);
+  assert.equal(short.by, 'Maker');
+  assert.equal(short.channel, 'UCABC');
+  assert.equal(readPage(page, '/').rows[0].data.items[0].publishedAtMs, undefined);
+  const lockup = { lockupViewModel: { contentId: 'CCCCCCCCCCC', metadata: { lockupMetadataViewModel: {} }, publishedAt: at } };
+  const more = { onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: [lockup] } }] };
+  assert.equal(readPage(more, '/feed/subscriptions').rows[0].data.publishedAtMs, at);
 });

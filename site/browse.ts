@@ -62,7 +62,7 @@ async function load(key: string, path: string) {
   if (ownerIn(html) !== owner || ownerId() !== owner) return reject(key, 'account');
   const data = initialData(html);
   if (!data) return reject(key, 'changed');
-  publish(key, readPage(data));
+  publish(key, readPage(data, key));
 }
 
 /** Lets the website ask for its next rows itself, by reaching the end of its own list. */
@@ -124,7 +124,7 @@ export function took(answer: Answer) {
   if (answer.status !== 200 || !answer.body) return reject(key, answer.status === 429 ? 'limit' : 'failed');
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
-  const page = readPage(answer.body);
+  const page = readPage(answer.body, key);
   if (answer.body.contents && renewed.delete(key)) return publish(key, page);
   if (page.rows.some(row => row.data.again)) old.add(key);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
@@ -182,7 +182,7 @@ export const lists = {
     const data = (window as Json).ytInitialData;
     if (here() !== '/' || !ownerId() || !data?.contents) return { started: false };
     names.set('/', key);
-    publish(key, readPage(data));
+    publish(key, readPage(data, key));
     return { started: true };
   },
   /** Types into the website's own search field, which then asks for suggestions itself. */

@@ -30,13 +30,14 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
     /** What YouTube offers for it in this list, as what it does and the name of the menu entry. */
     val acts: List<Pair<String, String>> = emptyList(),
     val preview: String = "",
+    val publishedAtMs: Long = 0,
 ) : Entry {
     val path get() = "/watch?v=$id"
     val facts get() = meta.ifEmpty { listOf(views, age).filter(String::isNotEmpty).joinToString(" · ") }
 }
 
 @Immutable data class Segment(override val key: String, val seconds: Double, val words: String) : Entry
-@Immutable data class ShortVideo(override val key: String, val id: String, val title: String, val views: String, val image: String) : Entry
+@Immutable data class ShortVideo(override val key: String, val id: String, val title: String, val views: String, val image: String, val by: Who? = null) : Entry
 @Immutable data class Playlist(override val key: String, val id: String, val title: String, val image: String, val count: String, val lines: List<String>, val first: String, val mix: Boolean) : Entry
 @Immutable data class Channel(override val key: String, val who: Who, val handle: String, val subscribers: String, val subscribed: Boolean) : Entry
 @Immutable data class Choice(val text: String, val share: String, val chosen: Boolean, val image: String)
@@ -67,12 +68,12 @@ object Read {
 
     fun video(key: String, it: JSONObject) = Video(key, it.getString("id"), it.optString("title"), it.optString("image"), who(it), it.optString("length"), it.optString("views"),
         it.optString("age"), it.optString("meta"), it.optBoolean("live"), it.optBoolean("upcoming"), it.optLong("startsAt"), it.optInt("seen"), it.optBoolean("unavailable"),
-        it.optString("note"), "", it.optString("entry"), it.optJSONArray("acts").let { all -> if (all == null) emptyList() else (0 until all.length()).mapNotNull { at -> all.optJSONArray(at)?.let { one -> one.optString(0) to one.optString(1) } } }, it.optString("preview"))
+        it.optString("note"), "", it.optString("entry"), it.optJSONArray("acts").let { all -> if (all == null) emptyList() else (0 until all.length()).mapNotNull { at -> all.optJSONArray(at)?.let { one -> one.optString(0) to one.optString(1) } } }, it.optString("preview"), it.optLong("publishedAtMs"))
 
     private fun entry(key: String, kind: String, it: JSONObject): Entry? = when (kind) {
         "video" -> video(key, it)
         "segment" -> Segment(key, it.getDouble("seconds"), it.getString("words"))
-        "short" -> ShortVideo(key, it.getString("id"), it.optString("title"), it.optString("views"), it.optString("image"))
+        "short" -> ShortVideo(key, it.getString("id"), it.optString("title"), it.optString("views"), it.optString("image"), who(it))
         "playlist" -> Playlist(key, it.getString("id"), it.optString("title"), it.optString("image"), it.optString("count"), it.optJSONArray("lines").words(), it.optString("first"), it.optBoolean("mix"))
         "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), it.optBoolean("subscribed"))
         "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),

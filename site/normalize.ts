@@ -1,3 +1,4 @@
+import { publicationClock } from './publication.ts';
 import { all, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
 
 /** One row of a list. `key` is unique within its list. */
@@ -117,6 +118,7 @@ function short(it: Json): Json | null {
   const shown = it.overlayMetadata ?? {};
   return trim({
     id, title: text(shown.primaryText) || text(it.headline) || String(it.accessibilityText ?? '').replace(/, [^,]* - play Short$/i, ''),
+    ...byline(it.shortBylineText ?? it.longBylineText ?? it.bylineText),
     views: text(shown.secondaryText) || text(shown.secondRow) || text(it.viewCountText),
     image: picture(it.thumbnailViewModel?.thumbnailViewModel?.image ?? it.thumbnailViewModel?.image ?? it.thumbnail, 320),
   });
@@ -183,6 +185,17 @@ class Reader {
   rows: Row[] = [];
   more = false;
   private seen = new Map<string, number>();
+  private readonly published?: ReturnType<typeof publicationClock>;
+
+  constructor(published?: ReturnType<typeof publicationClock>) { this.published = published; }
+
+  private video(row: Row | null, item: Json) {
+    if (this.published && row?.kind === 'video' && !row.data.upcoming) {
+      const at = this.published(item, row.data.age ?? '');
+      if (at !== undefined) row.data.publishedAtMs = at;
+    }
+    this.push(row);
+  }
 
   push(row: Row | null) {
     if (!row) return;
@@ -198,9 +211,13 @@ class Reader {
   }
 
   private one(name: string, it: Json, inside: number) {
-    if (VIDEOS.has(name)) { const video = classicVideo(it); return this.push(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: it.setVideoId ? { ...video, entry: it.setVideoId } : video }); }
+    if (VIDEOS.has(name)) {
+      const video = classicVideo(it);
+      if (video && it.setVideoId) video.entry = it.setVideoId;
+      return this.video(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: video }, it);
+    }
     switch (name) {
-      case 'lockupViewModel': return this.push(lockup(it));
+      case 'lockupViewModel': return this.video(lockup(it), it);
       case 'shortsLockupViewModel': case 'reelItemRenderer': { const found = short(it); return this.push(found && { key: `s ${found.id}`, kind: 'short', data: found }); }
       case 'compactChannelRenderer': case 'channelRenderer': return this.push(channel(it));
       case 'channelListItemRenderer': return this.push(channel(it));
@@ -221,7 +238,7 @@ class Reader {
 
   /** A titled group. Shorts and side-scrolling groups become one row; the rest stay rows under a heading. */
   private shelf(name: string, it: Json, inside: number) {
-    const inner = new Reader();
+    const inner = new Reader(this.published);
     inner.walk(it, inside);
     if (!inner.rows.length) { this.more ||= inner.more; return; }
     const head = it.header ?? {};
@@ -333,8 +350,11 @@ export function searchFilters(header: Json): Json[] {
 }
 
 /** Reads a first page, or a reply that adds to one. */
-export function readPage(data: Json): Page {
-  const reader = new Reader();
+export function readPage(data: Json, path = ''): Page {
+  const publications = path === '/feed/subscriptions'
+    ? publicationClock(Date.now(), globalThis.document?.documentElement?.lang || globalThis.navigator?.language || 'en')
+    : undefined;
+  const reader = new Reader(publications);
   const added = [...(data.onResponseReceivedActions ?? []), ...(data.onResponseReceivedEndpoints ?? []), ...(data.onResponseReceivedCommands ?? [])]
     .flatMap((action: Json) => action.appendContinuationItemsAction?.continuationItems ?? action.reloadContinuationItemsCommand?.continuationItems ?? []);
   let tabs: Json[] = [];

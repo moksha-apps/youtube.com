@@ -83,7 +83,17 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val all = remember(list.rows, shorts, desk.gone.toMap()) {
         (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone }
     }
-    val shown = remember(all, page.filter, page.order, page.channel, page.query) { page.filtered(all) }
+    val recent = page.filter == RECENT
+    var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
+    val shown = remember(all, page.filter, page.order, page.channel, page.query, now) { page.filtered(all, now) }
+    if (recent && desk.app.foreground) {
+        // Wake at the next cutoff, not once a second for the lifetime of the feed.
+        LaunchedEffect(shown, now) {
+            val oldest = shown.filterIsInstance<Video>().minOfOrNull { it.publishedAtMs } ?: return@LaunchedEffect
+            kotlinx.coroutines.delay((oldest + DAY_MS - System.currentTimeMillis()).coerceAtLeast(1))
+            now = System.currentTimeMillis()
+        }
+    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         val rows = remember(shown, columns) { fullLines(shown, columns) }
@@ -142,7 +152,8 @@ internal fun Place.Page.playbackList(id: String): String =
     if (filtering || order != "YouTube order") "" else id
 
 private val Place.Page.filtering get() = filter != "All" || query.isNotBlank() || channel.isNotEmpty()
-private val recentUpload = Regex("(?i)(?:streamed |premiered )?[0-9]+ (?:second|minute|hour)s? ago")
+private const val RECENT = "Last 24 hours"
+private const val DAY_MS = 86_400_000L
 
 private val Place.Page.hasTools get() = path.startsWith("/results?") || path.startsWith("/playlist?") ||
     path in setOf("/feed/subscriptions", "/feed/history", "/feed/channels", "/feed/playlists")
@@ -158,16 +169,25 @@ private fun Entry.label() = when (this) {
 
 private fun Entry.creator() = when (this) {
     is Video -> by
+    is ShortVideo -> by
     is Post -> by
     is Channel -> who
     else -> null
 }
 
+/** Use the same shelf contents for filtering and for the channel choices. */
+private fun List<Entry>.unpacked(): List<Entry> = flatMap { row ->
+    if (row is Strip) row.items.unpacked().map { it.withShelfKey(row.key) } else listOf(row)
+}
+
+internal fun subscriptionAuthors(rows: List<Entry>): List<Who> = rows.unpacked()
+    .mapNotNull { it.creator() }.filter { it.name.isNotBlank() && it.path.isNotBlank() }.distinctBy { it.path }
+
 // YouTube paginates these collections. Local sorting never changes the website's order.
-internal fun Place.Page.filtered(rows: List<Entry>): List<Entry> {
+internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTimeMillis()): List<Entry> {
     if (!filtering && order == "YouTube order") return rows
     val needle = query.trim()
-    val found = rows.flatMap { if (it is Strip) it.items.map { child -> child.withShelfKey(it.key) } else listOf(it) }.filter {
+    val found = rows.unpacked().filter {
         val author = it.creator()
         (channel.isEmpty() || author?.path == channel) &&
             (it.label().contains(needle, true) || author?.name?.contains(needle, true) == true) && when (filter) {
@@ -178,7 +198,7 @@ internal fun Place.Page.filtered(rows: List<Entry>): List<Entry> {
                 "Playlists" -> it is Playlist
                 "Channels" -> it is Channel
                 "Continue watching" -> it is Video && it.seen in 1..99
-                "Last 24 hours" -> it is Video && it.age.matches(recentUpload)
+                RECENT -> it is Video && !it.upcoming && it.publishedAtMs > 0 && now - it.publishedAtMs in 0 until DAY_MS
                 else -> it !is Title && it !is Remark
             }
     }
@@ -209,7 +229,7 @@ private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         Label("Filter and sort loaded items", Modifier.padding(horizontal = Gutter), 13, muted)
         if (following) {
-            val authors = remember(rows) { rows.mapNotNull { it.creator() }.filter { it.name.isNotBlank() && it.path.isNotBlank() }.distinctBy { it.path } }
+            val authors = remember(rows) { subscriptionAuthors(rows) }
             if (authors.isNotEmpty()) Chips(listOf("All channels" to page.channel.isEmpty()) + authors.map { it.name to (it.path == page.channel) }) {
                 page.channel = authors.getOrNull(it - 1)?.path.orEmpty()
                 top()
@@ -218,7 +238,7 @@ private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean
         if (following || results) {
             val options = buildList {
                 add("All")
-                if (following) add("Last 24 hours")
+                if (following) add(RECENT)
                 add("Videos")
                 if (shorts) add("Shorts")
                 add("Live")

@@ -4,6 +4,40 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun subscriptionsExpireAtTheCutoffEvenWhenTheAgeLabelStaysTheSame() {
+        val page = Place.Page("/feed/subscriptions").apply { filter = "Last 24 hours" }
+        val now = 1_800_000_000_000L
+        val video = Video("v", "v", "Demo", "", Who("Maker", "/channel/a", ""), "", "", "1 hour ago",
+            "", false, false, 0L, 0, false, "", "", "", publishedAtMs = now - 86_399_999L)
+        val rows = listOf(video, video.copy(key = "old", publishedAtMs = now - 86_400_000L),
+            video.copy(key = "future", publishedAtMs = now + 10L), video.copy(key = "missing", publishedAtMs = 0),
+            video.copy(key = "upcoming", upcoming = true), video.copy(key = "new", publishedAtMs = now))
+        assertEquals(listOf("v", "new"), page.filtered(rows, now).map { it.key })
+        assertEquals(listOf("new"), page.filtered(rows, now + 1).map { it.key })
+    }
+
+    @Test fun shelfCreatorsAreSelectableOncePerPathInFeedOrder() {
+        val a = Who("Studio", "/channel/a", "")
+        val b = a.copy(path = "/channel/b")
+        val c = Who("Shorts", "/channel/c", "")
+        val video = Video("0", "v", "Talk", "", b, "", "", "", "", false, false, 0L, 0, false, "", "", "",
+            acts = listOf("later" to "Watch later"))
+        val rows = listOf(Channel("a", a, "", "", true),
+            Strip("one", "", "", false, listOf(video, Channel("1", a, "", "", true))),
+            Strip("two", "", "", false, listOf(Strip("inner", "", "", false, listOf(video)))),
+            Strip("shorts", "", "", true, listOf(ShortVideo("0", "s", "Demo", "", "", c))),
+            video.copy(key = "unknown", by = b.copy(path = "")), video.copy(key = "unnamed", by = b.copy(name = "", path = "/channel/unknown")))
+        assertEquals(listOf(a, b, c), subscriptionAuthors(rows))
+        val page = Place.Page("/feed/subscriptions").apply { channel = b.path }
+        val matches = page.filtered(rows).filterIsInstance<Video>()
+        assertEquals(listOf("shelf one 0", "shelf two shelf inner 0"), matches.map { it.key })
+        assertTrue(matches.all { it.acts.isEmpty() })
+        page.channel = c.path
+        assertEquals("s", (page.filtered(rows).single() as ShortVideo).id)
+        page.channel = ""
+        assertSame(rows, page.filtered(rows))
+    }
+
     @Test fun recentSearchesKeepOneKeyPerVisiblePhrase() {
         val values = listOf("head", "rain\nsounds", "rain sounds", " ", "head", "recent-header")
         val history = recentQueries(values)

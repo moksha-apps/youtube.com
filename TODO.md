@@ -23,11 +23,11 @@ Home draws video details, channel links, Shorts shelves, live and upcoming items
 
 ## 3. Subscriptions
 
-The feed starts in YouTube order. The channel strip and filters use loaded items. Filters include Last 24 hours, Videos, Shorts, Live, Posts and Continue watching. Choose **All your channels** for a searchable list. Open a channel for subscription controls and YouTube alert options.
+The feed starts in YouTube order. The channel strip includes named creators with a channel path in loaded rows and shelves. Last 24 hours uses explicit publication times or estimates from recognized age labels in the page language. A previous calendar date alone cannot establish whether an upload falls inside the window. Filters include Last 24 hours, Videos, Shorts, Live, Posts and Continue watching. Choose **All your channels** for a searchable list. Open a channel for subscription controls and YouTube alert options.
 
 - [ ] On Android, check channel filtering, paging, empty results and the complete channel list. Verify newest-first ordering and the unsubscribe confirmation.
-- [ ] Handle localized upload ages and the 24-hour boundary. The current filter matches English second, minute and hour labels without checking the number.
-- [ ] Include creators found inside shelves in the channel strip. Add per-channel alert controls to the subscription list when supported.
+- [ ] On Android, compare the filter against live localized labels. Leave it open across the cutoff and resume after backgrounding. Select a creator found only inside a shelf and check paging and reset.
+- [ ] Add per-channel alert controls to the subscription list when supported.
 
 ## 4. Watching
 
@@ -155,6 +155,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 
 - [x] ✅ Check first-visit and returning profile decisions, private guest status, theme decoding and fallback.
 - [x] ✅ Check the 20-query limit, recency, blank phrases and duplicates after replacing line breaks. Check search, channel and hashtag paths.
+- [x] ✅ Check the exclusive 24-hour cutoff, explicit dates, localized time labels and missing evidence. Check shelf-only creators, duplicate paths, distinct channels with the same name and nested rows on synthetic data.
 - [x] ✅ Check loaded result order, shelf keys, channel and progress filters, playlist context and sharing restrictions for system and private lists.
 - [x] ✅ Verify animated thumbnail matching, network and motion restrictions, and which rows qualify for player startup.
 - [x] ✅ Check shelf poll IDs, text and image choices, one discussion destination and its absence for malformed IDs or Incognito.
