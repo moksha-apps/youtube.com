@@ -35,25 +35,28 @@ class People(context: Context) {
         get() = all.find { it.handle == store.getString("current", "") } ?: Person.GUEST
         set(value) = store.edit().putString("current", value.handle).apply()
 
-    // Four kinds of profiles that are not in the list. The browser lets go of one only before it is first used, so
-    // everything that may be erased waits for the next start.
+    // Kinds of profiles that are not in the list. The browser lets go of one only before it is first used, so
+    // everything that may be erased waits for the next start. Their names carry the version of what they mean, so a
+    // mark that another build left is never taken for one of these.
     /** Made for a sign-in, but Google's page never opened in it. */
-    private val unshown get() = handles("unshown")
-    /** The person asked for these to go. The first builds kept all four kinds under this name, see [inherited]. */
-    private val removed get() = handles("removed")
+    private val unshown get() = handles(UNSHOWN)
+    /** The person asked for these to go. */
+    private val removed get() = handles(REMOVED)
     /** Incognito, which says that it goes at the next start. */
-    private val incognito get() = handles("incognito")
+    private val incognito get() = handles(INCOGNITO)
     /** Google's page was open in these. Somebody may have signed in, so only the person can say that they may go. */
     var unfinished by mutableStateOf(store.getStringSet("unfinished", emptySet()).orEmpty().toList().map(::left))
         private set
+    /** What an earlier build marked in its own way. That may have meant something else, so nothing happens to these before the person decides. */
+    var older by mutableStateOf(earlier())
+        private set
+    private fun earlier() = (OLDER.flatMap(::handles).toSet() - all.map { it.handle }.toSet() - unfinished.map { it.handle }.toSet() - unshown - removed - incognito).map { Person(it, "From an earlier version") }
 
     private fun handles(name: String) = store.getStringSet(name, emptySet()).orEmpty()
     private fun left(handle: String) = Person(handle, "Unfinished sign-in")
 
     /** What the next start may erase. An account in the list is never part of it. */
     val gone: Set<String> get() = (unshown + removed + incognito) - all.map { it.handle }.toSet() - unfinished.map { it.handle }.toSet()
-    /** What the first builds left to be erased, without saying why. */
-    val inherited: Set<String> get() = handles("gone")
 
     fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) })
 
@@ -61,7 +64,7 @@ class People(context: Context) {
 
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
     fun started(person: Person): Boolean {
-        val kind = if (person.privateViewing) "incognito" else "unshown"
+        val kind = if (person.privateViewing) INCOGNITO else UNSHOWN
         return store.edit().putStringSet(kind, handles(kind) + person.handle).commit()
     }
 
@@ -69,11 +72,11 @@ class People(context: Context) {
     fun shown(person: Person): Boolean {
         val handle = person.handle
         if (handle.isEmpty() || all.any { it.handle == handle } || unfinished.any { it.handle == handle }) return true
-        return pending(unfinished + left(handle)) { putStringSet("unshown", unshown - handle).putStringSet("gone", inherited - handle) }
+        return pending(unfinished + left(handle)) { putStringSet(UNSHOWN, unshown - handle).forgetOlder(handle) }
     }
 
     private fun pending(next: List<Person>, also: android.content.SharedPreferences.Editor.() -> Unit = {}) =
-        store.edit().putStringSet("unfinished", next.map { it.handle }.toSet()).apply(also).commit().also { if (it) unfinished = next }
+        store.edit().putStringSet("unfinished", next.map { it.handle }.toSet()).apply(also).commit().also { if (it) { unfinished = next; older = earlier() } }
 
     /** False when the phone did not write it down. Its things may not open then, because the next start would not know it. */
     fun keep(person: Person): Boolean {
@@ -81,21 +84,19 @@ class People(context: Context) {
         return write(if (all.any { it.handle == person.handle }) all.map { if (it.handle == person.handle) person else it } else all + person) {
             putStringSet("unfinished", rest.map { it.handle }.toSet())
             for (kind in KINDS) putStringSet(kind, handles(kind) - person.handle)
-        }.also { if (it) unfinished = rest }
+            forgetOlder(person.handle)
+        }.also { if (it) { unfinished = rest; older = earlier() } }
     }
 
     /** False when the phone did not write it down. The account then stays in the list. */
     fun remove(person: Person): Boolean {
         val rest = unfinished.filter { it.handle != person.handle }
         return write(all.filter { it.handle != person.handle }) {
-            putStringSet("unfinished", rest.map { it.handle }.toSet()).putStringSet("removed", removed + person.handle)
-        }.also { if (it) unfinished = rest }
+            putStringSet("unfinished", rest.map { it.handle }.toSet()).putStringSet(REMOVED, removed + person.handle).forgetOlder(person.handle)
+        }.also { if (it) { unfinished = rest; older = earlier() } }
     }
 
-    /** Decides about one profile of an older build: it is erased when [idle], and otherwise the person is asked. */
-    fun inherit(handle: String, idle: Boolean) =
-        if (idle) store.edit().putStringSet("removed", removed + handle).putStringSet("gone", inherited - handle).commit()
-        else pending(unfinished + left(handle)) { putStringSet("gone", inherited - handle) }
+    private fun android.content.SharedPreferences.Editor.forgetOlder(handle: String) = apply { for (kind in OLDER) putStringSet(kind, handles(kind) - handle) }
 
     fun move(person: Person, by: Int): Boolean {
         val at = all.indexOfFirst { it.handle == person.handle }
@@ -114,7 +115,14 @@ class People(context: Context) {
         return store.edit().putString("all", sealed).apply(also).commit().also { if (it) all = next }
     }
 
-    private companion object { val KINDS = listOf("unshown", "removed", "incognito", "gone") }
+    private companion object {
+        const val UNSHOWN = "unshown 2"
+        const val REMOVED = "removed 2"
+        const val INCOGNITO = "incognito 2"
+        val KINDS = listOf(UNSHOWN, REMOVED, INCOGNITO)
+        /** The names of earlier builds. */
+        val OLDER = listOf("unshown", "removed", "incognito", "gone")
+    }
 
     private val plain get() = store.getString("all", "")?.takeIf { it.startsWith("[") }
     private fun read(): List<Person> = runCatching { JSONArray(plain ?: runCatching { vault.unlock(store.getString("all", "")) }.onFailure { unread = true }.getOrNull() ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())

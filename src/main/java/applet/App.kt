@@ -134,11 +134,6 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
     private suspend fun sweep() {
-        for (handle in people.inherited) {
-            // An account that could not be written down still has its settings here. What the person removed has none.
-            val used = owners(handle).any { java.io.File(activity.dataDir, "shared_prefs/${settings(it, handle)}.xml").exists() }
-            if (!people.inherit(handle, !used)) Log.w("applet", "an older profile stays until the next start")
-        }
         for (handle in people.gone) try {
             if (!erase(handle)) Log.w("applet", "files stay until the next start")
             else if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) && people.erased(handle)) store.edit().remove("owners $handle").commit()
@@ -200,7 +195,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     /** Goes on with a sign-in that was begun earlier. */
     fun resume(person: Person) = leave {
-        if (people.unfinished.any { it.handle == person.handle }) { before = people.current; enter(person, adding = true) }
+        if ((people.unfinished + people.older).any { it.handle == person.handle }) { before = people.current; enter(person, adding = true) }
     }
     /** Google's page once more, in the session that is open. */
     fun signInAgain() {
