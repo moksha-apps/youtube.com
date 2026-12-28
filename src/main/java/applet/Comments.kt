@@ -198,7 +198,16 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         return
     }
     val key = remember(draft) { draftKey(draft.video, draft.parent) }
-    var text by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
+    var kept by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
+    if (kept == null) {
+        var unsaved by remember(key) { mutableStateOf(false) }
+        SheetTitle("This draft could not be opened", if (unsaved) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
+        return Row(Modifier.padding(Gutter, 10.dp), Arrangement.spacedBy(8.dp)) {
+            Action("Try again", tone = Tone.MAIN) { unsaved = false; kept = desk.prefs.draft(key) }
+            Action("Discard draft", tone = Tone.DANGER) { if (desk.prefs.saveDraft(key, "")) kept = "" else unsaved = true }
+        }
+    }
+    var text by remember(key) { mutableStateOf(kept.orEmpty()) }
     var dirty by remember(key) { mutableStateOf(false) }
     var failed by remember(key) { mutableStateOf(false) }
     var discard by remember(key) { mutableStateOf(false) }

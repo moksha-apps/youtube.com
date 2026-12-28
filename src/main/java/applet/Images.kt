@@ -30,6 +30,8 @@ import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.concurrent.atomic.AtomicLong
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -192,7 +194,11 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
 class Vault(private val file: File) {
     private val random = SecureRandom()
     private val key: SecretKey by lazy {
-        val kept = runCatching { file.takeIf { it.exists() }?.let { cipher(Cipher.DECRYPT_MODE, master(), it.readBytes()) } }.getOrNull()
+        // Only a key that is broken for good makes room for a new one. When the keystore just does not answer, this fails
+        // and is tried again the next time, because a new key would make everything written before unreadable.
+        val kept = file.takeIf { it.length() > 28 }?.readBytes()?.let {
+            try { cipher(Cipher.DECRYPT_MODE, master(), it) } catch (_: AEADBadTagException) { null } catch (_: KeyPermanentlyInvalidatedException) { null }
+        }
         SecretKeySpec(kept ?: ByteArray(16).also { fresh ->
             random.nextBytes(fresh)
             file.parentFile?.mkdirs()
@@ -209,8 +215,8 @@ class Vault(private val file: File) {
     fun open(bytes: ByteArray): ByteArray = cipher(Cipher.DECRYPT_MODE, key, bytes)
 
     fun lock(text: String): String = Base64.encodeToString(seal(text.toByteArray()), Base64.NO_WRAP)
-    /** Null when it is not something this key has locked. */
-    fun unlock(text: String?): String? = text?.takeIf(String::isNotEmpty)?.let { runCatching { String(open(Base64.decode(it, Base64.NO_WRAP))) }.getOrNull() }
+    /** Null when it is not something this key has locked. It throws when the key cannot be had now. */
+    fun unlock(text: String?): String? = text?.takeIf(String::isNotEmpty)?.let { key; runCatching { String(open(Base64.decode(it, Base64.NO_WRAP))) }.getOrNull() }
 
     private fun cipher(mode: Int, key: SecretKey, bytes: ByteArray): ByteArray =
         Cipher.getInstance(MODE).apply { init(mode, key, GCMParameterSpec(128, bytes, 0, 12)) }.doFinal(bytes, 12, bytes.size - 12)

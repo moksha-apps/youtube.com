@@ -25,6 +25,8 @@ import org.json.JSONObject
 class People(context: Context) {
     private val store = context.getSharedPreferences("people", Context.MODE_PRIVATE)
     private val vault = Vault.notes(context)
+    /** The list is there but could not be opened. Writing now would lose it, so nothing is written until the next start. */
+    private var unread = false
     var all by mutableStateOf(read())
         private set
     /** The first builds wrote the list down as it is. */
@@ -60,11 +62,13 @@ class People(context: Context) {
     fun erased(handle: String) = store.edit().putStringSet("gone", gone - handle).commit()
 
     private fun write(next: List<Person>, unused: Set<String>): Boolean {
-        val rows = JSONArray(next.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar) })
-        return store.edit().putString("all", vault.lock(rows.toString())).putStringSet("gone", unused).commit().also { if (it) all = next }
+        if (unread) return false
+        val rows = JSONArray(next.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar, "owner" to it.owner) })
+        val sealed = runCatching { vault.lock(rows.toString()) }.getOrNull() ?: return false
+        return store.edit().putString("all", sealed).putStringSet("gone", unused).commit().also { if (it) all = next }
     }
 
     private val plain get() = store.getString("all", "")?.takeIf { it.startsWith("[") }
-    private fun read(): List<Person> = runCatching { JSONArray(plain ?: vault.unlock(store.getString("all", "")) ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())
-        .map { Person(it.getString("handle"), it.optString("name"), it.optString("detail"), it.optString("avatar")) }
+    private fun read(): List<Person> = runCatching { JSONArray(plain ?: runCatching { vault.unlock(store.getString("all", "")) }.onFailure { unread = true }.getOrNull() ?: "[]").objects() }.getOrDefault(emptyList<JSONObject>())
+        .map { Person(it.getString("handle"), it.optString("name"), it.optString("detail"), it.optString("avatar"), owner = it.optString("owner")).let { one -> if (one.name == "New account") one.copy(name = "") else one } }
 }

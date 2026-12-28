@@ -187,15 +187,22 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var saverPreviews by flag("saverPreviews", true)
     var saverAsks by flag("saverAsks", false)
     var rate by word("rate", "1")
-    var searches by mutableStateOf(recentQueries(vault.unlock(store.getString("past", null)).orEmpty().split('\n')))
+    /** The searches are there but could not be opened. New ones then last until the applet closes, and do not replace those. */
+    private var unread = false
+    var searches by mutableStateOf(recentQueries(runCatching { vault.unlock(store.getString("past", null)) }.onFailure { unread = true }.getOrNull().orEmpty().split('\n')))
         private set
-    private fun past(now: List<String>) { searches = now; store.edit().putString("past", if (now.isEmpty()) "" else vault.lock(now.joinToString("\n"))).apply() }
+    private fun past(now: List<String>) {
+        searches = now
+        if (unread && now.isNotEmpty()) return
+        runCatching { if (now.isEmpty()) "" else vault.lock(now.joinToString("\n")) }.onSuccess { store.edit().putString("past", it).apply(); unread = false }
+    }
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
     private val since = store.getLong("following", 0L).let { if (it > 0) it else System.currentTimeMillis().also { now -> store.edit().putLong("following", now).apply() } }
     private val visits = mutableStateMapOf<String, Long>()
     fun visited(channel: String) = visits[channel] ?: store.getLong("seen ${digest(channel)}", since)
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; store.edit().putLong("seen ${digest(channel)}", it).apply() } }
-    fun draft(key: String) = vault.unlock(store.getString(key, null)).orEmpty()
+    /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
+    fun draft(key: String): String? = store.getString(key, null).let { kept -> if (kept.isNullOrEmpty()) "" else runCatching { vault.unlock(kept) }.getOrNull() }
     fun saveDraft(key: String, text: String): Boolean = runCatching {
         val edit = store.edit()
         if (text.isEmpty()) edit.remove(key) else edit.putString(key, vault.lock(text))
