@@ -23,8 +23,16 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
 @Stable sealed class Place {
     val list = LazyGridState()
     /** A list of the website, by its address. */
-    class Page(val path: String, val title: String = "") : Place()
-    class Search(val start: String = "") : Place() { var text by mutableStateOf(start) }
+    class Page(val path: String, val title: String = "") : Place() {
+        var filter by mutableStateOf("All")
+        var order by mutableStateOf("YouTube order")
+        var channel by mutableStateOf("")
+        var query by mutableStateOf("")
+    }
+    class Search(val start: String = "", val channel: String = "") : Place() {
+        var text by mutableStateOf(start)
+        var spoken by mutableStateOf<String?>(null)
+    }
     class Settings : Place()
     class People : Place()
 }
@@ -229,6 +237,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Speed : Sheets
     data object Captions : Sheets
     data object More : Sheets
+    data object ClearSearches : Sheets
+    data object Create : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets
     data object Preferred : Sheets

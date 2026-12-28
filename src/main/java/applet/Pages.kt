@@ -37,27 +37,43 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         manager.clearFocus()
         place.text = asked
         desk.prefs.searched(asked)
-        desk.open(Place.Page("/results?search_query=${URLEncoder.encode(asked, "UTF-8")}", asked))
+        val encoded = URLEncoder.encode(asked, "UTF-8")
+        val path = when {
+            place.channel.isNotEmpty() -> "${place.channel}/search?query=$encoded"
+            asked.startsWith('#') && asked.length > 1 && asked.none(Char::isWhitespace) -> "/hashtag/${URLEncoder.encode(asked.drop(1), "UTF-8")}"
+            else -> "/results?search_query=$encoded"
+        }
+        desk.open(Place.Page(path, asked))
     }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(place.spoken) {
+        place.spoken?.let {
+            place.text = it
+            field = TextFieldValue(it, TextRange(it.length))
+            place.spoken = null
+        }
+        focus.requestFocus()
+    }
+    val hint = if (place.channel.isEmpty()) "Search YouTube" else "Search this channel"
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Glyph.BACK, "Back") { manager.clearFocus(); desk.back() }
             Row(Modifier.weight(1f).height(44.dp).background(surface, RoundedCornerShape(14.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f)) {
-                    if (field.text.isEmpty()) Label("Search YouTube", color = muted)
-                    BasicTextField(field, { field = it; place.text = it.text }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Search YouTube" }, singleLine = true,
+                    if (field.text.isEmpty()) Label(hint, color = muted)
+                    BasicTextField(field, { field = it; place.text = it.text }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, singleLine = true,
                         textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
                 }
                 if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
+            IconButton(Glyph.MIC, "Voice search") { (desk.app.activity as MainActivity).listen(place) }
+            IconButton(Glyph.SEARCH, "Search", enabled = field.text.isNotBlank()) { go(field.text) }
         }
         val told = remember { desk.feeds.info("suggest") }
         val typed = field.text.trim()
         LaunchedEffect(typed) { if (typed.isNotEmpty()) { delay(120); desk.feeds.tell("suggest", args("text" to typed)) } }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-            items(past, { it }) { one ->
+            items(past, { "recent $it" }) { one ->
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { go(one) }.padding(start = Gutter), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.HISTORY, color = muted, size = 20.dp)
                     Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
@@ -66,14 +82,14 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
             }
             // While the next answer is on its way, the last one still fits what is typed.
             val ideas = told.value?.takeIf { typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONArray("items")
-            items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
+            items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).distinct().filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
                 Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { go(one) }.padding(start = Gutter), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.SEARCH, color = muted, size = 20.dp)
                     Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
                     IconButton(Glyph.BACK, "Type $one", Modifier.rotate(45f), muted, 18.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
                 }
             }
-            if (past.size > 1 && field.text.isBlank()) item { Action("Forget all searches", Modifier.padding(horizontal = 4.dp), Tone.PLAIN) { desk.prefs.unsearched(null) } }
+            if (past.isNotEmpty() && field.text.isBlank()) item { Action("Forget all searches", Modifier.padding(horizontal = 4.dp), Tone.PLAIN) { desk.sheet = Sheets.ClearSearches } }
         }
     }
 }
@@ -106,9 +122,17 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         Line(Glyph.PERSON, "Accounts on this phone") { desk.open(Place.People()) }
         if (!desk.live.guest) {
             Line(Glyph.HISTORY, "History and privacy", "On YouTube's own page") { app.website("/feed/history", "History") }
+            Line(Glyph.WEB, "Notifications", "Manage alerts on YouTube") { app.website("/account_notifications", "Notifications") }
+            Line(Glyph.WEB, "Privacy", "Subscriptions and playlists on YouTube") { app.website("/account_privacy", "Privacy") }
+            Line(Glyph.WEB, "Connected apps", "Manage connections on YouTube") { app.website("/account_sharing", "Connected apps") }
+            Line(Glyph.WEB, "Report history", "Open YouTube") { app.website("/reporthistory", "Report history") }
+            Line(Glyph.WEB, "Your data in YouTube", "Open Google Account separately") { app.browse("https://myaccount.google.com/yourdata/youtube") }
             Line(Glyph.WEB, "All YouTube settings", "On YouTube's own page") { app.website("/select_site", "YouTube settings") }
         }
-        Line(Glyph.REMOVE, "Forget searches on this phone") { prefs.unsearched(null); app.tell("Searches forgotten") }
+        Line(Glyph.REMOVE, "Forget searches on this phone") { desk.sheet = Sheets.ClearSearches }
+    }
+    Group("Help") {
+        Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
     }
     Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(horizontal = 4.dp), 12, muted)
 }
@@ -136,6 +160,15 @@ private fun Everyone(desk: Desk, edit: Boolean) = Group {
             Face(person, size = 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Label(person.name.ifEmpty { "Google account" }, weight = if (here) FontWeight.Bold else FontWeight.Normal, lines = 1); Label(person.detail.ifEmpty { if (person.guest) "Without an account" else "" }, size = 13, color = muted, lines = 1) }
             if (here) Icon(Glyph.CHECK, color = accent, size = 22.dp)
+            if (edit && !person.guest && app.people.all.size > 1) {
+                val index = app.people.all.indexOf(person)
+                IconButton(Glyph.PREVIOUS, "Move ${person.name} up", Modifier.rotate(90f), enabled = index > 0) {
+                    if (!app.people.move(person, -1)) app.tell("Could not save account order")
+                }
+                IconButton(Glyph.NEXT, "Move ${person.name} down", Modifier.rotate(90f), enabled = index < app.people.all.lastIndex) {
+                    if (!app.people.move(person, 1)) app.tell("Could not save account order")
+                }
+            }
             if (edit && !person.guest) IconButton(Glyph.REMOVE, "Remove ${person.name}", color = muted, size = 20.dp) { desk.sheet = Sheets.Forget(person) }
         }
     }
@@ -191,6 +224,18 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             for (minutes in listOf(10, 20, 30, 45, 60)) Pick("$minutes minutes", false) { close(); player.sleepIn(minutes); desk.app.tell("The video pauses in $minutes minutes") }
             Pick("At the end of the video", player.sleep < 0) { close(); player.sleepIn(-1) }
         }
+        Sheets.Create -> {
+            SheetTitle("Create", "YouTube Studio opens separately. It checks your channel and what you can publish.")
+            Line(Glyph.ADD, "Upload a video or Short", "Choose the file, audience and visibility in Studio") {
+                close(); desk.app.browse("https://www.youtube.com/upload")
+            }
+            Line(Glyph.WEB, "Go live", "Check streaming eligibility in Studio") {
+                close(); desk.app.browse("https://www.youtube.com/livestreaming")
+            }
+            Line(Glyph.LIST, "Create a playlist", "Open your playlists on YouTube") {
+                close(); desk.app.website("/feed/playlists", "Playlists")
+            }
+        }
         Sheets.Accounts -> {
             SheetTitle("Accounts")
             Column(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(12.dp)) {
@@ -206,6 +251,13 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
                 Action("Keep", Modifier.weight(1f)) { close() }
                 Action("Unsubscribe", Modifier.weight(1f), Tone.MAIN) { close(); desk.actions.subscribe(sheet.channel, sheet.now, false, sheet.page, sheet.video) }
+            }
+        }
+        Sheets.ClearSearches -> {
+            SheetTitle("Clear recent searches?", "This removes searches for this profile on this phone. Your YouTube history stays the same.")
+            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
+                Action("Cancel", Modifier.weight(1f)) { close() }
+                Action("Clear", Modifier.weight(1f), Tone.MAIN) { desk.prefs.unsearched(null); close(); desk.app.tell("Recent searches cleared") }
             }
         }
         is Sheets.Forget -> {

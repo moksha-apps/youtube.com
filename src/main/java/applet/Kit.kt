@@ -261,15 +261,13 @@ fun SheetTitle(title: String, detail: String = "") {
 
 // ---- Loading --------------------------------------------------------------
 
-/** Placeholders fade in after a moment, so a fast answer never flashes them, then breathe slowly. */
+/** Fade in once. A delayed website should not keep drawing frames behind a static placeholder. */
 @Composable
 fun Loading(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     val shown = remember { Animatable(0f) }
     LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, tween(200)) }
-    val pulse = rememberInfiniteTransition(label = "loading")
-        .animateFloat(1f, .5f, infiniteRepeatable(tween(850, easing = FastOutSlowInEasing), RepeatMode.Reverse), label = "loading")
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }
-        .graphicsLayer { alpha = shown.value * pulse.value }, content = content)
+        .graphicsLayer { alpha = shown.value }, content = content)
 }
 
 /** A dimmed bar as tall as one line of text of [size], so content replaces it without moving anything. */

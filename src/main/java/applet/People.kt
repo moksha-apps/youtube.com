@@ -44,6 +44,14 @@ class People(context: Context) {
     /** False when the phone did not write it down. The account then stays in the list. */
     fun remove(person: Person) = write(all.filter { it.handle != person.handle }, gone + person.handle)
 
+    fun move(person: Person, by: Int): Boolean {
+        val at = all.indexOfFirst { it.handle == person.handle }
+        if (at < 0 || at + by !in all.indices) return false
+        val next = all.toMutableList()
+        next.add(at + by, next.removeAt(at))
+        return write(next, gone)
+    }
+
     fun erased(handle: String) = store.edit().putStringSet("gone", gone - handle).commit()
 
     private fun write(next: List<Person>, unused: Set<String>): Boolean {

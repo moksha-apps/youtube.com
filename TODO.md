@@ -8,7 +8,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Watch without an account.
 - [ ] Switch account.
 - [ ] Add another account.
-- [ ] Reorder accounts and change account options.
+- [ ] Verify moving two accounts up and down preserves their order after restart.
+- [ ] Change link and alert preferences for one account.
 - [ ] Remove an account from the phone.
 - [ ] Browse in incognito.
 - [ ] Sign in again after the session ends.
@@ -96,9 +97,10 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 11. Search and history
 
 - [ ] Search.
-- [ ] Filter and sort results.
-- [ ] Search by voice.
-- [ ] Clear recent searches.
+- [ ] Verify result types, alphabetical sorting and reverse order on loaded rows.
+- [ ] Apply site-wide duration, date and relevance filters across result pages.
+- [ ] Check that recognized speech fills the original search field and cancellation leaves typing available.
+- [ ] Verify cancel and confirm for clearing local searches without changing YouTube history.
 - [ ] Explore a hashtag.
 - [ ] Look through your history.
 - [ ] Clear watch history.
@@ -107,7 +109,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 12. Personal library
 
 - [ ] Create or edit your channel.
-- [ ] Find and sort playlists.
+- [ ] Filter loaded playlists by title and check both alphabetical orders.
 - [ ] Sort, reorder and remove videos in a playlist.
 - [ ] Manage a playlist.
 - [ ] Build a playlist with others.
@@ -117,7 +119,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 13. Creating
 
-- [ ] Upload a video.
+- [ ] Verify the separate Studio upload handoff and return.
+- [ ] Upload a video with native file selection and progress.
 - [ ] Set visibility or schedule a release.
 - [ ] Leave an upload and keep the draft.
 - [ ] Create a post.
@@ -138,7 +141,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Take a break when reminded.
 - [ ] Unlink a connected app.
 - [ ] Change the applet's language or location.
-- [ ] Get help or send feedback.
+- [ ] Verify the Help Center opens and Back returns to the applet.
+- [ ] Send feedback.
 
 ## Interaction details
 

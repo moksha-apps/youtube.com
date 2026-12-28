@@ -10,6 +10,8 @@ import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,9 +44,16 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     val list = remember(page) { desk.feeds.list(page.path) }
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
     LaunchedEffect(page) { desk.load(page) }
+    // Empty guest Home, settings and private gates don't need a second browser.
+    LaunchedEffect(page, list.rows.isNotEmpty()) {
+        if (!desk.app.stand().playerHeld && list.rows.any { it is Video || it is ShortVideo || it is Strip }) {
+            kotlinx.coroutines.delay(1_500)
+            if (desk.place === page) desk.scope.launch { desk.player.prepare() }
+        }
+    }
     if (!desk.deep) LaunchedEffect(desk.top) { if (desk.top > 0) page.list.animateScrollToItem(0) }
     LaunchedEffect(page) {
-        snapshotFlow { page.list.layoutInfo.let { it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
+        snapshotFlow { page.list.layoutInfo.let { !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
     }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(list.loading && list.known && page.list.firstVisibleItemIndex == 0, { desk.load(page, again = true) }) {
         Rows(desk, page, list, info.value, room)
@@ -57,7 +66,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
-    val shown = remember(list.rows, shorts, desk.gone.size) { (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone } }
+    val all = remember(list.rows, shorts, desk.gone.toMap()) {
+        (if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)).filter { page.path to it.key !in desk.gone }
+    }
+    val shown = remember(all, page.filter, page.order, page.channel, page.query) { page.filtered(all) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         val rows = remember(shown, columns) { fullLines(shown, columns) }
@@ -66,6 +78,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
             item("top", whole) { Spacer(Modifier.height(1.dp)) }
             if (page.path == "/feed/subscriptions") item("channels", whole) { Group(modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 12.dp)) { Line(Glyph.PERSON, "All your channels") { desk.open(Place.Page("/feed/channels", "Channels")) } } }
+            if (page.path == "/feed/history") item("history", whole) {
+                Line(Glyph.HISTORY, "Manage watch history", "Pause, resume or clear on YouTube") { desk.app.website(page.path, "Watch history") }
+            }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             // A plain page has nothing to say but its title, and that is above it already.
             else if (head != null && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
@@ -76,17 +91,123 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
+            if (page.hasTools && list.known) item("tools", whole) { CollectionTools(page, all, shorts) }
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
-                if (row is Remark && row.again) Blank(row.title, row.text) {
+                if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.again && rows.size == 1) StartSearch(desk)
+                else if (row is Remark && row.again) Blank(row.title, row.text) {
                     if (list.loading) Spinner() else Action("Refresh", tone = Tone.MAIN) { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
                 } else Box(if (list.wanted.isEmpty()) Modifier else Modifier.alpha(.4f)) { if (row is Playlist && page.path == "/") PlaylistCard(desk, row) else Row(desk, row, compact) { if (row is Video) rows.drop(at + 1).filterIsInstance<Video>().take(30) else emptyList() } }
             }
             if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (compact) RowBones(7) else CardBones(3) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
             else if (rows.isEmpty() && page.path == "/") item("empty", whole) { StartSearch(desk) }
+            else if (rows.isEmpty() && page.hasTools) item("empty", whole) {
+                Blank("No matches", if (list.more) "Check the next results or change the filters." else "Try another search or filter.") {
+                    if (list.more) Action("Load more") { desk.more(page) }
+                    Action("Reset") { page.query = ""; page.filter = "All"; page.channel = "" }
+                }
+            }
             else if (rows.isEmpty()) item("empty", whole) { Blank("Nothing here yet") }
+            else if (list.more && page.filtering) item("next", whole) {
+                Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
+            }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
         }
+    }
+}
+
+private val Place.Page.filtering get() = filter != "All" || query.isNotBlank() || channel.isNotEmpty()
+private val recentUpload = Regex("(?i)(?:streamed |premiered )?[0-9]+ (?:second|minute|hour)s? ago")
+
+private val Place.Page.hasTools get() = path.startsWith("/results?") || path.startsWith("/playlist?") ||
+    path in setOf("/feed/subscriptions", "/feed/history", "/feed/channels", "/feed/playlists")
+
+private fun Entry.label() = when (this) {
+    is Video -> title
+    is ShortVideo -> title
+    is Playlist -> title
+    is Channel -> who.name
+    is Post -> body.text
+    else -> ""
+}
+
+private fun Entry.creator() = when (this) {
+    is Video -> by
+    is Post -> by
+    is Channel -> who
+    else -> null
+}
+
+// YouTube paginates these collections. Local sorting never changes the website's order.
+private fun Place.Page.filtered(rows: List<Entry>): List<Entry> {
+    if (!filtering && order == "YouTube order") return rows
+    val needle = query.trim()
+    val found = rows.flatMap { if (it is Strip) it.items.map { child -> child.withShelfKey(it.key) } else listOf(it) }.filter {
+        val author = it.creator()
+        (channel.isEmpty() || author?.path == channel) &&
+            (it.label().contains(needle, true) || author?.name?.contains(needle, true) == true) && when (filter) {
+                "Videos" -> it is Video && !it.live && !it.upcoming
+                "Live" -> it is Video && it.live
+                "Shorts" -> it is ShortVideo
+                "Posts" -> it is Post
+                "Playlists" -> it is Playlist
+                "Channels" -> it is Channel
+                "Continue watching" -> it is Video && it.seen in 1..99
+                "Last 24 hours" -> it is Video && it.age.matches(recentUpload)
+                else -> it !is Title && it !is Remark
+            }
+    }
+    val unique = found.distinctBy { it.key }
+    return when (order) {
+        "A to Z" -> unique.sortedBy { it.label().lowercase() }
+        "Z to A" -> unique.sortedByDescending { it.label().lowercase() }
+        "Reverse" -> unique.asReversed()
+        else -> unique
+    }
+}
+
+private fun Entry.withShelfKey(parent: String): Entry = when (this) {
+    is Video -> copy(key = "shelf $parent $key", acts = emptyList())
+    is ShortVideo -> copy(key = "shelf $parent $key")
+    is Channel -> copy(key = "shelf $parent $key")
+    is Playlist -> copy(key = "shelf $parent $key")
+    else -> this
+}
+
+@Composable
+private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean) {
+    val following = page.path == "/feed/subscriptions"
+    val results = page.path.startsWith("/results?")
+    val scope = rememberCoroutineScope()
+    fun top() { scope.launch { page.list.scrollToItem(0) } }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Label("Filter and sort loaded items", Modifier.padding(horizontal = Gutter), 13, muted)
+        if (following) {
+            val authors = remember(rows) { rows.mapNotNull { it.creator() }.filter { it.name.isNotBlank() && it.path.isNotBlank() }.distinctBy { it.path } }
+            if (authors.isNotEmpty()) Chips(listOf("All channels" to page.channel.isEmpty()) + authors.map { it.name to (it.path == page.channel) }) {
+                page.channel = authors.getOrNull(it - 1)?.path.orEmpty()
+                top()
+            }
+        }
+        if (following || results) {
+            val options = buildList {
+                add("All")
+                if (following) add("Last 24 hours")
+                add("Videos")
+                if (shorts) add("Shorts")
+                add("Live")
+                if (following) { add("Posts"); add("Continue watching") }
+                if (results) { add("Channels"); add("Playlists") }
+            }
+            Chips(options.map { it to (it == page.filter) }) { page.filter = options[it]; top() }
+        } else {
+            BasicTextField(page.query, { page.query = it }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)
+                .background(surface, RoundedCornerShape(8.dp)).padding(14.dp).semantics { contentDescription = "Find in this list" },
+                singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(accent),
+                decorationBox = { inner -> Box { if (page.query.isEmpty()) Label("Find in this list", color = muted); inner() } })
+        }
+        val orders = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
+        Chips(orders.map { it to (it == page.order) }) { page.order = orders[it]; top() }
     }
 }
 
@@ -359,6 +480,9 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
     for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp)) { Label(choice.text, Modifier.weight(1f), 14); if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted) }
+    if (post.poll.isNotEmpty()) Line(Glyph.WEB, "View poll on YouTube", "See voting options and discussion") {
+        desk.app.website("/post/${post.key.removePrefix("post ")}", "Poll")
+    }
     if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 14.dp), 12, muted)
     post.video?.let { VideoRow(desk, it) }
     Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -431,6 +555,11 @@ private fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidt
         Line(Glyph.CLOCK, "Watch later") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
         Line(Glyph.LIKE, "Liked videos") { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
         Line(Glyph.LIST, "Playlists") { desk.open(Place.Page("/feed/playlists", "Playlists")) }
+        Line(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
+        Line(Glyph.PERSON, "Your channel", "Open YouTube") { desk.app.website("/feed/you", "Your channel") }
+        Line(Glyph.WEB, "Your videos", "Manage videos in YouTube Studio") { desk.app.browse("https://studio.youtube.com/") }
+        Line(Glyph.WEB, "Purchases and memberships", "Open YouTube") { desk.app.website("/paid_memberships", "Purchases and memberships") }
+        Line(Glyph.WEB, "Downloads", "Check availability and manage offline videos on YouTube") { desk.app.website("/feed/downloads", "Downloads") }
         Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) }
     }
 }
@@ -453,6 +582,9 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
             Action("Shuffle", Modifier.weight(1f)) { desk.playAll(videos.shuffled(), "") }
         }
         val id = head.optString("id")
+        if (head.optBoolean("editable") && id.length > 2) {
+            Line(Glyph.LIST, "Manage playlist", "Edit, reorder or invite collaborators on YouTube") { desk.app.website(page.path, "Manage playlist") }
+        }
         val shares = id.length > 2 && head.optString("privacy") != "private"
         if (shares || head.optBoolean("keepable")) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
             val now = head.optBoolean("kept")
@@ -473,6 +605,13 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         }
         if (head.optString("text").isNotEmpty()) { var all by remember { mutableStateOf(false) }; Label(head.optString("text"), Modifier.clickable { all = !all }.padding(horizontal = Gutter, vertical = 4.dp), 14, muted, lines = if (all) Int.MAX_VALUE else 2) }
         val channel = head.optString("id")
+        if (channel.matches(Regex("[a-zA-Z0-9_-]+"))) {
+            val path = "/channel/$channel"
+            Row(Modifier.padding(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(Glyph.SEARCH, "Search channel") { desk.open(Place.Search(channel = path)) }
+                Pill(Glyph.SHARE, "Share") { desk.send("https://www.youtube.com$path", head.optString("title")) }
+            }
+        }
         if (channel.isNotEmpty()) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path)
     }
 }

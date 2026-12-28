@@ -54,10 +54,6 @@ private fun BoxScope.Screens(desk: Desk) {
     val player = desk.player
     val small = player.stage == Stage.WATCH || player.stage == Stage.MINI
     val low = frame.bottom + frame.tabs
-    // Home first, then the page that plays, so that opening a video is quick and the first list is not slower for it.
-    LaunchedEffect(Unit) {
-        snapshotFlow { desk.feeds.list("/").known }.collect { if (it) { delay(1_500); player.prepare() } }
-    }
     val content = @Composable {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val place = desk.place
@@ -99,6 +95,7 @@ private fun TopBar(desk: Desk, place: Place) {
     Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
         Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 24, weight = FontWeight.Bold, lines = 1)
+        if (!desk.deep && !desk.live.guest) IconButton(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         if (!desk.deep && desk.live.guest) BrowserSettings(desk.app)
         if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }

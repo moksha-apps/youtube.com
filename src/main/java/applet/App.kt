@@ -340,14 +340,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         desk?.player?.pause()
         now.scope.launch {
             runCatching {
-                now.session.loadPath(MAIN, path)
+                check(now.session.loadPath(MAIN, path))
                 now.session.showWebsite(MAIN, WebsiteSheet(title, "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
-            }
+            }.onFailure { if (live === now && it !is CancellationException) tell("YouTube could not open this page") }
         }
     }
 
     /** Any other address, in a browser that knows nothing of this session. */
-    fun browse(url: String) { live?.let { now -> now.scope.launch { runCatching { now.session.openLink(MAIN, url) }.onFailure { tell("This link did not open") } } } }
+    fun browse(url: String) { live?.let { now -> now.scope.launch { runCatching { check(now.session.openLink(MAIN, url)) }.onFailure { if (live === now && it !is CancellationException) tell("This link did not open") } } } }
 
     /** Ends what is open before the window goes. */
     fun end() { desk?.close(); live?.session?.close(); live = null }

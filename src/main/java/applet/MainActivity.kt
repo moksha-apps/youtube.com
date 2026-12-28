@@ -1,6 +1,8 @@
 package applet
 
 import android.app.PendingIntent
+import android.speech.RecognizerIntent
+import androidx.activity.result.contract.ActivityResultContracts
 import android.app.PictureInPictureParams
 import android.app.RemoteAction
 import android.content.BroadcastReceiver
@@ -35,6 +37,28 @@ class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(SupervisorJob() + AndroidUiDispatcher.Main + pace)
     private lateinit var app: App
     private lateinit var stand: Stand
+
+    private var voiceTarget: Place.Search? = null
+    private val recognition = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val search = voiceTarget ?: return@registerForActivityResult
+        voiceTarget = null
+        if (app.desk?.place !== search) return@registerForActivityResult
+        val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
+        if (result.resultCode == RESULT_OK && !text.isNullOrBlank()) search.spoken = text
+        else app.tell("No speech received. Type your search instead.")
+    }
+
+    fun listen(search: Place.Search) {
+        if (voiceTarget != null) return
+        voiceTarget = search
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+            .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube")
+        runCatching { recognition.launch(intent) }.onFailure {
+            voiceTarget = null
+            app.tell("Voice search is unavailable. Type your search instead.")
+        }
+    }
 
     private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { app.desk?.player?.toggle() } }
 

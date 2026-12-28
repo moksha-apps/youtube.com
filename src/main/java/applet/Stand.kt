@@ -108,6 +108,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     fun clear() {
         bare = false
+        (pages as? ComposeView)?.disposeComposition()
         listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
         base = null; chat = null; clip = null; over = null; page = null; pages = null
     }
