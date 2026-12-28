@@ -25,6 +25,9 @@ class Listing(val key: String) {
         internal set
     var more by mutableStateOf(false)
         internal set
+    /** YouTube has more rows than are kept here. */
+    var full by mutableStateOf(false)
+        internal set
     var loading by mutableStateOf(false)
         internal set
     /** "", "limit", "changed", "account" or "failed". */
@@ -126,7 +129,8 @@ class Feeds(private val session: Session, private val context: String, private v
         }
         list.run = run
         list.held = parts
-        list.more = meta.optBoolean("more") && list.rows.size < ROWS_MAX
+        list.full = meta.optBoolean("more") && list.rows.size >= ROWS_MAX
+        list.more = meta.optBoolean("more") && !list.full
         list.problem = meta.optString("problem")
         list.known = list.known || list.problem.isEmpty()
         list.waiting?.cancel()

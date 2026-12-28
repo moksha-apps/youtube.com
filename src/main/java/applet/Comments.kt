@@ -83,6 +83,7 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }
         else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+        else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Comments") } }
     }
     WriteBar(desk, id, null)
 }
@@ -105,6 +106,7 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false) { load() } }
         else if (list.rows.isEmpty() && !list.more) item("empty") { Label("No replies yet.", Modifier.padding(horizontal = 56.dp, vertical = 16.dp), color = muted) }
         else if (list.more) item("more") { if (list.loading) Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } else Action("Show more replies", Modifier.padding(start = 48.dp), Tone.PLAIN, icon = Glyph.DOWN) { load() } }
+        else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Replies") } }
     }
     WriteBar(desk, video, thread)
 }
@@ -185,6 +187,8 @@ internal fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
     else Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { act { desk.app.website(path, "Comment") } }
 }
 
+private const val DRAFT_MAX = 10_000
+
 /** An encrypted draft stays on this profile until edited or explicitly discarded.
  * The person chooses when to copy it and posts on YouTube's visible page. */
 @Composable
@@ -220,6 +224,8 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     LaunchedEffect(key, text) { delay(350); save() }
     DisposableEffect(key) { onDispose { save() } }
     val reply = draft.parent.isNotEmpty()
+    var long by remember(key) { mutableStateOf(false) }
+    fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { text = next; dirty = true; discard = false } }
     fun post() {
         if (desk.live.main.held.value?.owner != desk.owner || desk.live.playing.held.value?.owner != desk.owner ||
             desk.player.id != draft.video || desk.app.desk !== desk || desk.app.checking) return
@@ -236,10 +242,10 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
-        Field(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } }, if (reply) "Write a reply" else "Write a comment",
+        Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
             Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", lines = 9, high = 88.dp)
-        Label(if (failed) "This draft could not be saved." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
-            Modifier.padding(vertical = 8.dp), 13, if (failed) colors.error else muted)
+        Label(if (failed) "This draft could not be saved." else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
+            Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {
             Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -247,7 +253,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
                 Action("Discard", tone = Tone.DANGER) { text = ""; dirty = true; save(); if (!failed) desk.sheet = null }
             }
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
-            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { text = (text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " "; dirty = true }
+            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
             IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty()) { discard = true }
             Spacer(Modifier.weight(1f))
             Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank(), action = ::post)

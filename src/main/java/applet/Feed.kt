@@ -136,7 +136,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.part == "playlists") item("sort", whole) { Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { ListSort(desk, page) } }
-            if (page.part == "search" && list.known && !list.more && rows.isNotEmpty()) item("count", whole) { Heading(if (rows.size == 1) "1 result" else "${rows.size} results") }
+            if (page.part == "search" && list.known && !list.more && !list.full && rows.isNotEmpty()) item("count", whole) { Heading(if (rows.size == 1) "1 result" else "${rows.size} results") }
             item("signed out", whole) { Notice(signedOut != null, (if (desk.proven && desk.app.people.all.size > 1) "Google signed ${signedOut?.name?.ifEmpty { null } ?: "this account"} out." else "Google signed this account out.") + " You can still watch.", Glyph.WARN) {
                 Action("Sign in", tone = Tone.PLAIN, small = true) { signedOut?.let(desk.app::renew) }
             } }
@@ -177,6 +177,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
             }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+            else if (list.full) item("full", whole) { Full(list) { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
             if (page.isPost && list.known && !list.more && rows.isNotEmpty() && rows.none { it is Comment }) item("quiet", whole) { Blank("No comments yet", "The first one can be yours.", Art.BLOOM) }
             if (page.path == "/feed/library" && (list.known || list.problem.isNotEmpty())) item("foot", whole) { YouFoot(desk, rows) }
         }
@@ -265,7 +266,7 @@ internal fun Place.Page.sorting(rows: List<Entry> = emptyList()): Sheets.Option 
 /** A page with no rows says why, and what to do next. */
 @Composable
 private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
-    page.path.startsWith("/results?") && (!page.filtering || !list.more) -> {
+    page.path.startsWith("/results?") && (!page.filtering || !list.more && !list.full) -> {
         val guess = desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("guess").orEmpty()
         val narrowed = page.sift.picks.isNotEmpty() || page.filtering
         Blank("Nothing found", if (narrowed) "Check the spelling, try fewer words or remove a filter." else "Check the spelling, or try fewer words.", Art.STILL) {
@@ -277,8 +278,9 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path == "/" -> StartSearch(desk)
     page.part == "search" -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STILL)
     page.part.isNotEmpty() || desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("kind") == "channel" -> Blank(if (page.part == "posts" || page.part == "community") "No posts yet" else "No videos yet", "This channel hasn't posted anything.", Art.STILL)
-    page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else "Try another word or filter.", Art.STILL) {
+    page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else if (list.full) "Only the first ${list.rows.size} of this list were looked through. Look for the rest on YouTube." else "Try another word or filter.", Art.STILL) {
         if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
+        if (list.full) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
         Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }
     }
     page.path == FOLLOWING || page.path == "/feed/channels" -> Blank("Nothing here yet", "Subscribe to a channel and its new videos appear on this page, newest first.", Art.BLOOM) { Action("Find channels", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
@@ -333,6 +335,10 @@ internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Bool
     }
 }
 
+/** Where a very long list stops here, though YouTube has more of it. */
+@Composable
+internal fun Full(list: Listing, open: () -> Unit) = Note("The applet stops at ${list.rows.size}. The rest is on YouTube.") { Action("Open original page", tone = Tone.PLAIN, small = true, action = open) }
+
 /** Pulling down at the top asks for the list again. */
 @Composable
 private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable BoxScope.() -> Unit) {
@@ -341,6 +347,11 @@ private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable BoxSco
     val pulled = remember { Animatable(0f) }
     val now by rememberUpdatedState(refresh)
     var asked by remember { mutableStateOf(false) }
+    // A pull that began before the account went away does not finish after it.
+    val proven = LocalProven.current
+    val lost = remember { booleanArrayOf(false) }
+    val finger = remember { booleanArrayOf(false) }
+    LaunchedEffect(proven) { if (!proven && finger[0] && !asked) { lost[0] = true; pulled.animateTo(0f, Motion.quick()) } }
     LaunchedEffect(busy, asked) { if (asked && !busy) { kotlinx.coroutines.delay(400); asked = false } ; if (!asked) pulled.animateTo(0f, Motion.quick()) }
     val link = remember(far) {
         object : NestedScrollConnection {
@@ -351,12 +362,14 @@ private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable BoxSco
                 return Offset(0f, take)
             }
             override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
-                if (available.y <= 0 || source != NestedScrollSource.UserInput || asked) return Offset.Zero
+                if (available.y <= 0 || source != NestedScrollSource.UserInput || asked || lost[0]) return Offset.Zero
+                finger[0] = true
                 scope.launch { pulled.snapTo((pulled.value + available.y * .45f).coerceAtMost(far * 1.4f)) }
                 return Offset(0f, available.y)
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (pulled.value >= far) { asked = true; now(); pulled.animateTo(far * .8f, Motion.quick()) } else if (!asked) pulled.animateTo(0f, Motion.quick())
+                finger[0] = false
+                if (lost[0]) { lost[0] = false; pulled.animateTo(0f, Motion.quick()) } else if (pulled.value >= far) { asked = true; now(); pulled.animateTo(far * .8f, Motion.quick()) } else if (!asked) pulled.animateTo(0f, Motion.quick())
                 return Velocity.Zero
             }
         }

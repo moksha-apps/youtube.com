@@ -210,11 +210,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (last != null) { leaving?.cancel(); (people.all.firstOrNull() ?: Person.GUEST).let { people.current = it; enter(it) } }
         scope.launch {
             // What is still open would write again what is erased here.
-            if (last != null) withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) }
+            val closed = last == null || withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
             pictures.forEach { it.close() }
-            erase(person.handle)
+            // Both are tried again at the next start, before the browser has opened any profile.
+            tell(if (erase(person.handle) && closed) "Its lists, drafts and settings are erased. Its sign-in goes when the app starts next" else "Some of its files could not be erased yet. The app tries again when it starts next", open = true)
         }
-        tell("Removed. Its browser data goes when the app starts next", open = true)
+        tell("Removing the account", open = true)
     }
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */

@@ -87,7 +87,7 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
             Modifier.padding(horizontal = Gutter), 14, colors.error)
     }
     desk.player.clip?.takeIf { it.id == id && it.end <= sheet.duration }?.let { clip ->
-        Line(Glyph.CLOCK, "Last preview · ${clip.title}", "Load the name and times for this video") {
+        Line(Glyph.CLOCK, "Last preview · ${clip.title}", if (title.isBlank() || title.trim() == clip.title) "Load the name and times for this video" else "Replaces the name and times you entered") {
             time = clock(clip.start.toDouble())
             length = (clip.end - clip.start).toString()
             title = clip.title
