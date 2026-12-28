@@ -107,11 +107,11 @@ Search accepts typing, suggestions, speech results, hashtags and channel queries
 
 ## 12. Personal library
 
-The **You** tab links to History, Watch later, Liked videos, Playlists and channel tools. Local search and sorting affect loaded rows. **Play shown** uses the displayed order, skipping unavailable videos. YouTube handles playlist creation, persistent reordering, collaboration, purchases and available downloads.
+The **You** tab links to History, Watch later, Liked videos, Playlists and channel tools. Local search and sorting affect loaded rows. **Play shown** uses the displayed order, skipping unavailable videos. **Arrange playback** starts a local selection from the loaded playable rows. Tap in order, choose **Review order** and move or remove entries. Only Play replaces the current queue. YouTube handles playlist creation, persistent reordering, collaboration, purchases and available downloads.
 
 - [ ] On Android, search and sort playlists, try Play shown, shuffle and restore YouTube order. Check removal of a video from an editable playlist, invitation options, Watch later and Liked videos restrictions.
 - [ ] On Android, open channel creation or editing, purchases and Downloads on eligible test profiles. Check the return screen and unavailable cases.
-- [ ] Add a local way to rearrange selected playlist items before playback. Keep queue order distinct from changes saved on YouTube.
+- [ ] On Android, use **Arrange playback** with filtered rows and repeated videos. Review, move and remove selections, then go Back and check that the current queue is intact. Reopen, play the selection and check that the queue follows it while the playlist on YouTube stays unchanged.
 - [ ] Implement eligible offline downloads. Show size estimates for three qualities, status, expiry, renewal, individual removal and confirmed bulk removal. Provide network, quality, storage and suggested download settings.
 
 ## 13. Creating
@@ -170,6 +170,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Verify animated thumbnail matching, network and motion restrictions, and which rows qualify for player startup.
 - [x] ✅ Check shelf poll IDs, text and image choices, one discussion destination and its absence for malformed IDs or Incognito.
 - [x] ✅ Check time parsing, passage bounds and outgoing message text. Exercise preview cancellation on replacement and ads, and pause at the selected media time.
+- [x] ✅ Check that a playback draft orders duplicate occurrences separately, skips unavailable rows and drops playlist actions without changing the source list.
 - [x] ✅ Check queue rotation and duplicate selection, transcript ordering and limits, seek boundaries, track labels and stale controls.
 - [x] ✅ Check future schedule validation, once-daily bedtime logic and single-source Short sound links.
 - [x] ✅ Check closed versus empty discussions, highlighted links, draft keys, stale reply requests and the difference between editing and moderation.

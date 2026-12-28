@@ -4,6 +4,33 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun playbackDraftKeepsDuplicateOccurrencesAndNeverEditsTheSource() {
+        val first = Video("a", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",
+            false, false, 0L, 0, false, "", "PLdemo", "a", acts = listOf("take" to "Remove"))
+        val rows = listOf(first, first.copy(key = "blocked", unavailable = true), first.copy(key = "b", entry = "b"),
+            first.copy(key = "c", id = "CCCCCCCCCCC", entry = "c"))
+        val draft = Place.Arrange(rows)
+        assertTrue(draft.order.isEmpty())
+        listOf("c", "blocked", "b", "a").forEach(draft::toggle)
+        val initial = draft.order
+        assertEquals(listOf("c", "b", "a"), initial.map { it.key })
+        assertTrue(initial.all { it.set.isEmpty() && it.entry.isEmpty() && it.acts.isEmpty() })
+        draft.move("c", -1)
+        draft.move("missing", 1)
+        draft.move("a", 1)
+        assertEquals(initial, draft.order)
+        draft.move("b", -1)
+        draft.move("c", 1)
+        assertEquals(listOf("b", "a", "c"), draft.order.map { it.key })
+        draft.reviewing = true
+        listOf("a", "c", "b").forEach(draft::toggle)
+        assertTrue(draft.order.isEmpty())
+        assertFalse(draft.reviewing)
+        assertEquals(listOf("a", "blocked", "b", "c"), rows.map { it.key })
+        assertEquals("PLdemo", rows.first().set)
+        assertEquals(3, initial.size)
+    }
+
     @Test fun subscriptionsExpireAtTheCutoffEvenWhenTheAgeLabelStaysTheSame() {
         val page = Place.Page("/feed/subscriptions").apply { filter = "Last 24 hours" }
         val now = 1_800_000_000_000L

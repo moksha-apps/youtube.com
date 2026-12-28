@@ -33,6 +33,26 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
         var text by mutableStateOf(start)
         var spoken by mutableStateOf<String?>(null)
     }
+    class Arrange(videos: List<Video>) : Place() {
+        // Each occurrence has its own row key, even when the video is repeated.
+        val choices = videos.filterNot { it.unavailable }.map { it.copy(set = "", entry = "", acts = emptyList()) }
+        private val available = choices.associateBy { it.key }
+        private val picked = mutableStateListOf<Video>()
+        val order: List<Video> get() = picked.toList()
+        var reviewing by mutableStateOf(false)
+
+        fun toggle(key: String) {
+            val video = available[key] ?: return
+            if (!picked.remove(video)) picked.add(video)
+            if (picked.isEmpty()) reviewing = false
+        }
+
+        fun move(key: String, offset: Int) {
+            val from = picked.indexOfFirst { it.key == key }
+            val to = from + offset
+            if (from >= 0 && to in picked.indices) picked.add(to, picked.removeAt(from))
+        }
+    }
     class Settings : Place()
     class People : Place()
 }

@@ -746,6 +746,9 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
             Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN) { desk.playAll(videos, id) }
             Action("Shuffle", Modifier.weight(1f)) { desk.playAll(videos.shuffled(), "") }
         }
+        if (videos.any { !it.unavailable }) Line(Glyph.QUEUE, "Arrange playback", "Choose videos in order without editing the playlist") {
+            desk.open(Place.Arrange(videos))
+        }
         val id = head.optString("id")
         if (head.optBoolean("editable") && id.length > 2) {
             Line(Glyph.LIST, "Manage playlist", "Edit, reorder or invite collaborators on YouTube") { desk.app.website(page.path, "Manage playlist") }

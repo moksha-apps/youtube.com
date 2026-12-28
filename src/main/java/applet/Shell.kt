@@ -76,6 +76,7 @@ private fun BoxScope.Screens(desk: Desk) {
                 val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + clear)
                 when (at) {
                     is Place.Page -> if (desk.tab != Tab.SHORTS || at.path != "/shorts") PageScreen(desk, at, room) else Spacer(Modifier.fillMaxSize().background(Color.Black))
+                    is Place.Arrange -> ArrangeScreen(desk, at, room)
                     is Place.Search -> SearchScreen(desk, at, room)
                     is Place.Settings -> SettingsScreen(desk, at, room)
                     is Place.People -> PeopleScreen(desk, at, room)
@@ -117,6 +118,7 @@ private fun TopBar(desk: Desk, place: Place) {
     val name = when (place) {
         // The home feed wears the wordmark; other feeds keep their own name.
         is Place.Page -> if (place.path == "/") "YouTube" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
+        is Place.Arrange -> "Arrange playback"
         is Place.Settings -> "Settings"
         is Place.People -> "Accounts"
         is Place.Search -> ""
