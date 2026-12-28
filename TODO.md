@@ -150,7 +150,9 @@ The applet bundles Zen Maru Gothic for text and IBM Plex Mono for labels such as
 
 - [x] ✅ After an in-place update to the signed Dev v1 build at `f9f18c7` on a Samsung phone, the guest screen showed the Search and Sign in labels.
 - [ ] On Android, check loading, guest, empty, offline, retry and expired session states. Distinguish buffering, ads, age limits, membership restrictions, unavailable videos and closed comments. Verify that private content stays hidden while the account is uncertain.
-- [ ] On Android, verify the default Moksha theme, then Classic Light and Classic Dark after restarting each profile. Check text scaling, icon contrast and the Welcome layout in all three themes. Check Reduce motion on the watch page, panels, menus and mini player.
+- [x] ✅ On a Samsung phone running YouTube Dev v1 at `3d866e9`, **Account > Settings > Appearance** initially showed Moksha for an existing guest profile. After each selection and app process restart, pixels on the same screen matched the chosen palette. Classic Light showed white and red, Classic Dark showed near-black, dark gray and red, and restoring Moksha brought back cream and maroon.
+- [ ] On Android, verify that a fresh install starts with Moksha. Check that each other profile retains its own theme after a process restart.
+- [ ] On Android, check larger text, icon contrast and the Welcome layout in all three themes. Check Reduce motion on the watch page, panels, menus and mini player.
 - [ ] On Android, open Moksha Settings on Welcome, guest Home, during loading, at sign-in and after failure. With TalkBack, open it under Accessibility in Settings and check labels, focus order and return.
 - [ ] On Android, open Licenses in Moksha Settings while offline and read both bundled font notices to the end. Verify that the shared viewer works in this applet.
 - [ ] On Android, check browser availability without a companion. With a matching companion already present, switch to GeckoView, check separate sign-ins and return to WebView. Try Reader on an outside article, restore the original and return to the same list position.
