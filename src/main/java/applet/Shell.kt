@@ -29,8 +29,9 @@ fun Shell(app: App) {
         if (desk != null) {
             key(desk) {
                 Screens(desk)
-                SheetOf(desk)
-                AskOf(desk)
+                // Each of these is a window above the cover, so it goes at once and without a movement. It is only
+                // there again when the same account is proven.
+                if (!app.checking) { SheetOf(desk); AskOf(desk) }
             }
             if (desk.sheet.let { it == null || desk.asks(it) } && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }

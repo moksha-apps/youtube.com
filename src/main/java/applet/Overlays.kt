@@ -156,7 +156,7 @@ fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope
 fun Question(title: String, detail: String, no: String, leave: () -> Unit, yes: String, danger: Boolean = false, agree: () -> Unit) {
     Label(title, Modifier.semantics { heading() }, 19, colors.title, FontWeight.Bold)
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 14.5f, colors.body)
-    FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp, Alignment.End)) {
+    FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp, Alignment.End), Arrangement.spacedBy(8.dp)) {
         Action(no, small = true, action = leave)
         Action(yes, tone = if (danger) Tone.DANGER else Tone.MAIN, small = true, action = agree)
     }

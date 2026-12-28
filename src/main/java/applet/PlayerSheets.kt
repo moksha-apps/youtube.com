@@ -162,7 +162,7 @@ internal fun SaveSheet(desk: Desk, id: String) {
     var tries by remember { mutableIntStateOf(0) }
     var offered by remember { mutableStateOf(true) }
     LaunchedEffect(id, tries) { late = false; when (desk.actions.playlists(id)) { null -> late = true; false -> offered = false; true -> {} } }
-    DisposableEffect(id) { onDispose { desk.scope.launch { desk.around.tell("savesDone") } } }
+    DisposableEffect(id) { onDispose { desk.actions.putAway(id) } }
     SheetTitle("Save to")
     if (!offered) return Note("YouTube does not let this video be saved to a playlist. That is so for videos made for children, for example.")
     val lists = known.value?.optJSONArray("items").objects()

@@ -82,10 +82,12 @@ export const saveControls = {
     }
     return { ready: false };
   },
-  /** Puts that list away again. */
+  /** Puts that list away again. Not `done` while one that was just asked for has not opened yet. */
   savesDone: () => {
+    const open = rows().length > 0 || location.hash === '#bottom-sheet';
+    if (!open && pressed.name && Date.now() - pressed.at < 1500) return { done: false };
     pressed = { name: '', at: 0 };
-    if (rows().length || location.hash === '#bottom-sheet') history.back();
+    if (open) history.back();
     return { done: true };
   },
 } satisfies Record<string, Control>;

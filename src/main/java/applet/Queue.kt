@@ -98,7 +98,7 @@ internal fun QueueSheet(desk: Desk) {
                 else Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.settle(), fadeOutSpec = Motion.quickOut())
             fun move(to: Int): Boolean { player.editQueue { if (getOrNull(at) == video && to in indices) add(to, removeAt(at)) }; return true }
             QueueRow(video, video.facts, moved.background(if (held == key) surface else card), {
-                if (order.size > 1) Box(Modifier.size(44.dp, 64.dp).semantics {
+                if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
                     contentDescription = "Move ${video.title}"
                     customActions = listOfNotNull(if (at > 0) CustomAccessibilityAction("Move up") { move(at - 1) } else null, if (at < order.lastIndex) CustomAccessibilityAction("Move down") { move(at + 1) } else null)
                 }.pointerInput(key, start) {
@@ -119,7 +119,7 @@ internal fun QueueSheet(desk: Desk) {
 @Composable
 private fun QueueRow(video: Video, detail: String, modifier: Modifier, grip: @Composable () -> Unit, tap: (() -> Unit)?, end: @Composable () -> Unit = {}) =
     Row(modifier.fillMaxWidth().clickable(enabled = tap != null, onClickLabel = "Play", role = Role.Button) { tap?.invoke() }.padding(top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Box(Modifier.width(44.dp), Alignment.Center) { grip() }
+        Box(Modifier.width(48.dp), Alignment.Center) { grip() }
         Thumb(video, Modifier.width(116.dp), width = 256)
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 2)

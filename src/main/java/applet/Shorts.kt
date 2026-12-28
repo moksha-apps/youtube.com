@@ -257,7 +257,7 @@ internal fun ShortsLimit(desk: Desk, low: Dp) = Column(Modifier.fillMaxSize().ba
     Label("That's $spoken of Shorts today", Modifier.padding(top = 12.dp).semantics { heading() }, 26, Night.ink, FontWeight.Bold)
     Label("You set this limit in Time management.", Modifier.padding(top = 8.dp, bottom = 16.dp), 15, Night.muted)
     @OptIn(ExperimentalLayoutApi::class)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Action("Leave Shorts", tone = Tone.GOLD) { desk.show(Tab.HOME) }
         Action("Ignore today", tone = Tone.NIGHT) { desk.player.ignoreLimit() }
     }

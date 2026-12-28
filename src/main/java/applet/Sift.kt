@@ -69,7 +69,7 @@ internal fun SiftSheet(desk: Desk, page: Place.Page, close: () -> Unit) {
     Column(Modifier.padding(horizontal = Gutter)) {
         for ((group, all) in Pickable.entries.groupBy { it.group }) {
             Label(group.uppercase(), Modifier.padding(top = 12.dp).semantics { heading() }, 11, colors.error, FontWeight.Medium, family = Mono, spacing = 1.sp)
-            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(8.dp)) {
                 if (group == SORT) Chip("Relevance", Pickable.POPULAR !in chosen.picks) { chosen = chosen.without(Pickable.POPULAR) }
                 for (one in all) if (desk.prefs.shorts || one != Pickable.SHORTS) Chip(one.title, one in chosen.picks, role = if (group == FEATURES) Role.Checkbox else Role.Tab) { if (group != SORT || one !in chosen.picks) chosen = chosen.with(one) }
             }

@@ -92,6 +92,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Who was in use before somebody started to add an account. */
     private var before = people.current
 
+    /** Covers everything of the account until it is proven again. A notice about its things goes for good. */
+    private fun hide() { checking = true; told = null }
+
     fun tell(text: String, action: String = "", run: () -> Unit = {}) { told = Told(text, action, run = run) }
 
     fun begin() {
@@ -351,7 +354,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
                 else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null } }
                 now.visits++
-                if (signal.visible) { if (desk != null) checking = true }
+                if (signal.visible) { if (desk != null) hide() }
                 else if (now.asked && signal.context == MAIN) returned(now)
                 else again(now)
             }
@@ -457,7 +460,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
         source.player.pause()
-        checking = true
+        hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val opened = try {

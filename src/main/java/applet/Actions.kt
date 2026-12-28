@@ -50,6 +50,18 @@ class Actions(private val desk: Desk) {
         null
     } }
 
+    /** Closes the website's list of playlists, once nothing waits for it any more and unless the person opened it again. */
+    fun putAway(id: String) { desk.scope.launch {
+        while (wishes.keys.any { it.startsWith("saved $id.") }) delay(200)
+        menus.getValue(PLAYER).withLock {
+            // A list that was just asked for may still be on its way.
+            for (turn in 1..8) {
+                if ((desk.sheet as? Sheets.Save)?.id == id || desk.around.tell("savesDone")?.optBoolean("done") != false) break
+                delay(250)
+            }
+        }
+    } }
+
     /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
     fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =
         wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, channel) else meet(page, channel) }
@@ -166,6 +178,8 @@ class Actions(private val desk: Desk) {
                     held = next
                 }
             } finally { wishes.remove(key) }
+            // Its own sheet may be long gone.
+            if (command == "setSaved") putAway(target.substringBefore('.'))
             // What was not confirmed is not shown as done.
             // The website's list of playlists says itself how each one is now, and a video can also leave a playlist elsewhere.
             if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = held
