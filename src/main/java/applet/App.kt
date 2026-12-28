@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.client.SessionSignal
+import computer.nirvana.moksha.contracts.FailureCode
+import computer.nirvana.moksha.runtime.MokshaSettings
 import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
@@ -20,7 +22,7 @@ enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Lig
 /** What the window shows. [Open] is the only one with anybody's rows in it. */
 sealed interface State {
     data class Opening(val person: Person) : State
-    data class SigningIn(val person: Person) : State
+    data class SigningIn(val person: Person, val refused: Boolean = false) : State
     data class Open(val desk: Desk) : State
     data class Expired(val person: Person) : State
     data class Broken(val person: Person) : State
@@ -38,6 +40,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
     val guest get() = phase.value == "guest"
     var website by mutableStateOf(false)
     internal var asked = false
+    internal var openingLink = false
     /** Somebody's things were open in it, so its pages may hold more than the one that browses. */
     internal var admitted = false
     /** Counts how often the website came to the front, so that a check of an earlier visit does not end a later one. */
@@ -62,7 +65,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     var state by mutableStateOf<State>(State.Opening(people.current))
         private set
     val desk: Desk? get() = (state as? State.Open)?.desk
-    var live: Live? = null
+    var live by mutableStateOf<Live?>(null)
         private set
     /** The website was in front, where the person may have changed the account. Nothing shows until it is proven again. */
     var checking by mutableStateOf(false)
@@ -224,11 +227,18 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Google's own pages, in front, in a profile that nobody else uses. */
     private suspend fun signIn(now: Live) {
+        if (live !== now || now.over || now.asked || now.website) return
         now.asked = true
         now.main.resting = true
         try {
-            now.session.loadPath(MAIN, "/signin?next=%2F")
-            now.session.showWebsite(MAIN, WebsiteSheet("Sign in", "accounts.google.com", stand().paint(palette.paper), stand().paint(palette.accent), "/"))
+            val sheet = WebsiteSheet("Sign in", "accounts.google.com", stand().paint(palette.paper), stand().paint(palette.accent), "/")
+            if (!now.session.loadPath(MAIN, "/signin?next=%2F") || live !== now || now.over ||
+                !now.session.showWebsite(MAIN, sheet)) {
+                now.asked = false
+                now.main.resting = !foreground
+                if (live === now && !now.over && state is State.SigningIn) state = State.SigningIn(now.person, refused = true)
+                return
+            }
             // Google sometimes sends the person to an address of its own, so the signed-in page counts too.
             now.scope.launch {
                 now.phase.first { it == "ready" }
@@ -347,24 +357,54 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else { desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
-    /** YouTube's own list of the channels of this Google account. Another channel is another owner, with its own things. */
-    fun channels() = website("/channel_switcher", "Choose a channel")
-
-    /** The website itself, at the same place, for whatever the applet does not do. */
+    /** Cover the previous account before navigation can replace its document. */
     fun website(path: String, title: String) {
-        val now = live ?: return
+        val source = desk ?: return
+        val now = source.live
         if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave") { switch(people.current) }
-        desk?.player?.pause()
-        now.scope.launch {
-            runCatching {
-                check(now.session.loadPath(MAIN, path))
-                now.session.showWebsite(MAIN, WebsiteSheet(title, "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
-            }.onFailure { if (live === now && it !is CancellationException) tell("YouTube could not open this page") }
+        if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
+        if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again")
+        val visit = now.visits
+        fun current() = live === now && desk === source && !now.over && now.visits == visit
+        source.player.pause()
+        checking = true
+        now.main.resting = true
+        now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val opened = try {
+                current() && foreground && now.session.loadPath(MAIN, path) && current() && foreground &&
+                    now.session.showWebsite(MAIN, WebsiteSheet(title, "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
+            } catch (failure: ClientFailure) {
+                if (failure.code == FailureCode.contextReplaced) broken(now)
+                false
+            }
+            if (!opened && current()) {
+                now.main.resting = !foreground
+                tell("YouTube could not open this page")
+                again(now)
+            }
         }
     }
 
-    /** Any other address, in a browser that knows nothing of this session. */
-    fun browse(url: String) { live?.let { now -> now.scope.launch { runCatching { check(now.session.openLink(MAIN, url)) }.onFailure { if (live === now && it !is CancellationException) tell("This link did not open") } } } }
+    /** Outside links never inherit the signed-in browser. */
+    fun browse(url: String) {
+        val source = desk ?: return
+        val now = source.live
+        if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
+        now.openingLink = true
+        now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val opened = try {
+                desk === source && !checking && !now.over && foreground && now.session.openLink(MAIN, url)
+            } catch (failure: ClientFailure) {
+                if (failure.code == FailureCode.contextReplaced) broken(now)
+                false
+            }
+            finally { now.openingLink = false }
+            if (!opened && desk === source) {
+                if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open")
+                else tell("Outside links need WebView and a separate sign-in", "Settings") { MokshaSettings.show(activity) }
+            }
+        }
+    }
 
     /** Ends what is open before the window goes. */
     fun end() { desk?.close(); live?.session?.close(); live = null }

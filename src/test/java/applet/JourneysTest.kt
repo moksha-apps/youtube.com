@@ -4,6 +4,42 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun creatorAndAccountLinksNeedFreshProofForTheSelectedProfile() {
+        val person = Person("profile")
+        val held = Held("channel", 1)
+        assertTrue(accountReady(person, "ready", "channel", held))
+        assertFalse(accountReady(person, "ready", "channel", null))
+        assertFalse(accountReady(person, "ready", "other", held))
+        assertFalse(accountReady(person, "pending", "channel", held))
+        assertFalse(accountReady(person, "guest", "channel", held))
+        assertFalse(accountReady(Person.GUEST, "ready", "channel", held))
+        assertFalse(accountReady(person.copy(privateViewing = true), "ready", "channel", held))
+    }
+
+    @Test fun accountDestinationsKeepStudioAndGoogleOutOfMobileYouTube() {
+        val sites = setOf("www.youtube.com", "studio.youtube.com", "myaccount.google.com", "takeout.google.com", "support.google.com")
+        for (target in Destination.entries) {
+            val address = java.net.URI(target.address)
+            if (target.separate) {
+                assertEquals("https", address.scheme)
+                assertTrue(address.host in sites)
+                assertNull(address.userInfo)
+            } else {
+                assertTrue(target.address.startsWith("/"))
+                assertNull(address.authority)
+            }
+            assertNull(address.query)
+            assertNull(address.fragment)
+        }
+        assertEquals("/feed/you", Destination.SWITCH.address)
+        assertEquals("/select_site", Destination.SETTINGS.address)
+        assertEquals("/feed/history/comment_history", Destination.COMMENT_HISTORY.address)
+        assertEquals("https://www.youtube.com/upload", Destination.UPLOAD.address)
+        assertEquals("https://www.youtube.com/livestreaming", Destination.LIVE.address)
+        for (target in listOf(Destination.VIDEOS, Destination.ANALYTICS, Destination.CUSTOMIZE, Destination.COMMENTS))
+            assertEquals("studio.youtube.com", java.net.URI(target.address).host)
+    }
+
     @Test fun commentLinksKeepTheVideoAndNestedReplyTogether() {
         val video = "AAAAAAAAAAA"
         assertEquals("/watch?v=$video", commentPath(video))

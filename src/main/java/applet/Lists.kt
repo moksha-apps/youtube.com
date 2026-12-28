@@ -671,11 +671,11 @@ private fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidt
         Line(Glyph.LIKE, "Liked videos") { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
         Line(Glyph.LIST, "Playlists") { desk.open(Place.Page("/feed/playlists", "Playlists")) }
         Line(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
-        Line(Glyph.PERSON, "Your channel", "Open YouTube") { desk.app.website("/feed/you", "Your channel") }
-        Line(Glyph.WEB, "Notifications", "Open the bell on YouTube") { desk.app.website("/", "Notifications") }
-        Line(Glyph.WEB, "Your videos", "Manage videos in YouTube Studio") { desk.app.browse("https://studio.youtube.com/") }
-        Line(Glyph.WEB, "Purchases and memberships", "Open YouTube") { desk.app.website("/paid_memberships", "Purchases and memberships") }
-        Line(Glyph.WEB, "Downloads", "Check availability and manage offline videos on YouTube") { desk.app.website("/feed/downloads", "Downloads") }
+        DestinationLine(desk, Destination.CHANNEL, Glyph.PERSON)
+        DestinationLine(desk, Destination.NOTIFICATIONS)
+        Line(Glyph.WEB, "Your videos", "Manage your channel in YouTube Studio") { desk.sheet = Sheets.Studio }
+        DestinationLine(desk, Destination.BILLING)
+        DestinationLine(desk, Destination.DOWNLOADS)
         Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) }
     }
 }

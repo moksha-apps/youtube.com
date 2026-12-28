@@ -1,0 +1,95 @@
+package applet
+
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.runtime.Composable
+
+/** Relative paths stay on mobile YouTube. Studio and Google have separate sign-ins. */
+internal enum class Destination(val title: String, val address: String, val detail: String = "") {
+    SWITCH("Switch channel", "/feed/you", "Open the account menu on YouTube and choose Switch account"),
+    CHANNEL("Your channel", "/feed/you", "Choose View channel on YouTube"),
+    NOTIFICATIONS("Notifications", "/", "Open the bell on YouTube"),
+    DOWNLOADS("Downloads", "/feed/downloads", "Check offline availability on YouTube"),
+    SETTINGS("YouTube settings", "/select_site", "Check available privacy, notification and language settings"),
+    HISTORY("Watch history", "/feed/history", "Manage your history on YouTube"),
+    COMMENT_HISTORY("Comment history", "/feed/history/comment_history", "Find comments you posted on YouTube"),
+    BILLING("Purchases and memberships", "/paid_memberships", "Review billing on YouTube"),
+    CONNECTED("Connected apps", "/account_sharing", "Review connections on YouTube"),
+    REPORTS("Report history", "/reporthistory", "Open YouTube"),
+    DATA("Your data in YouTube", "https://myaccount.google.com/yourdata/youtube", "Open Google Account separately"),
+    EXPORT("Export your data", "https://takeout.google.com/", "Choose YouTube in Google Takeout"),
+    FAMILY("Family Center help", "https://support.google.com/youtube/answer/15252891", "See where family supervision is available"),
+    FEEDBACK("Send feedback to YouTube", "/feed/you", "Look for Send feedback in the account menu"),
+    POST("Community post", "/", "Choose Create, then Create post if available"),
+    PLAYLIST("Create a playlist", "/feed/playlists", "Open your playlists on YouTube"),
+    UPLOAD("Open upload page", "https://www.youtube.com/upload", "Check your channel in Studio"),
+    LIVE("Go live", "https://www.youtube.com/livestreaming", "Check eligibility and streaming options in Studio"),
+    STUDIO("Studio dashboard", "https://studio.youtube.com/"),
+    VIDEOS("Your videos", "https://studio.youtube.com/channel/UC/videos", "Review visibility and edit video details"),
+    ANALYTICS("Analytics", "https://studio.youtube.com/channel/UC/analytics"),
+    CUSTOMIZE("Edit channel", "https://studio.youtube.com/channel/UC/editing"),
+    COMMENTS("Manage comments", "https://studio.youtube.com/channel/UC/comments");
+
+    val separate get() = address.startsWith("https://")
+}
+
+internal fun accountReady(person: Person, phase: String, owner: String, held: Held?): Boolean =
+    !person.guest && phase == "ready" && owner.isNotBlank() && held?.owner == owner
+
+private fun Desk.canVisit(): Boolean {
+    if (app.desk !== this || app.live !== live || app.checking || live.over || live.website || !app.foreground) return false
+    if (accountReady(live.person, live.phase.value, owner, live.main.held.value)) return true
+    if (live.person.privateViewing) app.tell("Leave Incognito to use your account")
+    else if (live.person.guest) app.tell("Add an account to continue", "Sign in") { if (app.desk === this) app.add() }
+    else app.tell("Wait for YouTube to verify this account and try again")
+    return false
+}
+
+@Composable
+internal fun DestinationLine(desk: Desk, target: Destination, icon: Glyph = Glyph.WEB) {
+    Line(icon, target.title, target.detail) {
+        if (!desk.canVisit()) return@Line
+        if (target.separate) desk.app.browse(target.address)
+        else desk.app.website(target.address, target.title)
+    }
+}
+
+@Composable
+internal fun CreatorOptions(desk: Desk, create: Boolean) {
+    if (create) {
+        SheetTitle("Create", "Studio opens separately. To select a video or Short, copy the link and paste it in a full browser.")
+        Line(Glyph.ADD, "Copy upload link", Destination.UPLOAD.address.removePrefix("https://")) {
+            if (!desk.canVisit()) return@Line
+            val clipboard = desk.app.activity.getSystemService(ClipboardManager::class.java)
+            val link = ClipData.newPlainText("YouTube upload", Destination.UPLOAD.address)
+            if (clipboard == null || runCatching { clipboard.setPrimaryClip(link) }.isFailure)
+                desk.app.tell("Could not copy the upload link")
+            else desk.app.tell("Upload link copied")
+        }
+        DestinationLine(desk, Destination.UPLOAD)
+        DestinationLine(desk, Destination.LIVE)
+        DestinationLine(desk, Destination.POST)
+        DestinationLine(desk, Destination.PLAYLIST, Glyph.LIST)
+    } else {
+        SheetTitle("YouTube Studio", "Studio opens separately. Check the signed-in account and channel before making changes.")
+        DestinationLine(desk, Destination.VIDEOS)
+        DestinationLine(desk, Destination.ANALYTICS)
+        DestinationLine(desk, Destination.CUSTOMIZE)
+        DestinationLine(desk, Destination.COMMENTS)
+        DestinationLine(desk, Destination.STUDIO)
+    }
+}
+
+internal fun App.showAppInfo() {
+    val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
+    try {
+        activity.startActivity(details)
+    } catch (_: android.content.ActivityNotFoundException) {
+        tell("App info is unavailable on this device")
+    } catch (_: SecurityException) {
+        tell("This device could not open App info")
+    }
+}

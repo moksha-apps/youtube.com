@@ -313,6 +313,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Limit : Sheets
     data object ClearSearches : Sheets
     data object Create : Sheets
+    data object Studio : Sheets
     data object Private : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets

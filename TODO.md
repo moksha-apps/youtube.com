@@ -4,9 +4,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 1. Accounts and private viewing
 
-- [ ] Sign in for the first time.
+- [ ] Start sign-in during guest startup and after a failed load. Check retry after a refused sign-in page.
 - [ ] Watch without an account.
-- [ ] Switch account.
+- [ ] Switch account. Open the YouTube account menu to switch channels and verify that the previous channel stays hidden on return.
 - [ ] Add another account.
 - [ ] Verify moving two accounts up and down preserves their order after restart.
 - [ ] Change link and alert preferences for one account.
@@ -81,6 +81,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Verify copying a draft opens the correct thread for review. Posting remains on YouTube.
 - [ ] Submit comments and replies natively once write confirmation and recovery are available.
 - [ ] Open and share a highlighted comment or nested reply. Change videos during loading and check that the previous thread cannot reappear.
+- [ ] Open Comment history in Settings, select a previous comment and return to the applet.
 - [ ] Check that an edit option opens management for the same comment on YouTube. A moderation delete option alone must not identify the author.
 
 ## 9. Shorts
@@ -128,17 +129,17 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 ## 13. Creating
 
-- [ ] Verify the separate Studio upload handoff and return.
+- [ ] Copy the public upload link for a full browser. Verify the separate Studio page opens and Back returns to Create. The isolated page cannot pick files.
 - [ ] Upload a video with native file selection and progress.
 - [ ] Set visibility or schedule a release.
 - [ ] Leave an upload and keep the draft.
-- [ ] Create a post.
+- [ ] Look for Create post on YouTube with an eligible channel. Check the return path if unavailable.
 - [ ] Record and post a Short.
 - [ ] Go live.
 
 ## 14. Creator library
 
-- [ ] Check how a video is doing.
+- [ ] Check the separate Studio sign-in, channel selection, video list, analytics, channel editor and comment management. Verify the selected channel on each page.
 - [ ] Edit one of your videos.
 - [ ] Delete a video forever.
 
@@ -149,10 +150,13 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Set a daily limit for Shorts and verify the choice after restart.
 - [ ] Check the break and bedtime prompts pause playback and only resume on request.
 - [ ] Compare total and Shorts time during ads, pauses, tab changes and a new day.
-- [ ] Unlink a connected app.
+- [ ] Review connected apps and unlink one through YouTube.
+- [ ] Check billing, report history and privacy settings with a verified profile.
+- [ ] Verify separate Google Account, Takeout and Family Center help pages and the return path.
+- [ ] Open Android App info for this applet and return to Settings.
 - [ ] Change the applet's language or location.
 - [ ] Verify the Help Center opens and Back returns to the applet.
-- [ ] Send feedback.
+- [ ] Find Send feedback in the YouTube account menu and check cancellation.
 
 ## Interaction details
 
@@ -183,6 +187,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## Host checks
 
 - [x] ✅ Check shelf poll IDs, image choices and the single discussion destination. Reject invalid IDs and hide the action in Incognito.
+- [x] ✅ Check account and creator links against guest, Incognito, pending and mismatched owners. Keep Google and Studio links outside the YouTube session.
 - [x] ✅ Verify highlighted comment links, rejected stale reply requests and the difference between editing and moderation.
 - [x] ✅ Decode all supported theme names and default an unset preference to Moksha theme.
 - [x] ✅ Check queue rotation with duplicates and invalid selections, transcript seek boundaries and daily bedtime prompts on the JVM.

@@ -150,17 +150,21 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
     Group("Account") {
         Line(Glyph.PERSON, "Accounts on this phone") { desk.open(Place.People()) }
         if (!desk.live.guest) {
-            Line(Glyph.HISTORY, "History and privacy", "On YouTube's own page") { app.website("/feed/history", "History") }
-            Line(Glyph.WEB, "Notifications", "Manage alerts on YouTube") { app.website("/account_notifications", "Notifications") }
-            Line(Glyph.WEB, "Privacy", "Subscriptions and playlists on YouTube") { app.website("/account_privacy", "Privacy") }
-            Line(Glyph.WEB, "Connected apps", "Manage connections on YouTube") { app.website("/account_sharing", "Connected apps") }
-            Line(Glyph.WEB, "Report history", "Open YouTube") { app.website("/reporthistory", "Report history") }
-            Line(Glyph.WEB, "Your data in YouTube", "Open Google Account separately") { app.browse("https://myaccount.google.com/yourdata/youtube") }
-            Line(Glyph.WEB, "All YouTube settings", "On YouTube's own page") { app.website("/select_site", "YouTube settings") }
+            DestinationLine(desk, Destination.HISTORY, Glyph.HISTORY)
+            DestinationLine(desk, Destination.COMMENT_HISTORY, Glyph.COMMENT)
+            DestinationLine(desk, Destination.SETTINGS, Glyph.SETTINGS)
+            DestinationLine(desk, Destination.CONNECTED)
+            DestinationLine(desk, Destination.REPORTS)
+            DestinationLine(desk, Destination.BILLING)
+            DestinationLine(desk, Destination.DATA)
+            DestinationLine(desk, Destination.EXPORT)
+            DestinationLine(desk, Destination.FAMILY)
         }
         Line(Glyph.REMOVE, "Forget searches on this phone") { desk.sheet = Sheets.ClearSearches }
     }
     Group("Help") {
+        if (!desk.live.guest) DestinationLine(desk, Destination.FEEDBACK)
+        Line(Glyph.SETTINGS, "App info", "View version and permissions in Android settings") { app.showAppInfo() }
         Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
     }
     Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(horizontal = 4.dp), 12, muted)
@@ -352,21 +356,8 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             for (minutes in listOf(10, 20, 30, 45, 60)) Pick("$minutes minutes", false) { close(); player.sleepIn(minutes); desk.app.tell("The video pauses in $minutes minutes") }
             Pick("At the end of the video", player.sleep < 0) { close(); player.sleepIn(-1) }
         }
-        Sheets.Create -> {
-            SheetTitle("Create", "YouTube Studio opens separately. It checks your channel and what you can publish.")
-            Line(Glyph.ADD, "Upload a video or Short", "Choose the file, audience and visibility in Studio") {
-                close(); desk.app.browse("https://www.youtube.com/upload")
-            }
-            Line(Glyph.WEB, "Go live", "Check streaming eligibility in Studio") {
-                close(); desk.app.browse("https://www.youtube.com/livestreaming")
-            }
-            Line(Glyph.WEB, "Community post", "Check post availability in your channel") {
-                close(); desk.app.website("/feed/you", "Your channel")
-            }
-            Line(Glyph.LIST, "Create a playlist", "Open your playlists on YouTube") {
-                close(); desk.app.website("/feed/playlists", "Playlists")
-            }
-        }
+        Sheets.Create -> CreatorOptions(desk, create = true)
+        Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {
             if (desk.live.person.privateViewing) {
                 SheetTitle("Leave Incognito?", "This closes the private session and returns to your previous profile.")
@@ -384,7 +375,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
                 Everyone(desk, false)
                 Group {
                     Line(Glyph.PERSON, "Turn on Incognito") { desk.sheet = Sheets.Private }
-                    if (!desk.live.guest) Line(Glyph.PERSON, "Switch channel", "Choose between the channels of this account") { close(); desk.app.channels() }
+                    if (!desk.live.guest) DestinationLine(desk, Destination.SWITCH, Glyph.PERSON)
                     Line(Glyph.SETTINGS, "Settings") { close(); desk.open(Place.Settings()) }
                 }
             }

@@ -199,11 +199,15 @@ fun Cover(app: App) {
     Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
         Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(if (app.state is State.Opening) "Home" else "YouTube", Modifier.weight(1f), 24, weight = FontWeight.Bold)
+            if ((app.state as? State.Opening)?.person == Person.GUEST && app.live != null)
+                Action("Sign in", tone = Tone.PLAIN) { app.add() }
             BrowserSettings(app)
         }
         when (val state = app.state) {
             is State.Opening -> CardBones(3)
-            is State.SigningIn -> Middle("Sign in with Google", "Google's own page opens here. This applet never sees your password.") {
+            is State.SigningIn -> Middle("Sign in with Google",
+                if (state.refused) "The sign-in page did not open. Try again or check Moksha Settings."
+                else "Google's own page opens here. This applet never sees your password.") {
                 if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
                 Others(app, state.person)
             }
@@ -213,6 +217,7 @@ fun Cover(app: App) {
             }
             is State.Broken -> Middle("YouTube did not open", "Check the connection and try again.") {
                 Action("Try again", tone = Tone.MAIN) { app.retry() }
+                if (state.person == Person.GUEST) Action("Sign in") { app.add() }
                 Others(app, state.person)
             }
             is State.Open -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
