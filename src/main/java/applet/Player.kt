@@ -11,6 +11,17 @@ import kotlinx.coroutines.flow.collectLatest
 import org.json.JSONObject
 import kotlin.math.abs
 
+/** Keep duplicate videos as separate queue entries. Rotate the skipped prefix only when repeating. */
+internal fun <T : Any> MutableList<T>.consumeThrough(at: Int, current: T?, repeatQueue: Boolean) {
+    if (at !in indices) return
+    val skipped = if (repeatQueue) take(at) else emptyList()
+    subList(0, at + 1).clear()
+    if (repeatQueue) {
+        if (current != null) add(current)
+        addAll(skipped)
+    }
+}
+
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
@@ -84,12 +95,15 @@ class Player(private val desk: Desk) {
     private val previous = mutableStateListOf<Video>()
     var repeatVideo by mutableStateOf(false)
     var repeatQueue by mutableStateOf(false)
-    val hasPrevious get() = previous.isNotEmpty() || (ofList()?.second ?: -1) > 0
+    val hasPrevious by derivedStateOf { previous.isNotEmpty() || (ofList()?.second ?: -1) > 0 }
 
     fun previous() {
         val item = previous.removeLastOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at - 1) }
         if (item == null) return seek(0.0)
-        seed?.takeIf { it.id == id }?.let { queue.add(0, it) }
+        seed?.takeIf { it.id == id }?.let {
+            if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
+            queue.add(0, it)
+        }
         follow(item)
     }
 
@@ -107,14 +121,7 @@ class Player(private val desk: Desk) {
             previous.add(current)
             if (previous.size > 50) previous.removeAt(0)
         }
-        if (at in queue.indices) {
-            val passed = queue.take(at)
-            repeat(at + 1) { queue.removeAt(0) }
-            if (repeatQueue) {
-                if (current != null) queue.add(current)
-                queue.addAll(passed)
-            }
-        }
+        queue.consumeThrough(at, current, repeatQueue)
         follow(item)
     }
     /** Seconds until the next video starts by itself, or null. */
@@ -443,10 +450,12 @@ class Player(private val desk: Desk) {
     fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
         ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
-    private fun ofList(): Pair<List<Video>, Int>? {
-        val list = about.value?.optJSONObject("list") ?: return null
+    private fun ofList() = playlist
+    private val playlist by derivedStateOf {
+        val list = about.value?.optJSONObject("list") ?: return@derivedStateOf null
         val items = list.optJSONArray("items").objects().map { it.optJSONObject("data") ?: it }.mapNotNull { runCatching { Read.video(it.getString("id"), it).copy(set = list.optString("id")) }.getOrNull() }
-        return items to items.indexOfFirst { it.id == id }
+        val indicated = list.optInt("at", -1)
+        items to if (items.getOrNull(indicated)?.id == id) indicated else items.indexOfFirst { it.id == id }
     }
     fun skip() = advance()
 

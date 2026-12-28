@@ -1,0 +1,67 @@
+package applet
+
+import org.junit.Assert.*
+import org.junit.Test
+
+class JourneysTest {
+    @Test fun explicitThemesSurviveAndUnspecifiedProfilesUseMoksha() {
+        assertEquals(Theme.MOKSHA, Theme.named(null))
+        assertEquals(Theme.MOKSHA, Theme.named("SYSTEM"))
+        for (theme in Theme.entries) assertEquals(theme, Theme.named(theme.name))
+    }
+
+    @Test fun searchesKeepDataOutOfTheUrlStructure() {
+        assertEquals("/results?search_query=one+%26+two%3F", searchPath("one & two?"))
+        assertEquals("/hashtag/cats", searchPath("#cats"))
+        assertEquals("/results?search_query=%23cats+and+dogs", searchPath("#cats and dogs"))
+        assertEquals("/channel/A/search?query=%23cats", searchPath("#cats", "/channel/A"))
+    }
+
+    @Test fun queueSelectionPreservesDuplicateEntries() {
+        val queue = mutableListOf("A", "B", "B", "C")
+        queue.consumeThrough(1, "D", repeatQueue = false)
+        assertEquals(listOf("B", "C"), queue)
+        queue.consumeThrough(5, "B", repeatQueue = true)
+        assertEquals(listOf("B", "C"), queue)
+    }
+
+    @Test fun repeatingQueueRotatesTheCurrentAndSkippedItemsInOrder() {
+        val queue = mutableListOf("B", "C", "D")
+        queue.consumeThrough(1, "A", repeatQueue = true)
+        assertEquals(listOf("D", "A", "B"), queue)
+        queue.consumeThrough(0, "C", repeatQueue = true)
+        assertEquals(listOf("A", "B", "C"), queue)
+    }
+
+    @Test fun loadedResultsKeepServerOrderWhenFiltersClear() {
+        val page = Place.Page("/results?search_query=example")
+        val left = ShortVideo("0", "first", "Zebra", "", "")
+        val right = ShortVideo("0", "second", "Apple", "", "")
+        val rows = listOf(
+            Strip("one", "", "", true, listOf(left)),
+            Strip("two", "", "", true, listOf(right)),
+            Playlist("p", "p", "Animals", "", "", emptyList(), "", false)
+        )
+        page.filter = "Shorts"
+        page.order = "A to Z"
+        val filtered = page.filtered(rows).filterIsInstance<ShortVideo>()
+        assertEquals(listOf("Apple", "Zebra"), filtered.map { it.title })
+        assertEquals(2, filtered.map { it.key }.distinct().size)
+        page.filter = "All"
+        page.order = "YouTube order"
+        assertSame(rows, page.filtered(rows))
+    }
+
+    @Test fun aChannelFilterCannotPullInOtherCreators() {
+        val channel = Place.Page("/feed/subscriptions")
+        val creator = Who("Alice", "/channel/a", "")
+        val video = Video("v", "v", "Demo", "", creator, "1:00", "", "2 hours ago", "", false, false, 0L, 40, false, "", "", "")
+        val other = video.copy(key = "other", by = creator.copy(path = "/channel/b"))
+        val rows = listOf(video, other, video.copy(key = "seen", seen = 100))
+        channel.channel = creator.path
+        channel.filter = "Continue watching"
+        assertEquals(listOf(video), channel.filtered(rows))
+        channel.query = "absent"
+        assertTrue(channel.filtered(rows).isEmpty())
+    }
+}

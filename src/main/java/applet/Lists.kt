@@ -139,7 +139,7 @@ private fun Entry.creator() = when (this) {
 }
 
 // YouTube paginates these collections. Local sorting never changes the website's order.
-private fun Place.Page.filtered(rows: List<Entry>): List<Entry> {
+internal fun Place.Page.filtered(rows: List<Entry>): List<Entry> {
     if (!filtering && order == "YouTube order") return rows
     val needle = query.trim()
     val found = rows.flatMap { if (it is Strip) it.items.map { child -> child.withShelfKey(it.key) } else listOf(it) }.filter {

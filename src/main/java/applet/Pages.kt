@@ -25,6 +25,15 @@ import java.net.URLEncoder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal fun searchPath(asked: String, channel: String = ""): String {
+    val encoded = URLEncoder.encode(asked, "UTF-8")
+    return when {
+        channel.isNotEmpty() -> "$channel/search?query=$encoded"
+        asked.startsWith('#') && asked.length > 1 && asked.none(Char::isWhitespace) -> "/hashtag/${URLEncoder.encode(asked.drop(1), "UTF-8")}"
+        else -> "/results?search_query=$encoded"
+    }
+}
+
 @Composable
 fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
     val frame = LocalFrame.current
@@ -37,13 +46,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         manager.clearFocus()
         place.text = asked
         desk.prefs.searched(asked)
-        val encoded = URLEncoder.encode(asked, "UTF-8")
-        val path = when {
-            place.channel.isNotEmpty() -> "${place.channel}/search?query=$encoded"
-            asked.startsWith('#') && asked.length > 1 && asked.none(Char::isWhitespace) -> "/hashtag/${URLEncoder.encode(asked.drop(1), "UTF-8")}"
-            else -> "/results?search_query=$encoded"
-        }
-        desk.open(Place.Page(path, asked))
+        desk.open(Place.Page(searchPath(asked, place.channel), asked))
     }
     LaunchedEffect(place.spoken) {
         place.spoken?.let {

@@ -8,6 +8,7 @@ plugins {
 android {
     namespace = "applet.android"
     compileSdk = 37
+    testBuildType = "developer"
     defaultConfig {
         applicationId = "app.moksha.a4dc3a769398cc02559fd"
         versionCode = 1
@@ -40,9 +41,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
-androidComponents.beforeVariants { it.enable = it.buildType in setOf("developer", "release") }
+androidComponents.beforeVariants {
+    it.enable = it.buildType in setOf("developer", "release")
+    if (it.name == "standaloneDeveloper") it.hostTests["unitTest"]?.enable = true
+}
 
 dependencies {
+    testImplementation(libs.junit)
     implementation("computer.nirvana.moksha:diagnostics:0.12.0")
     add("standaloneRuntimeOnly", "computer.nirvana.moksha:provider-embedded:0.12.0")
     add("liteRuntimeOnly", "computer.nirvana.moksha:provider-shared:0.12.0")
