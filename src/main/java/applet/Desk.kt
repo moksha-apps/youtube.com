@@ -42,9 +42,13 @@ internal fun isBedtime(now: java.time.LocalDateTime, bedtime: String, reminded: 
     return now.toLocalDate().toString() != reminded && now.toLocalTime() >= scheduled
 }
 
+internal fun commentPath(video: String, comment: String = ""): String? {
+    if (!video.matches(Regex("[a-zA-Z0-9_-]{11}")) || !comment.matches(Regex("[a-zA-Z0-9._-]{0,256}"))) return null
+    return "/watch?v=$video" + if (comment.isEmpty()) "" else "&lc=$comment"
+}
+
 internal fun draftKey(video: String, replyTo: String): String {
-    require(video.matches(Regex("[a-zA-Z0-9_-]{11}")))
-    require(replyTo.matches(Regex("[a-zA-Z0-9._-]{0,256}")))
+    requireNotNull(commentPath(video, replyTo))
     return "comment " + digest("$video/$replyTo")
 }
 
@@ -147,7 +151,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
     val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }
-    val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.thread?.key}" }
+    val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
     val player = Player(this)
@@ -312,6 +316,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Private : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets
+    data class CommentOptions(val video: String, val comment: Comment) : Sheets
     data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
     data object Talk : Sheets
     data class Save(val id: String) : Sheets

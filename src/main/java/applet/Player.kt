@@ -441,7 +441,8 @@ class Player(private val desk: Desk) {
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) {
             id = now.id; path = "/shorts/$id"; seed = null
             thread = null
-            if (desk.sheet is Sheets.Captions || desk.sheet is Sheets.Speed || desk.sheet is Sheets.ShortDetails || desk.sheet is Sheets.ShortMenu || desk.sheet is Sheets.Talk) desk.sheet = null
+            if (desk.sheet is Sheets.Captions || desk.sheet is Sheets.Speed || desk.sheet is Sheets.ShortDetails || desk.sheet is Sheets.ShortMenu || desk.sheet is Sheets.Talk ||
+                desk.sheet is Sheets.CommentOptions || desk.sheet is Sheets.Draft) desk.sheet = null
             // A Short that comes after the wait was over may still not start.
             if (problem.isNotEmpty()) problem = LATE
         }

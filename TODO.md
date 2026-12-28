@@ -80,8 +80,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Edit, dismiss and recover separate encrypted comment and reply drafts after a restart. Verify account changes hide the previous draft and discarding requires confirmation.
 - [ ] Verify copying a draft opens the correct thread for review. Posting remains on YouTube.
 - [ ] Submit comments and replies natively once write confirmation and recovery are available.
-- [ ] Act on someone's comment.
-- [ ] Edit or delete your comment.
+- [ ] Open and share a highlighted comment or nested reply. Change videos during loading and check that the previous thread cannot reappear.
+- [ ] Check that an edit option opens management for the same comment on YouTube. A moderation delete option alone must not identify the author.
 
 ## 9. Shorts
 
@@ -183,7 +183,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## Host checks
 
 - [x] ✅ Check shelf poll IDs, image choices and the single discussion destination. Reject invalid IDs and hide the action in Incognito.
-
+- [x] ✅ Verify highlighted comment links, rejected stale reply requests and the difference between editing and moderation.
 - [x] ✅ Decode all supported theme names and default an unset preference to Moksha theme.
 - [x] ✅ Check queue rotation with duplicates and invalid selections, transcript seek boundaries and daily bedtime prompts on the JVM.
 - [x] ✅ Exercise missing transcript rows, duplicate segments, stale player controls and closed discussions with synthetic pages.

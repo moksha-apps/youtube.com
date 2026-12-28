@@ -160,7 +160,8 @@ export function comment(it: Json, thread: Json = {}): Row | null {
     replies: replies ? it.replyCount || Number(/\d+/.exec(text(it.repliesCount))?.[0] ?? 0) : 0,
     owner: it.authorIsChannelOwner, pinned: text(it.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
     hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart, verified: verified(it.authorCommentBadge),
-    mine: /"iconType":"DELETE"/.test(JSON.stringify(it.actionMenu ?? '')),
+    // Moderators can remove other people's comments. Only an edit option signals authorship.
+    mine: !!find(it.actionMenu, 'updateCommentDialogEndpoint') || all(it.actionMenu, 'iconType').includes('EDIT'),
   }) };
 }
 

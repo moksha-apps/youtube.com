@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, opened, playerControls } from '../site/player.ts';
-import { readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
+import { comment, readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -47,6 +47,8 @@ test('controls from a replaced video do not affect its successor', t => {
   t.after(() => { delete globalThis.location; delete globalThis.document; });
   assert.equal(playerControls.audioTrack({ id, track: 'a' }).done, false);
   assert.equal(watchControls.transcript({ id }).started, false);
+  assert.equal(watchControls.replies({ id: 'a', video: 'BBBBBBBBBBB' }).started, false);
+  assert.equal(watchControls.replies({ id: 'a&other', video: id }).started, false);
   assert.equal(watchControls.sortComments({ id, title: 'Newest' }).done, false);
   assert.deepEqual(calls, []);
 });
@@ -183,4 +185,11 @@ test('shelf polls retain the post ID and both text and picture choices', () => {
   assert.equal(posts[0].id, 'post_A-1');
   assert.equal(posts[0].poll.choices[0].chosen, true);
   assert.equal(posts[0].poll.choices[1].image, 'https://example.invalid/choice');
+});
+
+test('a moderation delete option alone does not identify a comment as mine', () => {
+  const row = iconType => comment({ commentId: 'parent.reply', actionMenu: { items: [{ icon: { iconType } }] } });
+  assert.equal(row('EDIT').data.mine, true);
+  assert.ok(!row('DELETE').data.mine);
+  assert.equal(row('REPORT').key, 'parent.reply');
 });

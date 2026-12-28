@@ -382,7 +382,7 @@ internal fun Comments(desk: Desk, value: JSONObject?) {
                 }
             }
         }
-        if (!desk.live.person.privateViewing) item("add") {
+        if (!desk.live.person.privateViewing && commentPath(id) != null) item("add") {
             Line(Glyph.COMMENT, if (desk.live.guest) "Sign in to comment" else "Write a comment") {
                 if (desk.live.guest) desk.app.add() else desk.sheet = Sheets.Draft(id)
             }
@@ -397,14 +397,20 @@ internal fun Comments(desk: Desk, value: JSONObject?) {
 
 @Composable
 private fun Replies(desk: Desk, thread: Comment) {
-    val list = remember(thread.key) { desk.around.list("replies:${thread.key}") }
-    LaunchedEffect(thread.key) { if (!list.known) desk.around.ask(list, "replies", args("id" to thread.key)) }
+    val video = desk.player.id
+    val list = remember(video, thread.key) { desk.around.list("replies:$video:${thread.key}") }
+    fun load() {
+        if (desk.player.id == video && desk.player.thread?.key == thread.key)
+            desk.around.ask(list, "replies", args("id" to thread.key, "video" to video))
+    }
+    LaunchedEffect(video, thread.key) { if (!list.known) load() }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
         item("thread") { CommentRow(desk, thread, video = desk.player.id); Divider() }
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = desk.player.id) }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
-        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, false) { desk.around.ask(list, "replies", args("id" to thread.key)) } }
-        else if (list.more) item("more") { Action("Show more replies", Modifier.padding(start = 40.dp), Tone.PLAIN) { desk.around.ask(list, "replies", args("id" to thread.key)) } }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, false) { load() } }
+        else if (list.rows.isEmpty() && !list.more) item("empty") { Blank("No replies yet") }
+        else if (list.more) item("more") { Action("Show more replies", Modifier.padding(start = 40.dp), Tone.PLAIN) { load() } }
     }
 }
 

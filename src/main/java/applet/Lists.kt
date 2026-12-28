@@ -610,9 +610,9 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
             Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
             Label(if (it.by.name.isEmpty()) it.age else " · ${it.age}", size = 12, color = muted, lines = 1)
             val comment = it.key
-            if (!desk.live.person.privateViewing && video.isNotBlank() && comment.matches(Regex("[A-Za-z0-9._-]+"))) {
-                IconButton(Glyph.MORE, "Comment options on YouTube", color = muted, size = 20.dp) {
-                    desk.app.website("/watch?v=$video&lc=$comment", "Comment options")
+            if (!desk.live.person.privateViewing && comment.isNotEmpty() && commentPath(video, comment) != null) {
+                IconButton(Glyph.MORE, "Comment options", color = muted, size = 20.dp) {
+                    if (desk.player.id == video) desk.sheet = Sheets.CommentOptions(video, it)
                 }
             }
         }
@@ -622,7 +622,7 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
             Icon(Glyph.LIKE, color = if (it.vote == "like") accent else muted, size = 15.dp)
             Label(it.likes, Modifier.padding(start = 5.dp, end = 14.dp), 12, muted)
             if (it.hearted) Icon(Glyph.HEART, color = colors.error, size = 14.dp)
-            if (!desk.live.guest && video.isNotBlank() && it.key.matches(Regex("[a-zA-Z0-9._-]{1,256}"))) {
+            if (!desk.live.guest && it.key.isNotEmpty() && commentPath(video, it.key) != null) {
                 val comment = it
                 Action("Reply", tone = Tone.PLAIN) { if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name) }
             }

@@ -415,6 +415,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             SheetTitle("Explore")
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
+        is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {
             DisposableEffect(Unit) { onDispose { player.thread = null } }
@@ -425,13 +426,44 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
     }
 }
 
+@Composable
+private fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
+    val comment = options.comment
+    val video = options.video
+    val path = commentPath(video, comment.key)
+    val main by desk.live.main.held.collectAsState()
+    val playing by desk.live.playing.held.collectAsState()
+    fun current() = desk.app.desk === desk && !desk.app.checking && !desk.live.person.privateViewing &&
+        video == desk.player.id && desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner
+    if (path == null || comment.key.isEmpty() || main?.owner != desk.owner || playing?.owner != desk.owner || !current()) {
+        SheetTitle("Comment unavailable", "Return to this video to try again.")
+        return
+    }
+    SheetTitle("Comment", comment.by.name)
+    Line(Glyph.COMMENT, if (desk.live.guest) "Sign in to reply" else "Reply") {
+        if (current()) {
+            if (desk.live.guest) { desk.sheet = null; desk.app.add() }
+            else desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
+        }
+    }
+    val manage = comment.mine && !desk.live.guest
+    Line(Glyph.WEB, if (manage) "Manage your comment on YouTube" else "Open comment on YouTube",
+        if (manage) "Review edit and delete options there" else "See available rating and reporting options") {
+        if (current()) { desk.sheet = null; desk.app.website(path, "Comment") }
+    }
+    Line(Glyph.SHARE, "Share comment link") {
+        if (current()) { desk.sheet = null; desk.send("https://www.youtube.com$path", "YouTube comment") }
+    }
+}
+
 /** An encrypted draft stays on this profile until edited or explicitly discarded.
  * The person chooses when to copy it and posts on YouTube's visible page. */
 @Composable
 private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     val primary by desk.live.main.held.collectAsState()
     val playing by desk.live.playing.held.collectAsState()
-    if (desk.live.guest || !draft.video.matches(Regex("[a-zA-Z0-9_-]{11}")) || primary?.owner != desk.owner || playing?.owner != desk.owner ||
+    val path = commentPath(draft.video, draft.parent)
+    if (desk.live.guest || path == null || primary?.owner != desk.owner || playing?.owner != desk.owner ||
         desk.app.checking || desk.player.id != draft.video || desk.app.desk !== desk) {
         SheetTitle("Draft unavailable", "Return to this video with the same account.")
         return
@@ -478,8 +510,7 @@ private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
                     return@Action
                 }
                 desk.sheet = null
-                val target = if (reply) "&lc=${draft.parent}" else ""
-                desk.app.website("/watch?v=${draft.video}$target", if (reply) "Reply on YouTube" else "Comment on YouTube")
+                desk.app.website(path, if (reply) "Reply on YouTube" else "Comment on YouTube")
             }
             if (text.isNotEmpty()) Action("Discard draft", tone = Tone.PLAIN) { discard = true }
         }

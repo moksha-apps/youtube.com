@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun commentLinksKeepTheVideoAndNestedReplyTogether() {
+        val video = "AAAAAAAAAAA"
+        assertEquals("/watch?v=$video", commentPath(video))
+        assertEquals("/watch?v=$video&lc=a_b.child-2", commentPath(video, "a_b.child-2"))
+        assertNull(commentPath("$video&list=wrong", "a"))
+        assertNull(commentPath(video, "other&lc=wrong"))
+        assertNull(commentPath(video, "a".repeat(257)))
+    }
+
     @Test fun aPollHasOneDiscussionDestinationOutsideIncognito() {
         val choices = listOf(Choice("First", "50%", true, ""), Choice("Second", "50%", false, ""))
         val post = Post("0", Who("Channel", "", ""), Words("Choose"), "", "", "", emptyList(),

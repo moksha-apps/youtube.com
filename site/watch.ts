@@ -110,6 +110,7 @@ export function watched(answer: Answer) {
   // A Short's comments come as part of a page, a video's as what is next to it.
   if (answer.kind !== 'next' && answer.kind !== 'browse') return;
   if (answer.body.contents?.singleColumnWatchNextResults) return opened(id, answer.body);
+  if (current() !== id) return;
   for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action);
 }
 
@@ -128,10 +129,14 @@ function added(id: string, action: Json) {
   }));
   const page = readPage({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: items } }] });
   const parent = /^comment-replies-item-(.+)$/.exec(target)?.[1];
-  if (parent) return accept(`replies:${parent}`, page.rows, page.more, holds(`replies:${parent}`) && !first);
+  if (parent) {
+    const key = `replies:${id}:${parent}`;
+    if (threads.video === id && read.includes(key)) accept(key, page.rows, page.more, holds(key) && !first);
+    return;
+  }
   if (/comment/.test(target) || page.rows.some(row => row.kind === 'comment')) {
     const fresh = !!first || threads.video !== id;
-    if (head && !page.rows.length && !page.more) return;
+    if (head && !page.rows.length && !page.more && !/^0(?: |$)/.test(text(head.countText) || text(head.commentsCount))) return;
     if (fresh) threads = { video: id, rows: [] };
     threads.rows.push(...page.rows.filter(row => row.kind === 'comment'));
     return accept(`comments:${id}`, page.rows, page.more, !fresh);
@@ -199,6 +204,7 @@ function openComments(id: string): { started: boolean } {
   const key = `comments:${id}`;
   if (holds(key) && threads.video === id) return { started: true };
   return once(key, () => until(key, () => {
+    if (current() !== id) return false;
     // A second press closes the panel that the first one opened.
     if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
     const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
@@ -247,14 +253,15 @@ export const watchControls = {
     if (!holds(key)) return openComments(id);
     return once(key, () => until(key, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('ytm-comment-replies-renderer') && one.closest('[class*=engagement-panel]')).at(-1))));
   },
-  replies: ({ id }: { id: string }) => {
-    const key = `replies:${id}`;
+  replies: ({ id, video }: { id: string; video: string }) => {
+    if (!isPlayer() || video !== current() || !/^[a-zA-Z0-9._-]{1,256}$/.test(id)) return { started: false };
+    const key = `replies:${video}:${id}`;
     const at = read.indexOf(key);
     if (at >= 0) read.splice(at, 1);
     if (read.push(key) > READ_MAX) read.shift();
     return once(key, () => until(key, () => {
-      const video = current();
-      if (video && threads.video !== video) return openComments(video).started;
+      if (current() !== video) return false;
+      if (threads.video !== video) return openComments(video).started;
       const thread = threadOf(id);
       const button = [...thread?.querySelectorAll<HTMLElement>('ytm-comment-replies-renderer ytm-continuation-item-renderer button') ?? []].at(-1)
         ?? buttonIn(thread?.querySelector('ytm-comment-replies-renderer') ?? null, /^[^@]*repl(y|ies)$/i);
