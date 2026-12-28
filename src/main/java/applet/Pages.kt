@@ -64,7 +64,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 Box(Modifier.weight(1f)) {
                     if (field.text.isEmpty()) Label(hint, color = muted)
                     BasicTextField(field, { field = it; place.text = it.text }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, singleLine = true,
-                        textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
+                        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
                 }
                 if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
@@ -478,7 +478,7 @@ private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         BasicTextField(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } },
             Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, RoundedCornerShape(8.dp))
                 .padding(12.dp).semantics { contentDescription = if (reply) "Reply draft" else "Comment draft" },
-            textStyle = TextStyle(color = ink, fontSize = 16.sp), cursorBrush = SolidColor(accent))
+            textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans), cursorBrush = SolidColor(accent))
         Label(if (failed) "Could not save this draft" else "Draft kept on this phone. Paste it on YouTube and review it before posting.",
             Modifier.padding(vertical = 10.dp), 13, if (failed) colors.error else muted)
         if (discard) {

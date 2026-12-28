@@ -24,6 +24,8 @@ import androidx.compose.ui.node.*
 import androidx.compose.ui.platform.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,6 +35,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import applet.android.R
 
 // The applet's shared pieces: colours, spacing, motion, controls and loading shapes.
 // Screens arrange these. Change the colours and shapes here to give the applet its own look.
@@ -42,12 +45,14 @@ class Palette(val dark: Boolean, val paper: Color, val card: Color, val surface:
               val accent: Color, val onAccent: Color, val link: Color, val highlight: Color, val onHighlight: Color,
               val pressed: Color, val disabled: Color, val onDisabled: Color, val error: Color, val skeleton: Color, val scrim: Color)
 
-internal val Light = Palette(false, Color(0xFFF8F8FA), Color(0xFFFFFFFF), Color(0xFFEFEFF4), Color(0xFF17171B), Color(0xFF555561), Color(0xFFDDDDE4),
-    Color(0xFF771D28), Color.White, Color(0xFFA03609), Color(0xFFF5D477), Color(0xFF24190A),
-    Color(0xFFEAE0E3), Color(0xFFE5E5EB), Color(0xFF585860), Color(0xFFAD1626), Color(0xFFE1E1E8), Color(0x66000000))
-internal val Dark = Palette(true, Color(0xFF111114), Color(0xFF202025), Color(0xFF2A2A31), Color(0xFFF6F6FA), Color(0xFFBABAC6), Color(0xFF404049),
-    Color(0xFFFFABB2), Color(0xFF2B090E), Color(0xFFFFAC77), Color(0xFFE9BC56), Color(0xFF211506),
-    Color(0xFF403039), Color(0xFF33333C), Color(0xFFB7B7C3), Color(0xFFFF999D), Color(0xFF35353D), Color(0x99000000))
+/** Classic Light: the familiar YouTube white page with its red marking actions, labels and the loading rail. */
+internal val Light = Palette(false, Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFF2F2F2), Color(0xFF0F0F0F), Color(0xFF606060), Color(0xFFE5E5E5),
+    Color(0xFFCC0000), Color.White, Color(0xFFCC0000), Color(0xFFFFD54A), Color(0xFF231A1D),
+    Color(0xFFE5E5E5), Color(0xFFF1F1F1), Color(0xFF909090), Color(0xFFCC0000), Color(0xFFE9E9E9), Color(0x66000000))
+/** Classic Dark: the familiar YouTube near-black with a brighter red that stays legible on it. */
+internal val Dark = Palette(true, Color(0xFF0F0F0F), Color(0xFF1F1F1F), Color(0xFF272727), Color(0xFFFFFFFF), Color(0xFFAAAAAA), Color(0xFF303030),
+    Color(0xFFFF0000), Color.White, Color(0xFFFF5252), Color(0xFFFFD54A), Color(0xFF231A1D),
+    Color(0xFF383838), Color(0xFF272727), Color(0xFF717171), Color(0xFFFF5252), Color(0xFF272727), Color(0x99000000))
 /** Moksha's own beige, maroon, orange and yellow. */
 internal val MokshaLight = Palette(false, Color.White, Color(0xFFFBF7EF), Color(0xFFF1E8DA), Color(0xFF1E1419), Color(0xFF65585E), Color(0x1F3C1828),
     Color(0xFF5E1A14), Color.White, Color(0xFFB5410F), Color(0xFFD9A441), Color(0xFF22100C),
@@ -115,11 +120,24 @@ private class PressNode(private val source: InteractionSource) : Modifier.Node()
 
 // ---- Text -----------------------------------------------------------------
 
+// Zen Maru Gothic gives the applet its voice: every title, heading and line of body.
+// IBM Plex Mono is kept for small all-caps labels, code and the times in logs.
+// Both are bundled offline (src/main/res/font) with their OFL notices in assets/licenses.
+/** The applet's voice. Weights 400, 500 and 700; the phone's font falls in for anything it lacks. */
+internal val Sans = FontFamily(
+    Font(R.font.zen_maru_regular, FontWeight.Normal),
+    Font(R.font.zen_maru_medium, FontWeight.Medium),
+    Font(R.font.zen_maru_bold, FontWeight.Bold))
+/** Small all-caps labels, code and times. */
+internal val Mono = FontFamily(Font(R.font.ibm_plex_mono, FontWeight.Normal))
+
 @Composable
 fun Label(text: String, modifier: Modifier = Modifier, size: Int = 15, color: Color = ink,
-          weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified) {
+          weight: FontWeight = FontWeight.Normal, lines: Int = Int.MAX_VALUE, align: TextAlign = TextAlign.Unspecified,
+          family: FontFamily = Sans, spacing: TextUnit = TextUnit.Unspecified) {
     BasicText(text, modifier, maxLines = lines, overflow = TextOverflow.Ellipsis, style = TextStyle(color = color,
-        fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = weight, textAlign = align))
+        fontSize = size.sp, lineHeight = (size * 1.35f).sp, fontWeight = weight, textAlign = align,
+        fontFamily = family, letterSpacing = spacing))
 }
 
 // ---- Controls -------------------------------------------------------------
@@ -144,9 +162,11 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
 internal fun Divider(modifier: Modifier = Modifier) =
     Spacer(modifier.fillMaxWidth().height(with(LocalDensity.current) { 1.toDp() }).background(line))
 
+/** A section label above a group: small all-caps mono in the red that marks labels. */
 @Composable
 fun Heading(text: String, modifier: Modifier = Modifier) =
-    Label(text, modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() }, 13, muted, FontWeight.Bold)
+    Label(text.uppercase(), modifier.padding(start = 4.dp, bottom = 8.dp).semantics { heading() }, 11, colors.error,
+        FontWeight.Medium, family = Mono, spacing = 1.sp)
 
 /** Related rows in one card. */
 @Composable

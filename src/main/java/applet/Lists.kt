@@ -229,7 +229,7 @@ private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean
         } else {
             BasicTextField(page.query, { page.query = it }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)
                 .background(surface, RoundedCornerShape(8.dp)).padding(14.dp).semantics { contentDescription = "Find in this list" },
-                singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp), cursorBrush = SolidColor(accent),
+                singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(accent),
                 decorationBox = { inner -> Box { if (page.query.isEmpty()) Label("Find in this list", color = muted); inner() } })
         }
         val orders = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
@@ -556,7 +556,7 @@ fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 
                 addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint))) { Regex("^#(\\d+)$").find(to)?.let { desk.player.seek(it.groupValues[1].toDouble()) } ?: desk.follow(to) }, start, start + length)
         }
     }
-    BasicText(text, modifier, TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.42f).sp), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
+    BasicText(text, modifier, TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.42f).sp, fontFamily = Sans), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
 internal data class PostLink(val label: String, val path: String)
