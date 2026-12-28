@@ -6,7 +6,7 @@ import type { Json } from './values.ts';
  * What the page holds for one list. The app reads `batches` parts in order from the `batch` feed,
  * under `<list>/<run>/<number>`.
  */
-interface List { run: string; batches: number; more: boolean; problem: string; known: Set<string> }
+interface List { run: string; batches: number; more: boolean; problem: string; /** There is more, but the list is as long as it may get. */ cut?: boolean; known: Set<string> }
 
 const LISTS_MAX = 40;
 const ROWS_MAX = 40;
@@ -39,10 +39,10 @@ export function info(key: string, value: Json) {
 export const holds = (key: string) => lists.has(key);
 export const replies = (key: string) => counts.get(key) ?? 0;
 
-function announce(key: string, { run, batches, more, problem }: Omit<List, 'known'>) {
+function announce(key: string, { run, batches, more, cut = false, problem }: Omit<List, 'known'>) {
   counts.set(key, replies(key) + 1);
   if (counts.size > LISTS_MAX * 5) for (const old of counts.keys()) if (old !== key && !lists.has(old)) { counts.delete(old); break; }
-  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies: replies(key) });
+  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, cut, problem, replies: replies(key) });
 }
 
 function open(key: string): List {
@@ -84,7 +84,9 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean)
   const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
   current.problem = '';
   // An answer with nothing new would only be asked for again.
-  current.more = more && (!append || fresh.length > 0) && current.known.size < LIST_MAX;
+  const goes = more && (!append || fresh.length > 0);
+  current.cut = current.known.size > LIST_MAX || goes && current.known.size === LIST_MAX;
+  current.more = goes && !current.cut;
   send(key, current, fresh);
   announce(key, current);
 }

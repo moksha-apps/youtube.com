@@ -129,7 +129,7 @@ class Feeds(private val session: Session, private val context: String, private v
         }
         list.run = run
         list.held = parts
-        list.full = meta.optBoolean("more") && list.rows.size >= ROWS_MAX
+        list.full = meta.optBoolean("cut") || meta.optBoolean("more") && list.rows.size >= ROWS_MAX
         list.more = meta.optBoolean("more") && !list.full
         list.problem = meta.optString("problem")
         list.known = list.known || list.problem.isEmpty()
