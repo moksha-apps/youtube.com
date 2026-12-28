@@ -4,12 +4,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
@@ -77,15 +81,17 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     }
     Line(Glyph.CLOCK, "Name a passage", on = named) { named = !named }
     if (named) {
-        ShareField("Name", title, 100) { title = it }
-        ShareField("Length in seconds", length, 2) { length = it }
+        ShareField("Name", title, 100, counter = "${title.length}/100") { title = it }
+        ShareField("Length in seconds", length, 2, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { length = it }
         val seconds = length.toLongOrNull() ?: 0
+        val most = start?.let { minOf(60L, sheet.duration - it) } ?: 60L
         val text = start?.let { passage(id, title, it, seconds, sheet.duration) }
+        PassageRange(start, seconds, most)
         val detail = when {
             start == null -> "Check the start time"
-            seconds !in 1..minOf(60L, sheet.duration - start) -> "Choose 1 to ${minOf(60L, sheet.duration - start)} seconds"
+            seconds !in 1..most -> "Choose 1 to $most seconds"
             text == null -> "Give this passage a name"
-            else -> "The link starts at ${clock(start.toDouble())}. The message includes the end time. Playback continues past it."
+            else -> "The link opens at the start. The message names the end. Playback keeps going past it."
         }
         Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Play this range without publishing. Reopen Share to use it again.",
             enabled = text != null) {
@@ -96,7 +102,7 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
         }
         Line(Glyph.SHARE, "Share passage", if (text == null) "" else detail, enabled = text != null) { if (text != null) share(text, title.trim()) }
         if (!desk.live.guest && !desk.live.person.privateViewing) {
-            Line(Glyph.WEB, "Open video on YouTube", "To publish a clip, use Clip there if available. Enter the name and times again.", enabled = start != null) {
+            Line(Glyph.WEB, "Open video on YouTube", "Opens youtube.com to make a clip, if your account allows it. Re-enter the name and times there.", enabled = start != null) {
                 if (current() && start != null) {
                     desk.sheet = null
                     desk.app.website("/watch?v=$id&t=${start}s", "YouTube")
@@ -110,14 +116,33 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     }
 }
 
+/** The chosen range beside the length it is allowed, the way the clip screen reads it back. */
 @Composable
-private fun ShareField(label: String, value: String, limit: Int, change: (String) -> Unit) {
+private fun PassageRange(start: Long?, seconds: Long, most: Long) {
+    val ok = start != null && seconds in 1..most
+    val range = when {
+        start == null -> "Set a start time"
+        ok -> "${clock(start.toDouble())} to ${clock((start + seconds).toDouble())}"
+        else -> clock(start.toDouble())
+    }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(range, Modifier.weight(1f), 15, color = if (start == null) muted else ink, weight = FontWeight.Bold)
+        Label(if (ok) "$seconds s · up to $most" else "up to $most s", size = 13, color = muted)
+    }
+}
+
+@Composable
+private fun ShareField(label: String, value: String, limit: Int, counter: String? = null,
+                       keyboard: KeyboardOptions = KeyboardOptions.Default, change: (String) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp)) {
-        Label(label, size = 13, color = muted)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Label(label, Modifier.weight(1f), 13, color = muted)
+            if (counter != null) Label(counter, size = 12, color = muted)
+        }
         BasicTextField(value, { if (it.length <= limit && it.none(Char::isISOControl)) change(it) },
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).background(surface, RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp).background(surface, RoundedCornerShape(10.dp))
                 .semantics { contentDescription = label }.padding(12.dp),
-            singleLine = true, textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans),
+            singleLine = true, keyboardOptions = keyboard, textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans),
             cursorBrush = SolidColor(onSurfaceAccent))
     }
 }
