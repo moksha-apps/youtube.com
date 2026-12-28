@@ -71,10 +71,14 @@ export function target(endpoint: Json): string {
   if (at.browseEndpoint) return (base && !url.startsWith(`${base}/`) ? base : '') || (url.startsWith('/') ? url : at.browseEndpoint.browseId?.startsWith('UC') ? `/channel/${at.browseEndpoint.browseId}` : '');
   if (!url) return '';
   try {
-    const to = new URL(url, 'https://m.youtube.com');
-    if (to.pathname === '/redirect' && to.searchParams.get('q')) return to.searchParams.get('q')!;
-    if (to.hostname === 'm.youtube.com' || to.hostname === 'www.youtube.com' || to.hostname === 'youtube.com') return to.pathname + to.search;
-    return to.protocol === 'https:' || to.protocol === 'http:' ? to.href : '';
+    let to = new URL(url, 'https://m.youtube.com');
+    const own = () => ['m.youtube.com', 'www.youtube.com', 'youtube.com'].includes(to.hostname);
+    // YouTube's own way out names where it goes. That address is as unknown as any other, so it is checked like one.
+    const out = own() && to.pathname === '/redirect' ? to.searchParams.get('q') : null;
+    if (out) to = new URL(out);
+    if (to.protocol !== 'https:' && to.protocol !== 'http:') return '';
+    if (own()) return to.pathname + to.search;
+    return to.href;
   } catch { return ''; }
 }
 
