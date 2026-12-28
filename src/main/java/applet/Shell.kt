@@ -12,8 +12,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -87,21 +89,36 @@ private fun BoxScope.Screens(desk: Desk) {
     })
     if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low)).graphicsLayer { alpha = ((away(player) - .4f) / .6f).coerceIn(0f, 1f); translationY = if (away(player) == 0f) size.height * 4 else 0f })
     TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height })
+    // The raised Create button floats over the feeds, clear of the bar below it.
+    if (player.stage == Stage.HIDDEN && !desk.deep && !desk.live.guest && desk.place is Place.Page && desk.tab != Tab.SHORTS)
+        CreateButton(Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + 16.dp)) { desk.sheet = Sheets.Create }
+}
+
+/** A gold, gently raised square that opens the Create sheet. */
+@Composable
+private fun CreateButton(modifier: Modifier, press: () -> Unit) {
+    val gold = colors.highlight
+    val shape = RoundedCornerShape(18.dp)
+    Box(modifier.size(56.dp).clip(shape).background(Brush.verticalGradient(listOf(lerp(gold, Color.White, .12f), lerp(gold, Color.Black, .12f))))
+        .border(1.dp, lerp(gold, Color.Black, .22f).copy(alpha = .5f), shape)
+        .clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Create" }, Alignment.Center) {
+        Icon(Glyph.ADD, color = colors.onHighlight, size = 28.dp)
+    }
 }
 
 @Composable
 private fun TopBar(desk: Desk, place: Place) {
     val frame = LocalFrame.current
     val name = when (place) {
-        is Place.Page -> if (place.path == "/") "Home" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
+        // The home feed wears the wordmark; other feeds keep their own name.
+        is Place.Page -> if (place.path == "/") "YouTube" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
         is Place.Settings -> "Settings"
         is Place.People -> "Accounts"
         is Place.Search -> ""
     }
     Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
-        Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 24, weight = FontWeight.Bold, lines = 1)
-        if (!desk.deep && !desk.live.guest) IconButton(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
+        Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 22, weight = FontWeight.Bold, lines = 1)
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         if (!desk.deep && desk.live.guest) BrowserSettings(desk.app)
         if (desk.live.person.privateViewing) Action("Incognito") { desk.sheet = Sheets.Private }
@@ -130,9 +147,14 @@ private fun TabBar(desk: Desk, modifier: Modifier) {
             for (tab in desk.tabs) {
                 val on = tab == desk.tab
                 val tint = if (black) Color.White.copy(alpha = if (on) 1f else .65f) else if (on) accent else muted
-                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
-                    Icon(tab.glyph, color = tint)
-                    Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+                Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }) {
+                    // A slim marker along the top edge calls out the open tab.
+                    if (on) Spacer(Modifier.align(Alignment.TopCenter).padding(top = 1.dp).size(32.dp, 3.dp)
+                        .background(if (black) Color.White else accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
+                    Column(Modifier.align(Alignment.Center), Arrangement.Center, Alignment.CenterHorizontally) {
+                        Icon(tab.glyph, color = tint)
+                        Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+                    }
                 }
             }
         }
@@ -198,7 +220,7 @@ fun Cover(app: App) {
     val frame = LocalFrame.current
     Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
         Row(Modifier.fillMaxWidth().height(TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(if (app.state is State.Opening) "Home" else "YouTube", Modifier.weight(1f), 24, weight = FontWeight.Bold)
+            Label("YouTube", Modifier.weight(1f), 22, weight = FontWeight.Bold)
             if ((app.state as? State.Opening)?.person == Person.GUEST && app.live != null)
                 Action("Sign in", tone = Tone.PLAIN) { app.add() }
             BrowserSettings(app)

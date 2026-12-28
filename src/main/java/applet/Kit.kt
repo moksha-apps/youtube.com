@@ -58,6 +58,9 @@ internal val MokshaLight = Palette(false, Color.White, Color(0xFFFBF7EF), Color(
     Color(0xFF5E1A14), Color.White, Color(0xFFB5410F), Color(0xFFD9A441), Color(0xFF22100C),
     Color(0xFFF2E1C8), Color(0xFFE9E0CB), Color(0xFF62544B), Color(0xFFA0322F), Color(0xFFE9E1D1), Color(0x661E1419))
 
+/** Moksha is the one branded theme; the two Classic themes stay close to stock YouTube. */
+internal val Palette.brand: Boolean get() = this === MokshaLight
+
 private val palettes = staticCompositionLocalOf { Light }
 internal val colors: Palette @Composable get() = palettes.current
 internal val paper: Color @Composable get() = palettes.current.paper

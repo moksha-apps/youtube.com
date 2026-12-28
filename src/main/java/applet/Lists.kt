@@ -339,7 +339,8 @@ fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = 
 fun Chips(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) = LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
     itemsIndexed(all) { at, (text, on) ->
         Box(Modifier.heightIn(min = 48.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Tab) { if (!on) choose(at) }.semantics { selected = on }, Alignment.Center) {
-            Box(Modifier.height(34.dp).background(if (on) ink else surface, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.Center) { Label(text, size = 14, color = if (on) paper else ink, weight = FontWeight.Medium, lines = 1) }
+            val fill = if (!on) surface else if (colors.brand) accent else ink
+            Box(Modifier.height(34.dp).background(fill, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.Center) { Label(text, size = 14, color = if (on) (if (colors.brand) onAccent else paper) else ink, weight = FontWeight.Medium, lines = 1) }
         }
     }
 }
@@ -379,6 +380,22 @@ fun Thumb(video: Video, modifier: Modifier, corner: Dp = 12.dp, width: Int = 480
 @Composable
 internal fun Badge(text: String, modifier: Modifier = Modifier, back: Color = Color(0xCC000000)) =
     Label(text, modifier.background(back, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp), 12, Color.White, FontWeight.Medium, 1)
+
+/** The first letter of a name, for when a picture is missing. */
+private fun initial(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "@"
+
+/**
+ * A channel or person's picture, with a letter on the brand colour when there is none.
+ * Channels are rounded squares and people are round, as the design language asks.
+ */
+@Composable
+fun Avatar(url: String, name: String, size: Dp, modifier: Modifier = Modifier, people: Boolean = false, label: String = "") {
+    val shape = if (people) CircleShape else RoundedCornerShape(size * .22f)
+    if (url.isNotEmpty()) Picture(url, with(LocalDensity.current) { size.roundToPx() }, modifier.size(size), shape, label)
+    else Box(modifier.size(size).clip(shape).background(accent).semantics { if (label.isNotEmpty()) contentDescription = label }, Alignment.Center) {
+        Label(initial(name), size = (size.value * .42f).toInt().coerceAtLeast(10), color = onAccent, weight = FontWeight.Bold, lines = 1)
+    }
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit) = combinedClickable(onClickLabel = label, onLongClickLabel = "More", onLongClick = hold, onClick = tap)
@@ -444,11 +461,11 @@ fun VideoCard(desk: Desk, video: Video) {
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from) }.padding(bottom = 18.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
             !video.upcoming && !video.unavailable && centered(desk, video)
-        Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720, preview = preview)
-        Row(Modifier.padding(start = Gutter, top = 10.dp)) {
-            if (video.by.avatar.isNotEmpty()) Picture(video.by.avatar, 88, Modifier.padding(end = 12.dp).size(38.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, CircleShape, "Open ${video.by.name}")
+        Thumb(video, Modifier.fillMaxWidth(), corner = 0.dp, width = 720, preview = preview)
+        Row(Modifier.padding(start = Gutter, top = 12.dp)) {
+            Avatar(video.by.avatar, video.by.name, 38.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
-                Label(video.title, size = 16, weight = FontWeight.Medium, lines = 2)
+                Label(video.title, size = 16, weight = FontWeight.Bold, lines = 2)
                 Label(listOf(video.by.name, video.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
                 if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = 1)
             }
@@ -508,7 +525,7 @@ fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clicka
 
 @Composable
 fun ChannelRow(desk: Desk, channel: Channel) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(channel.who.path, channel.who.name) }.padding(horizontal = Gutter, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-    Picture(channel.who.avatar, 176, Modifier.size(56.dp), CircleShape)
+    Avatar(channel.who.avatar, channel.who.name, 56.dp)
     Column(Modifier.weight(1f).padding(start = 14.dp)) {
         Label(channel.who.name, size = 16, weight = FontWeight.Medium, lines = 1)
         Label(listOf(channel.handle, channel.subscribers).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted, lines = 1)
@@ -535,7 +552,7 @@ private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().
                     one.lines.firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
                 }
                 is Channel -> Column(Modifier.width(88.dp).clickable(role = Role.Button) { desk.follow(one.who.path, one.who.name) }, horizontalAlignment = Alignment.CenterHorizontally) {
-                    Picture(one.who.avatar, 176, Modifier.size(64.dp), CircleShape)
+                    Avatar(one.who.avatar, one.who.name, 64.dp)
                     Label(one.who.name, Modifier.padding(top = 6.dp), 12, lines = 1)
                 }
                 is Post -> Box(Modifier.width(300.dp)) { PostCard(desk, one) }
@@ -603,7 +620,7 @@ private fun Fact(glyph: Glyph, text: String, on: Boolean = false) = Row(Modifier
 
 @Composable
 fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 40.dp else Gutter, end = Gutter, top = 10.dp, bottom = 6.dp)) {
-    Picture(it.by.avatar, 88, Modifier.size(if (child) 28.dp else 36.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(it.by.path, it.by.name) }, CircleShape, "Open ${it.by.name}")
+    Avatar(it.by.avatar, it.by.name, if (child) 28.dp else 36.dp, Modifier.clickable(role = Role.Button) { desk.follow(it.by.path, it.by.name) }, people = !it.owner, label = "Open ${it.by.name}")
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         if (it.pinned.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 4.dp), 12, muted, lines = 1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -717,7 +734,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
     else -> Column(Modifier.fillMaxWidth()) {
         if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(if (LocalFrame.current.wide) 8f else 4.4f), RoundedCornerShape(14.dp))
         Row(Modifier.padding(Gutter), verticalAlignment = Alignment.CenterVertically) {
-            if (head.optString("avatar").isNotEmpty()) Picture(head.optString("avatar"), 192, Modifier.padding(end = 16.dp).size(72.dp), CircleShape)
+            Avatar(head.optString("avatar"), head.optString("title"), 72.dp, Modifier.padding(end = 16.dp))
             Column(Modifier.weight(1f)) {
                 Label(head.optString("title"), size = 22, weight = FontWeight.Bold, lines = 2)
                 val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
