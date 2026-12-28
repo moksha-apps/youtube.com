@@ -46,6 +46,11 @@ internal fun subscriptionAuthors(rows: List<Entry>): List<Who> = rows.unpacked()
 
 // YouTube paginates these collections. Local sorting never changes the website's order.
 internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTimeMillis()): List<Entry> {
+    if (tidy) return filtered(rows.filterNot { it is Video && it.unavailable }, now, order)
+    return filtered(rows, now, order)
+}
+
+private fun Place.Page.filtered(rows: List<Entry>, now: Long, order: String): List<Entry> {
     if (!filtering && order == "YouTube order") return rows
     val needle = query.trim()
     val found = rows.unpacked().filter {
@@ -69,8 +74,38 @@ internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTi
         "A to Z" -> unique.sortedBy { it.label().lowercase() }
         "Z to A" -> unique.sortedByDescending { it.label().lowercase() }
         "Reverse" -> unique.asReversed()
+        POPULAR -> unique.sortedByDescending { (it as? Video)?.watched() ?: -1.0 }
+        NEW_FIRST -> unique.sortedBy { (it as? Video)?.hours() ?: Double.MAX_VALUE }
+        OLD_FIRST -> unique.sortedByDescending { (it as? Video)?.hours() ?: -1.0 }
         else -> unique
     }
+}
+
+internal const val POPULAR = "Most popular"
+internal const val NEW_FIRST = "Date published, newest"
+internal const val OLD_FIRST = "Date published, oldest"
+
+private val WATCHED = Regex("""(\d+(?:[.,]\d+)*)\s*([KMB]?)\s+views?""", RegexOption.IGNORE_CASE)
+private val AGE = Regex("""(\d+)\s+(minute|hour|day|week|month|year)s? ago""", RegexOption.IGNORE_CASE)
+
+/** How often it was watched, from the words under it. Null when they do not say. */
+private fun Video.watched(): Double? = WATCHED.find("$views $meta")?.destructured?.let { (count, unit) ->
+    val scale = when (unit.uppercase()) { "K" -> 1e3; "M" -> 1e6; "B" -> 1e9; else -> 1.0 }
+    // A comma groups thousands. A point is a fraction, and only a short count has one.
+    count.replace(",", "").toDoubleOrNull()?.times(scale)
+}
+
+/** How long ago it came out, as roughly as YouTube says it. */
+private fun Video.hours(): Double? = AGE.find("$age $meta")?.destructured?.let { (count, unit) ->
+    count.toDouble() * when (unit.lowercase()) { "minute" -> 1 / 60.0; "hour" -> 1.0; "day" -> 24.0; "week" -> 168.0; "month" -> 730.0; else -> 8760.0 }
+}
+
+/** The orders this playlist can be put in. Dates and views are offered only where most videos state them. */
+internal fun playlistOrders(rows: List<Entry>): List<String> {
+    val videos = rows.filterIsInstance<Video>().filterNot { it.unavailable }
+    fun most(read: (Video) -> Double?) = videos.isNotEmpty() && videos.count { read(it) != null } * 2 > videos.size
+    return listOfNotNull("YouTube order", POPULAR.takeIf { most { it.watched() } }) +
+        (if (most { it.hours() }) listOf(NEW_FIRST, OLD_FIRST) else emptyList()) + listOf("A to Z", "Z to A", "Reverse")
 }
 
 private fun Entry.withShelfKey(parent: String): Entry = when (this) {

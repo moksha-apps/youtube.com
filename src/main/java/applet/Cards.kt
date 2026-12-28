@@ -187,7 +187,10 @@ private fun Cover(list: Playlist, modifier: Modifier, width: Int, corner: Shape 
 
 /** Who can see it, when YouTube says so among the other lines. */
 private val Playlist.privacy get() = lines.flatMap { it.split(" · ") }.map(String::lowercase).firstOrNull { it == "private" || it == "unlisted" || it == "public" }.orEmpty()
-private fun Playlist.facts() = (listOf(count.ifEmpty { if (mix) "Mix" else "" }) + lines.take(2)).filter(String::isNotEmpty).distinct()
+private fun Playlist.facts(): List<String> {
+    val shown = lines.take(2).flatMap { it.split(" · ") }.filterNot { it.equals(privacy, true) }
+    return (listOf(privacy.replaceFirstChar(Char::uppercase), count.ifEmpty { if (mix) "Mix" else "" }) + shown).filter(String::isNotEmpty).distinct()
+}
 
 /** A playlist between the large videos of Home, as large as they are. */
 @Composable
@@ -270,6 +273,21 @@ internal fun ChannelTile(who: Who, fresh: Boolean = false, press: () -> Unit) = 
     Label(who.name, Modifier.padding(top = 6.dp).padding(horizontal = 3.dp), 11.5f, colors.body, lines = 1)
 }
 
+/** One notification. A new one lies on a warmer ground, and its words and time stand out. */
+@Composable
+private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().background(if (alert.fresh) surface else paper)) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = alert.path.isNotEmpty(), role = Role.Button) { desk.follow(alert.path) }
+        .semantics { if (alert.fresh) stateDescription = "New" }.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+        Avatar(alert.avatar, alert.text, 40.dp)
+        Column(Modifier.weight(1f)) {
+            Label(alert.text, size = 15, color = colors.title, weight = if (alert.fresh) FontWeight.Bold else FontWeight.Normal, lines = 4)
+            if (alert.age.isNotEmpty()) Label(alert.age, Modifier.padding(top = 3.dp), 13, if (alert.fresh) colors.error else muted, lines = 1)
+        }
+        if (alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.size(86.dp, 48.dp), Corner)
+    }
+    Divider()
+}
+
 /** What stands in the place of a row that the person took out. */
 @Composable
 private fun ClearedCard(row: Cleared) = Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp).fillMaxWidth().background(card, Corner).border(1.dp, colors.edge, Corner).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
@@ -291,4 +309,5 @@ fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
     is Strip -> StripRow(desk, row)
     is Remark -> Blank(row.title, row.text)
     is Cleared -> ClearedCard(row)
+    is Alert -> AlertRow(desk, row)
 }

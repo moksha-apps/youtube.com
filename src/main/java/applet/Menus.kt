@@ -125,34 +125,38 @@ internal fun ListMenu(desk: Desk, sheet: Sheets.ListMenu) {
 
 @Composable
 internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
+    val path = sheet.page.path
+    val mine = sheet.head.optBoolean("editable") && sheet.head.optString("id").length > 2 && !sheet.page.kept
     val head = sheet.head
     val id = head.optString("id")
     val name = head.optString("title")
-    val videos = remember(sheet) { desk.feeds.list(sheet.path).rows.filterIsInstance<Video>().filter { !it.unavailable } }
+    val videos = remember(sheet) { desk.feeds.list(path).rows.filterIsInstance<Video>().filter { !it.unavailable } }
     fun leave() { desk.sheet = null }
     SheetTitle(name)
-    if (head.optBoolean("editable") && id.length > 2) {
-        Line(Glyph.EDIT, "Edit playlist", "Opens the original page") { leave(); desk.app.website(sheet.path, "Edit playlist") }
-        Line(Glyph.ADD, "Add videos") { leave(); desk.open(Place.Search()) }
-    }
+    if (mine) Line(Glyph.EDIT, "Edit name and description", "Opens the original page") { leave(); desk.app.website(path, "Edit playlist") }
+    if (sheet.page.path == "/playlist?list=WL") Line(Glyph.CHECK, "Remove watched videos", "Opens the original page") { leave(); desk.app.website(path, name) }
+    if (mine || sheet.page.path == "/playlist?list=WL") Line(Glyph.ADD, "Add videos") { leave(); desk.open(Place.Search()) }
+    if (sheet.page.kept) Line(Glyph.HIDE, "Hide unavailable videos", on = sheet.page.tidy) { sheet.page.tidy = !sheet.page.tidy }
     if (canSharePlaylist(id, head.optString("privacy"), head.optBoolean("keepable"))) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/playlist?list=$id", name) }
     if (head.optBoolean("keepable")) {
         val now = head.optBoolean("kept")
         val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
-        Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, sheet.path) }
+        Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, path) }
     }
     if (videos.isNotEmpty()) {
         Line(Glyph.QUEUE, "Add all to queue") { leave(); desk.player.editQueue { addAll(videos) }; desk.app.tell("${videos.size} added to queue") }
         Line(Glyph.DRAG, "Arrange playback", "Choose an order for this time only") { leave(); desk.open(Place.Arrange(videos)) }
     }
-    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(sheet.path, name) }
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(path, name) }
+    if (mine) Line(Glyph.DELETE, "Delete playlist", "Opens the original page", tint = colors.error) { leave(); desk.app.website(path, "Delete playlist") }
 }
 
 /** Everything that changes the history itself happens on YouTube's page, which asks before it does. */
 @Composable
 internal fun HistoryMenu(desk: Desk) {
     SheetTitle("History")
-    Line(Glyph.DELETE, "Clear or pause watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
+    Line(Glyph.DELETE, "Clear all watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
+    Line(Glyph.PAUSE, "Pause watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
     Line(Glyph.COMMENT, "Your comments", "Opens the original page") { desk.sheet = null; desk.visit(Destination.COMMENT_HISTORY) }
     Line(Glyph.DATA, "Your data in YouTube", "Opens your Google Account") { desk.sheet = null; desk.visit(Destination.DATA) }
 }

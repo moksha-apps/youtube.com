@@ -40,6 +40,40 @@ internal fun broadcastFor(id: String, now: Now, seed: Video?): Broadcast? {
     }
 }
 
+/** How long until [start], in the largest whole unit. */
+internal fun until(start: Long, now: Long): String {
+    val minutes = ((start - now) / 60_000).coerceAtLeast(0)
+    val (count, unit) = when { minutes < 1 -> return "Starts in less than a minute"; minutes < 60 -> minutes to "minute"; minutes < 48 * 60 -> minutes / 60 to "hour"; else -> minutes / 1440 to "day" }
+    return "Starts in $count $unit" + if (count == 1L) "" else "s"
+}
+
+/** The day and the time in the phone's own way of writing them, and today and tomorrow by name. */
+@Composable
+private fun startsOn(start: Long, now: Long): String {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val zone = java.time.ZoneId.systemDefault()
+    val time = android.text.format.DateFormat.getTimeFormat(context).format(java.util.Date(start))
+    val day = java.time.Instant.ofEpochMilli(start).atZone(zone).toLocalDate()
+    return when (java.time.temporal.ChronoUnit.DAYS.between(java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate(), day)) {
+        0L -> "Today at $time"
+        1L -> "Tomorrow at $time"
+        else -> android.text.format.DateFormat.getMediumDateFormat(context).format(java.util.Date(start)) + " at $time"
+    }
+}
+
+/** Over the picture of a video that has not begun. */
+@Composable
+internal fun Soon(player: Player, modifier: Modifier) {
+    val event = broadcastFor(player.id, player.now, player.seed) ?: return
+    if (event.status != "waiting") return
+    val now by produceState(System.currentTimeMillis(), event) { while (event.startsAt * 1000 > value) { delay(10_000); value = System.currentTimeMillis() } }
+    val start = scheduledMillis(player.id, event.startsAt, now) ?: return
+    Column(modifier.fillMaxSize().background(Night.page.copy(alpha = .62f)).padding(horizontal = 20.dp), Arrangement.Center) {
+        Label(until(start, now), size = 21, color = Night.ink, weight = FontWeight.Bold, lines = 2)
+        Label(startsOn(start, now), Modifier.padding(top = 5.dp), 14, Night.muted, lines = 1)
+    }
+}
+
 @Composable
 internal fun BroadcastStatus(desk: Desk) {
     val player = desk.player
@@ -86,11 +120,11 @@ internal fun BroadcastStatus(desk: Desk) {
                 enabled = !refreshing && held?.owner == desk.owner && player.now.id == id && player.now.state != "buffering", action = ::refresh)
         }
         Divider()
-        if (start != null && seed != null) {
-            val local = remember(start) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(start)) }
-            Line(Glyph.BELL, "Notify me", "$local · Adds it to your calendar, where you choose a reminder") {
+        if (start != null && seed != null) Column(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) {
+            Action("Notify me", Modifier.fillMaxWidth(), Tone.MAIN, icon = Glyph.BELL) {
                 if (player.id == id) desk.calendar(seed.copy(upcoming = true, startsAt = event.startsAt))
             }
+            Label("Adds it to your calendar, where you choose a reminder.", Modifier.padding(top = 8.dp), 13, muted)
         }
     }
 }

@@ -76,7 +76,7 @@ private fun BoxScope.Screens(desk: Desk) {
 }
 
 /** Whether the page on screen offers to make something. */
-private val Desk.creates get() = !live.guest && !live.person.privateViewing && tab != Tab.SHORTS && root(place)
+private val Desk.creates get() = !live.guest && !live.person.privateViewing && tab == Tab.HOME && root(place)
 
 /**
  * The open page, and the way from one to the next. A deeper page comes in from the end edge and Back returns it there.
@@ -126,7 +126,7 @@ private fun travel(from: Spot, to: Spot): ContentTransform {
 private fun PageOf(desk: Desk, at: Place, low: Int) {
     // Shorts lie over their page, which stays black below them.
     if (at is Place.Page && at.path == "/shorts" && desk.root(at)) { if (desk.player.limited != null) ShortsLimit(desk, px(low)) else Spacer(Modifier.fillMaxSize().background(Color.Black)); return }
-    val clear = if (desk.root(at)) FabSize + FabLift + 12.dp else 12.dp
+    val clear = if (at is Place.Page && at.path == "/") FabSize + FabLift + 12.dp else 12.dp
     val room = PaddingValues(bottom = px(low) + clear)
     Column(Modifier.fillMaxSize().background(paper)) {
         TopBar(desk, at)

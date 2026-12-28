@@ -38,8 +38,13 @@ enum class Part(val title: String) {
         var query by mutableStateOf("")
         /** Whether the field to search this list is open. */
         var finding by mutableStateOf(false)
+        /** Whether videos that can no longer be played stay out of the list. */
+        var tidy by mutableStateOf(false)
         /** What the bar says under the title. */
         var note = ""
+
+        fun unfind() { finding = false; query = "" }
+
         /** When its rows came last, by the clock that never jumps. */
         var readAt = 0L
     }
@@ -241,6 +246,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val spot get() = Spot(place, tab, stacks.getValue(tab).size)
     /** The page that Back would show, or nothing where Back leaves the applet. */
     val beneath: Spot? get() {
+        // Back only closes the search of a list first, so there is no page to show yet.
+        if ((place as? Place.Page)?.finding == true) return null
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
         if (tab == Tab.HOME) return null
@@ -274,6 +281,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     fun back(): Boolean {
+        // The search of a list closes before its page does.
+        (place as? Place.Page)?.takeIf { it.finding }?.let { it.unfind(); return true }
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
         if (tab != Tab.HOME) { show(Tab.HOME); return true }
@@ -451,6 +460,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Studio : Sheets
     data object Private : Sheets
     data object Accounts : Sheets
+    data class PersonMenu(val person: Person) : Sheets
     data object Sleep : Sheets
     data class CommentOptions(val video: String, val comment: Comment) : Sheets
     data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
@@ -463,7 +473,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Leave(val channel: String, val now: Boolean, val page: String, val video: String, val name: String = "") : Sheets
     data class Subscription(val channel: String, val now: Boolean, val page: String, val video: String, val name: String) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
-    data class PlaylistMenu(val head: JSONObject, val path: String) : Sheets
+    data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class Forget(val person: Person) : Sheets
     data class Licence(val title: String, val file: String) : Sheets
     /** Asked before a video uses mobile data. */

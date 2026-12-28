@@ -45,6 +45,8 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
                            val poll: List<Choice>, val total: String, val video: Video?, val comments: String, val members: Boolean, val id: String) : Entry
 @Immutable data class Comment(override val key: String, val by: Who, val body: Words, val age: String, val likes: String, val vote: String, val replies: Int,
                               val owner: Boolean, val pinned: String, val hearted: Boolean, val mine: Boolean) : Entry
+/** Something YouTube told this account about. [path] is what it leads to, and [fresh] says it was not opened yet. */
+@Immutable data class Alert(override val key: String, val text: String, val age: String, val avatar: String, val image: String, val path: String, val fresh: Boolean) : Entry
 /** The title of the rows that follow. */
 @Immutable data class Title(override val key: String, val title: String, val path: String) : Entry
 /** Rows that scroll sideways. */
@@ -84,6 +86,7 @@ object Read {
         // Older cached comments inferred "verified" from a substring anywhere in a badge.
         "comment" -> Comment(key, who(it, verified = it.optBoolean("verifiedAuthor")), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optInt("replies"),
             it.optBoolean("owner"), it.optString("pinned"), it.optBoolean("hearted"), it.optBoolean("mine"))
+        "notice" -> Alert(key, it.getString("text"), it.optString("age"), it.optString("avatar"), it.optString("image"), it.optString("path"), it.optBoolean("fresh"))
         "head" -> Title(key, it.optString("title"), it.optString("path"))
         "shorts", "strip" -> Strip(key, it.optString("title"), it.optString("path"), kind == "shorts",
             it.optJSONArray("items").objects().mapIndexedNotNull { at, one -> runCatching { entry("$at", one.getString("kind"), one) }.getOrNull() })

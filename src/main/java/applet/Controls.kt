@@ -161,7 +161,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             }))
 
         val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
-        if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad) Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+        if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad && broadcastFor(player.id, now, player.seed)?.status != "waiting") Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
         AnimatedVisibility(shown, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
             val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
             Box(Modifier.fillMaxSize().background(Shade).then(edge)) {
@@ -193,6 +193,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             }
         }
         if (!shown && !ad && !waits && !finished && player.shown && !now.live) Watched(player, Modifier.align(Alignment.BottomStart).then(fade))
+        if (!waits && !ad && !shown) Soon(player, fade)
         jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
         if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
         if (finished) Finished(desk, Modifier.then(fade))

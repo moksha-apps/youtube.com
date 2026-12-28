@@ -188,8 +188,18 @@ function playlist(it: Json): Row | null {
   }) };
 }
 
+/** One line of the bell. What it leads to can be a video, a comment under it or a post. */
+function notice(it: Json): Row | null {
+  const words = text(it.shortMessage);
+  const path = target(it.navigationEndpoint);
+  if (!words) return null;
+  return { key: `notice ${it.notificationId ?? `${path} ${words}`}`, kind: 'notice', data: trim({
+    text: words, age: text(it.sentTimeText), avatar: picture(it.thumbnail, 88), image: picture(it.videoThumbnail, 320), path, fresh: it.read === false,
+  }) };
+}
+
 const VIDEOS = new Set(['videoWithContextRenderer', 'compactVideoRenderer', 'videoCardRenderer', 'videoRenderer', 'gridVideoRenderer', 'playlistVideoRenderer', 'playlistPanelVideoRenderer']);
-const SHELVES = new Set(['shelfRenderer', 'richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel', 'horizontalShelfViewModel', 'horizontalCardListRenderer', 'verticalListRenderer', 'itemSectionRenderer', 'expandedShelfContentsRenderer']);
+const SHELVES = new Set(['shelfRenderer', 'richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel', 'horizontalShelfViewModel', 'horizontalCardListRenderer', 'verticalListRenderer', 'itemSectionRenderer', 'expandedShelfContentsRenderer', 'multiPageMenuNotificationSectionRenderer']);
 /** Parts of a page that say nothing about the rows beside them. */
 const SKIP = new Set(['menu', 'header', 'frameworkUpdates', 'trackingParams', 'responseContext', 'commandContext', 'onTap', 'navigationEndpoint', 'subMenu', 'actionMenu', 'engagementPanels', 'richThumbnail', 'inlinePlaybackEndpoint', 'metadata']);
 
@@ -237,6 +247,7 @@ class Reader {
       case 'backstagePostRenderer': case 'sharedPostRenderer': return this.push(post(it.originalPost?.backstagePostRenderer ?? it));
       case 'commentThreadRenderer': return this.push(comment(it.comment?.commentRenderer, it));
       case 'commentRenderer': return this.push(comment(it));
+      case 'notificationRenderer': return this.push(notice(it));
       case 'continuationItemRenderer': this.more = true; return;
       // YouTube also uses this name for reading the same rows again.
       case 'continuations': this.more ||= Array.isArray(it) && it.some(one => !one?.reloadContinuationData); return;

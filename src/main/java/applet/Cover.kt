@@ -37,10 +37,6 @@ fun Cover(app: App) {
                 if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
                 Others(app, state.person)
             }
-            is State.Expired -> Middle("Signed out", "YouTube asks ${state.person.name.ifEmpty { "this account" }} to sign in again.") {
-                Action("Sign in again", tone = Tone.MAIN) { app.signInAgain() }
-                Others(app, state.person)
-            }
             is State.Broken -> Middle("YouTube didn't open", "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
                 Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH) { app.retry() }
                 if (state.person == Person.GUEST) Action("Sign in") { app.add() }

@@ -25,7 +25,7 @@ import kotlinx.coroutines.delay
 // What stands where content is missing, late or not to be had.
 
 /** A small picture beside the words of an empty page. */
-enum class Art { ARCH, PEAK, STILL, DUNES, BLOOM }
+enum class Art { ARCH, PEAK, STILL, DUNES, BLOOM, ORBIT }
 
 @Composable
 fun Artwork(art: Art, modifier: Modifier = Modifier) {
@@ -72,6 +72,12 @@ private fun DrawScope.draw(art: Art, tones: List<Color>) {
         Art.BLOOM -> {
             for (i in 0..9) rotate(i * 36f, Offset(100f, 100f)) { drawOval(tones[1 + i % 3], Offset(85f, 14f), Size(30f, 88f), .85f) }
             drawCircle(tones[4], 17f, Offset(100f, 100f))
+        }
+        Art.ORBIT -> {
+            val sun = Offset(123f, 99f)
+            drawCircle(tones[3], 26f, sun)
+            for (ring in listOf(41f, 57f, 73f)) drawCircle(tones[3], ring, sun, style = androidx.compose.ui.graphics.drawscope.Stroke(2f))
+            drawCircle(tones[4], 9f, Offset(173f, 49f))
         }
     }
 }

@@ -30,7 +30,6 @@ sealed interface State {
     data class Opening(val person: Person) : State
     data class SigningIn(val person: Person, val refused: Boolean = false) : State
     data class Open(val desk: Desk) : State
-    data class Expired(val person: Person) : State
     data class Broken(val person: Person) : State
 }
 
@@ -81,6 +80,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     var checking by mutableStateOf(false)
         private set
     var told by mutableStateOf<Told?>(null)
+    /** The account that Google signed out, while a guest watches in its place. It stays the one that opens at the next start. */
+    var signedOut by mutableStateOf<Person?>(null)
+        private set
     private val albums = HashMap<String, Images>()
     /** The picture of an account shows while another one is open, so it is kept apart from the pictures of both. */
     fun album(person: Person) = albums.getOrPut(person.handle) { Images(activity.cacheDir, face(person.handle), scope) }
@@ -135,7 +137,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun switch(person: Person) {
         if (person.handle != live?.person?.handle || state !is State.Open) leave {
             // It may have been removed while the last change was finished.
-            if (person.guest || people.all.any { it.handle == person.handle }) { people.current = person; enter(person) }
+            if (person.guest || people.all.any { it.handle == person.handle }) { people.current = person; signedOut = null; enter(person) }
         } else leaving?.cancel()
     }
 
@@ -152,6 +154,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
     fun retry() = enter(live?.person ?: people.current)
+    /** Watching goes on as a guest. Nothing of the account shows until it is proven again. */
+    private fun expired(person: Person) { enter(Person.GUEST); signedOut = person }
+    /** Signs in again to an account that Google signed out. */
+    fun renew(person: Person) = leave { before = person; enter(person, adding = true) }
     /** Google's page opens in a session that has shown nobody's things yet. */
     fun signInAgain() {
         val now = live
@@ -193,6 +199,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         owners(person.handle).singleOrNull()?.let { wear(Theme.named(activity.getSharedPreferences(settings(it, person.handle), Context.MODE_PRIVATE).getString("theme", null))) }
         checking = false
         told = null
+        if (!person.guest) signedOut = null
         val last = live
         live = null
         last?.scope?.cancel()
@@ -267,7 +274,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             tell("Incognito closed because the browser signed in")
             return
         }
-        if (phase == "guest" && !now.person.guest) { if (desk != null) { desk?.close(); told = null; checking = false; state = State.Expired(now.person) } }
+        if (phase == "guest" && !now.person.guest) { if (desk != null) expired(now.person) }
         else if (held != null) admit(now, held.owner)
     }
 
@@ -279,7 +286,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val phase = patient(now) { now.phase.first { it != "pending" } }
         if (live !== now || now.over) return
         if (phase == "guest" && !now.person.guest) {
-            if (adding) { state = State.SigningIn(now.person); signIn(now) } else state = State.Expired(now.person)
+            if (adding) { state = State.SigningIn(now.person); signIn(now) } else expired(now.person)
             return
         }
         // [judge] opens the desk as soon as the proof is there.
@@ -384,7 +391,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = now.phase.first { it != "pending" } }
         if (live !== now) return
         if (phase == "ready") { owner(now.main); now.session.flushProfile(); return }
-        if (people.all.none { it.handle == now.person.handle }) enter(before) else state = State.Expired(now.person)
+        if (people.all.none { it.handle == now.person.handle }) enter(before) else expired(now.person)
     }
 
     /** Opens the things of the proven account. The same account keeps what it had open. */

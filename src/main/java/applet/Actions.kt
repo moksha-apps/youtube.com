@@ -2,7 +2,6 @@ package applet
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.FailureCode
@@ -172,6 +171,7 @@ class Actions(private val desk: Desk) {
             if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = held
             if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
             if (result != Outcome.DONE) tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word")
+            else if (key.startsWith("subscribed ") && held == "true") tell("Subscribed. You'll get some notifications.", "Change") { changeSubscription(target) }
             if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
                 "like" -> desk.changed("/playlist?list=LL")
                 "subscribed" -> desk.changed("/feed/subscriptions", "/feed/channels")
@@ -180,6 +180,8 @@ class Actions(private val desk: Desk) {
             }
         }
     }
+
+    private fun changeSubscription(channel: String) { desk.sheet = Sheets.Subscription(channel, true, "/channel/$channel", "", "") }
 
     /** Waits until the website's own button is there. */
     private suspend fun able(id: String, channel: String = "") = withTimeoutOrNull(12_000) {
