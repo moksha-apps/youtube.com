@@ -24,7 +24,8 @@ const laidOut = (element: Element) => { const box = element.getBoundingClientRec
 export const button = (label: RegExp, root: ParentNode = document) =>
   [...root.querySelectorAll<HTMLElement>('button[aria-label]')].find(one => label.test(one.getAttribute('aria-label')!) && laidOut(one)) ?? null;
 
-const pressed = (element: Element | null) => element?.getAttribute('aria-pressed') === 'true';
+/** Null when the button does not say. That is never taken for off. */
+const pressed = (element: Element | null) => ({ true: true, false: false } as Record<string, boolean>)[element?.getAttribute('aria-pressed') ?? ''] ?? null;
 
 /** The hidden page is covered, so a press does not wait for the element to be in view. */
 const click = (target: { css: string }, timeoutMs = 0) => ({ op: 'click' as const, target, force: true, timeoutMs });
@@ -70,7 +71,11 @@ const own = (part: Element | null, css: string) => {
 };
 const likeButton = (id: string) => own(partOf(id), 'like-button-view-model button');
 const dislikeButton = (id: string) => own(partOf(id), 'dislike-button-view-model button');
-const taste = (id: string) => pressed(likeButton(id)) ? 'like' : pressed(dislikeButton(id)) ? 'dislike' : 'none';
+/** How the account rates the open video. Null unless both buttons say so and agree. */
+const taste = (id: string) => {
+  const [like, dislike] = [pressed(likeButton(id)), pressed(dislikeButton(id))];
+  return like === null || dislike === null || like && dislike ? null : like ? 'like' : dislike ? 'dislike' : 'none';
+};
 
 /** Two channels can have one name, so the button has to be drawn for this channel's id. */
 const follow = (id: string, channel: string, label: RegExp) => {
@@ -82,7 +87,7 @@ const leave = (id: string, channel: string) => follow(id, channel, /^(unsubscrib
 
 export const commandControls = {
   /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
-  able: ({ id, channel }: { id: string; channel?: string }) => ({ ready: !!(channel ? join(id, channel) ?? leave(id, channel) : likeButton(id)) }),
+  able: ({ id, channel }: { id: string; channel?: string }) => ({ ready: !!(channel ? join(id, channel) ?? leave(id, channel) : taste(id)) }),
   /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
   carried: ({ id }: { id: string }) => ({ done: carried(id) }),
 } satisfies Record<string, Control>;
@@ -99,12 +104,12 @@ export const commands: Record<string, Command<any>> = {
   /** `to` is `like`, `dislike` or `none`. */
   setLike: (_, args: Call & { id: string; to: string }) => {
     if (current() !== args.id) throw new Error('Another video is open');
-    if (!likeButton(args.id)) throw new Error('The button is not on the page');
     const now = taste(args.id);
+    if (!now) throw new Error('The rating is not known');
     if (now === args.to) return already(args);
     const target = args.to === 'like' || args.to === 'none' && now === 'like' ? likeButton : dislikeButton;
     const kinds = args.to === 'like' ? /^like\/like$/ : args.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/;
-    return once(args, () => target(args.id), kinds, [['videoId', args.id]], async () => {
+    return once(args, () => taste(args.id) === now ? target(args.id) : null, kinds, [['videoId', args.id]], async () => {
       const now = await videoNow(args.id);
       return !!now && ({ LIKE: 'like', DISLIKE: 'dislike', INDIFFERENT: 'none' } as Record<string, string>)[now.like] === args.to;
     });
@@ -114,9 +119,11 @@ export const commands: Record<string, Command<any>> = {
   setSaved: (_, args: Call & { id: string; list: string; on: boolean }) => {
     const row = rowOf(args.id, args.list);
     if (!row) throw new Error('The playlist is not on the page');
+    if (row.on === null) throw new Error('The page does not say whether the video is there');
     if (row.on === args.on) return already(args);
     if (!args.on && row.fixed) throw new Error('This part of the website only adds');
-    return once(args, () => rowOf(args.id, args.list)?.element ?? null, /^browse\/edit_playlist$/, [['playlistId', args.list], [args.on ? 'addedVideoId' : 'removedVideoId', args.id]]);
+    const find = () => { const now = rowOf(args.id, args.list); return now?.on === !args.on ? now.element : null; };
+    return once(args, find, /^browse\/edit_playlist$/, [['playlistId', args.list], [args.on ? 'addedVideoId' : 'removedVideoId', args.id]]);
   },
 
   /** The same from the channel's own page. There the button of a followed channel opens a menu. */
@@ -136,8 +143,10 @@ export const commands: Record<string, Command<any>> = {
     const here = () => keeping(args.path, args.list);
     const found = here();
     if (!found) throw new Error('The button is not on the page');
-    if (pressed(found) === args.on) return already(args);
-    return once(args, here, args.on ? /^like\/like$/ : /^like\/removelike$/, [['playlistId', args.list]],
+    const now = pressed(found);
+    if (now === null) throw new Error('The page does not say whether the playlist is kept');
+    if (now === args.on) return already(args);
+    return once(args, () => pressed(here()) === now ? here() : null, args.on ? /^like\/like$/ : /^like\/removelike$/, [['playlistId', args.list]],
       async () => { const head = await headNow(args.path); return head?.id === args.list && head.state === (args.on ? 'on' : 'off'); });
   },
 

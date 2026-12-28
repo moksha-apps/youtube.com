@@ -1,7 +1,9 @@
+import { ownerId } from './identity.ts';
 import type { Json } from './values.ts';
 
-/** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to. */
-export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json }
+/** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to.
+ * `owner` is whose page asked. An answer that comes after the page went to somebody else belongs to neither. */
+export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json; owner?: string | null }
 
 function operation(address: string) {
   try {
@@ -45,6 +47,7 @@ export function listen(take: (answer: Answer) => void) {
     const kind = operation(address);
     if (!kind || !READS.test(kind) && !WRITES.test(kind)) return own.call(window, input, init);
     const sentAt = Date.now();
+    const owner = ownerId();
     const path = location.pathname + location.search;
     const asked = WRITES.test(kind) ? question(input instanceof Request ? input.clone() : null, init?.body) : Promise.resolve(null);
     const reply = own.call(window, input, init);
@@ -59,7 +62,7 @@ export function listen(take: (answer: Answer) => void) {
         body = [body].flat().find(part => part?.watchNextResponse)?.watchNextResponse ?? null;
         what = 'next';
       }
-      try { take({ kind: what, status: response.status, body, sentAt, path, asked: await asked }); }
+      try { take({ kind: what, status: response.status, body, sentAt, path, asked: await asked, owner }); }
       catch { console.warn('YouTube: an answer did not read'); }
     }, () => { /* The website sees its own failure. */ });
     return reply;
@@ -75,12 +78,13 @@ function pages(take: (answer: Answer) => void) {
     const address = new URL(String(given[1]), document.baseURI);
     address.hash = '';
     const requested = address.href;
+    const owner = ownerId();
     if (address.origin === location.origin && address.pathname === '/complete/search') {
       const sentAt = Date.now();
       this.addEventListener('load', () => {
         if (this.responseURL !== requested) return;
         // The answer is a call with a list in it.
-        try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null }); }
+        try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null, owner }); }
         catch { console.warn('YouTube: suggestions did not read'); }
       }, { once: true });
     }
@@ -94,7 +98,7 @@ function pages(take: (answer: Answer) => void) {
           const parts: Json[] = Array.isArray(reply) ? reply : [reply];
           // The reply also holds a token of the website. Only the page's data is taken from it.
           const body = parts.find(part => part?.response)?.response;
-          if (body) take({ kind: 'page', status: this.status, body, sentAt, path: address.pathname + address.search, asked: null });
+          if (body) take({ kind: 'page', status: this.status, body, sentAt, path: address.pathname + address.search, asked: null, owner });
         } catch { console.warn('YouTube: a page did not read'); }
       }, { once: true });
     }

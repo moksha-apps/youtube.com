@@ -55,7 +55,7 @@ class Actions(private val desk: Desk) {
         while (wishes.keys.any { it.startsWith("saved $id.") }) delay(200)
         menus.getValue(PLAYER).withLock {
             // A list that was just asked for may still be on its way.
-            for (turn in 1..8) {
+            for (turn in 1..20) {
                 if ((desk.sheet as? Sheets.Save)?.id == id || desk.around.tell("savesDone")?.optBoolean("done") != false) break
                 delay(250)
             }

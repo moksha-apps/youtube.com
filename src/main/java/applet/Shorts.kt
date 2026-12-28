@@ -181,11 +181,11 @@ private fun Fine(glyph: Glyph, text: String, tint: Color, name: String, press: (
 private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     val player = desk.player
     val value = player.told
-    val told = player.vote
-    val vote = desk.actions.chosen["like ${player.id}"] ?: told
-    fun turn(to: String) = desk.actions.like(player.id, told, if (vote == to) "none" else to)
-    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", value != null) { turn("like") }
-    Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", value != null) { turn("dislike") }
+    val told = desk.vote(value)
+    val vote = if (told == null) "none" else desk.actions.chosen["like ${player.id}"] ?: told
+    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to)
+    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null) { turn("like") }
+    Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
     Side(Glyph.SAVE, "Save", "Save") {
         if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() } else desk.sheet = Sheets.Save(player.id)

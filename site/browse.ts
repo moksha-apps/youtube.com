@@ -8,8 +8,11 @@ import { listIn, source, type Json } from './values.ts';
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const here = () => location.pathname + location.search;
 
-/** Which list each address of the website fills. */
-const names = new Map<string, string>();
+/** Which list each address of the website fills, and since when. An answer to a question from before that is not for it. */
+const names = new Map<string, { key: string; since: number }>();
+const name = (path: string, key: string) => { if (names.get(path)?.key !== key) names.set(path, { key, since: Date.now() }); };
+/** When each list last began anew. Next rows that were asked for earlier follow the old ones. */
+const begun = new Map<string, number>();
 /** What each page said about itself, and the filter that is in use on it. */
 const facts = new Map<string, Json>();
 const filters = new Map<string, string>();
@@ -23,6 +26,7 @@ function publish(key: string, page: Page) {
   facts.set(key, { head, chips, tabs, searchFilters: options });
   filters.delete(key);
   replaced.delete(key);
+  begun.set(key, Date.now());
   info(`page:${key}`, facts.get(key));
   accept(key, page.rows, page.more, false);
 }
@@ -75,7 +79,7 @@ async function more(key: string, path: string) {
   // The page has let go of what it knew about this list, and next rows alone would lose the first ones.
   if (!holds(key)) return load(key, path);
   const before = replies(key);
-  names.set(path, key);
+  name(path, key);
   const moved = here() !== path;
   go(path);
   // After a move the website reads the page first.
@@ -103,7 +107,7 @@ const chipIn = (text: string) => [...document.querySelectorAll<HTMLElement>('chi
 /** Presses one of the website's own filters. */
 async function chip(key: string, path: string, { text }: Json) {
   const before = replies(key);
-  names.set(path, key);
+  name(path, key);
   go(path);
   const until = Date.now() + 12_000;
   while (!chipIn(text) && Date.now() < until) await wait(100);
@@ -123,9 +127,10 @@ async function chip(key: string, path: string, { text }: Json) {
 
 /** An answer to the page's own request for rows. */
 export function took(answer: Answer) {
-  const key = names.get(answer.path);
+  const { key, since } = names.get(answer.path) ?? { key: '', since: 0 };
   // The first rows of a list came with [load]. The website reads them again when it moves there.
   if (answer.kind === 'page' || !key || !holds(key) || answer.path !== here()) return;
+  if (answer.sentAt < since || answer.sentAt < (begun.get(key) ?? 0)) return;
   if (answer.status !== 200 || !answer.body) return reject(key, answer.status === 429 ? 'limit' : 'failed');
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
@@ -174,9 +179,11 @@ export function suggested({ status, body }: Answer) {
 
 /** Asks for the About panel of a channel with the question its page holds for that. */
 async function describe(channel: string, token: string) {
+  const owner = ownerId();
   const context = (window as Json).ytcfg?.get?.('INNERTUBE_CONTEXT');
   const reply = await direct('/youtubei/v1/browse?prettyPrint=false', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, continuation: token }) });
-  info(`about:${channel}`, reply.ok && readAbout(await reply.json()) || { failed: true });
+  const said = reply.ok ? readAbout(await reply.json()) : null;
+  if (ownerId() === owner) info(`about:${channel}`, said || { failed: true });
 }
 
 const running = new Set<string>();
@@ -198,7 +205,7 @@ export const lists = {
   first: ({ key }: { key: string }) => {
     const data = (window as Json).ytInitialData;
     if (here() !== '/' || !ownerId() || !data?.contents) return { started: false };
-    names.set('/', key);
+    name('/', key);
     publish(key, readPage(data, key));
     return { started: true };
   },

@@ -149,9 +149,10 @@ private fun Desk.shareHere() {
 @Composable
 private fun Votes(desk: Desk, value: JSONObject?) {
     val id = desk.player.id
-    val told = when (value?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
-    val vote = desk.actions.chosen["like $id"] ?: told
-    val quiet = if (value == null) colors.onDisabled else ink
+    val told = if (value == null) null else desk.vote(value)
+    // A rating that is not known is shown as none, but it cannot be pressed.
+    val vote = if (told == null) "none" else desk.actions.chosen["like $id"] ?: told
+    val quiet = if (told == null) colors.onDisabled else ink
     Row(Modifier.height(44.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner), verticalAlignment = Alignment.CenterVertically) {
         val liked = vote == "like"
         val tint = if (liked) onSurfaceAccent else quiet

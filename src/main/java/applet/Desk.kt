@@ -241,13 +241,6 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     private val myself = feeds.info("me")
     val me: String get() = myself.value?.optString("owner").orEmpty()
 
-    var tab by mutableStateOf(Tab.HOME)
-        private set
-    private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
-    private val roots = mapOf(Tab.HOME to Place.Page("/"), Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
-    val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
-    val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
-    /** Whether this is the page a tab starts with. */
     /**
      * Whether it is proven at this moment that this account's own page is open. What belongs to the account shows and
      * answers only then. Reading it in a screen draws that screen again as soon as it changes.
@@ -260,6 +253,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** The name and picture of this very channel. Until YouTube has said them it has none, whatever the profile was called before. */
     val face: Person get() = live.person.let { now -> if (now.guest) now else app.people.all.find { it.handle == now.handle && it.owner == owner } ?: Person(now.handle) }
 
+    var tab by mutableStateOf(Tab.HOME)
+        private set
+    private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
+    private val roots = mapOf(Tab.HOME to Place.Page("/"), Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
+    val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
+    val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
+    /** Whether this is the page a tab starts with. */
     fun root(place: Place) = roots.values.any { it === place }
     /** The open page and where it lies. */
     val spot get() = Spot(place, tab, stacks.getValue(tab).size)

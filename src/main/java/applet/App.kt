@@ -258,10 +258,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Opens a session and stays with it. A phone that is only slow to start its browser gets a few more tries before the person is asked. */
     private suspend fun connect(person: Person, adding: Boolean) {
         var pause = 500L
+        var tries = 0
         while (true) {
             var opened: Session? = null
             try {
-        var tries = 0
                 opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
                 val session = opened
                 val now = Live(session, person, scope)
@@ -269,10 +269,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 session.onSignal { signal -> now.scope.launch { react(now, signal) } }
                 stand().hold(now)
                 now.scope.launch { session.follow(MAIN, "session") { now.phase.value = it.optString("phase", "pending") } }
+                now.scope.launch { now.playing.held.collect { if (it != null) match(now, it) } }
                 now.scope.launch { settle(now, adding) }
                 now.scope.launch { combine(now.main.held, now.phase) { held, phase -> held to phase }.collect { (held, phase) -> judge(now, held, phase) } }
                 session.failure.collect {
-                now.scope.launch { now.playing.held.collect { if (it != null) match(now, it) } }
                     if (it != null) {
                         Log.w("applet", "session ended ${it.code}")
                         if (it.code in slow && !now.admitted && !now.asked && !now.over) throw it
@@ -306,9 +306,6 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         state = State.Broken(now.person)
     }
 
-    /** An account that YouTube signed out is not shown as a guest under its own name. */
-    private fun judge(now: Live, held: Held?, phase: String) {
-        if (live !== now || now.over || phase == "pending") return
     /** Both pages share one browser, so a player that belongs to somebody else means that this account is not there any more. */
     private fun match(now: Live, held: Held) {
         val owner = desk?.owner ?: return
@@ -317,6 +314,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (SystemClock.elapsedRealtime() - now.since < 10_000) broken(now) else enter(now.person)
     }
 
+    /** An account that YouTube signed out is not shown as a guest under its own name. */
+    private fun judge(now: Live, held: Held?, phase: String) {
+        if (live !== now || now.over || phase == "pending") return
         if (now.person.privateViewing && phase == "ready") {
             now.over = true
             enter(people.current)
@@ -361,10 +361,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             found = withTimeoutOrNull(wait) { ready() }
             if (found == null) { reload(now); left--; wait *= 2 }
         }
+        if (found == null) found = ready()
         back.cancel()
         found
     }
-        if (found == null) found = ready()
 
     /** Loads the first page again, unless the person has the website in front or the applet is out of sight. */
     private suspend fun reload(now: Live) {
@@ -431,10 +431,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Back from Google's pages. The person has signed in, or has changed their mind. */
     private suspend fun returned(now: Live) {
         now.asked = false
+        if (live === now && !now.over && desk == null) state = State.Opening(now.person)
         delay(400)
         var phase = now.phase.first { it != "pending" }
         // The page that was there before still says nobody is signed in, until the new one has loaded.
-        if (live === now && !now.over && desk == null) state = State.Opening(now.person)
         for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = now.phase.first { it != "pending" } }
         if (live !== now || now.over) return
         if (phase == "ready") {
@@ -463,10 +463,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val scopes = owners(person.handle)
         if (owner !in scopes) store.edit().putStringSet("owners ${person.handle}", scopes + owner).commit()
         if (!now.guest && !person.guest) { if (people.all.none { it.handle == person.handle }) people.keep(person); people.current = person }
+        attempt = Attempt(person, false)
         now.admitted = true
         val next = Desk(this, now, owner, activity)
         checking = false
-        attempt = Attempt(person, false)
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
         if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it", open = true) { add() }
@@ -571,8 +571,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         /** What a slow phone or a slow network causes, and time cures. */
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
+        private const val TRIES = 5
         /** Once in each process. */
         private var first = true
     }
-        private const val TRIES = 5
 }

@@ -338,7 +338,7 @@ export function pageHead(data: Json): Json | null {
     const keep = all(page.actions, 'toggleButtonViewModel').find(one => /LIBRARY/.test(find(one.defaultButtonViewModel, 'iconName') ?? ''));
     return trim({
       kind: 'playlist', id: plays, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')),
-      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true, state: onOff(keep?.isToggled),
+      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, state: onOff(keep?.isToggled),
     });
   }
   // A sound has the picture of the Short it came from, and its maker beside that.

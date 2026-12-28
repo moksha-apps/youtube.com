@@ -33,6 +33,7 @@ function start(page: PageRuntime) {
   tidyAddress();
   connect(page, onScreen);
   listen(answer => {
+    if (!answer.owner || answer.owner !== ownerId()) return;
     settle(answer);
     if (answer.kind === 'suggest') return suggested(answer);
     took(answer);
@@ -55,12 +56,6 @@ function start(page: PageRuntime) {
   page.onDocument(look);
 }
 
-/** Whether the website's own chat of this video is there to read. */
-const drawn = ({ id }: { id: string }) => ({
-  ready: location.pathname === '/live_chat' && new URLSearchParams(location.search).get('v') === id
-    && !!document.querySelector('yt-live-chat-text-message-renderer, yt-live-chat-message-renderer, yt-live-chat-viewer-engagement-message-renderer'),
-});
-
 export default definePageModule({
   start,
   readers: {
@@ -76,7 +71,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { drawn, ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls },
+  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

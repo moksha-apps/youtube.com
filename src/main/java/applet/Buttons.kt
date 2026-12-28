@@ -223,11 +223,12 @@ internal fun Pick(text: String, on: Boolean, detail: String = "", enabled: Boole
 
 /** One of several choices that hold together. */
 @Composable
-internal fun Tick(text: String, on: Boolean, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Marked(text, on, detail, enabled, Role.Checkbox, press) { CheckMark(on) }
+/** With an unknown state it says so and cannot be pressed. */
+internal fun Tick(text: String, on: Boolean?, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Marked(text, on, detail, enabled && on != null, Role.Checkbox, press) { if (on != null) CheckMark(on) }
 
 @Composable
-private fun Marked(text: String, on: Boolean, detail: String, enabled: Boolean, role: Role, press: () -> Unit, mark: @Composable () -> Unit) = Column(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = role, onClick = press).semantics { if (role == Role.Checkbox) toggleableState = ToggleableState(on) else selected = on }
+private fun Marked(text: String, on: Boolean?, detail: String, enabled: Boolean, role: Role, press: () -> Unit, mark: @Composable () -> Unit) = Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = role, onClick = press).semantics { if (role == Role.Checkbox) toggleableState = if (on == null) ToggleableState.Indeterminate else ToggleableState(on) else selected = on == true }
         .heightIn(min = 52.dp).padding(horizontal = Gutter, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             Label(text, size = 15, color = if (enabled) ink else colors.onDisabled, weight = FontWeight.Medium)

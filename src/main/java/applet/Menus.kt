@@ -139,9 +139,12 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     if (sheet.page.kept) Line(Glyph.HIDE, "Hide unavailable videos", on = sheet.page.tidy) { sheet.page.tidy = !sheet.page.tidy }
     if (canSharePlaylist(id, head.optString("privacy"), head.optBoolean("keepable"))) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/playlist?list=$id", name) }
     if (head.optBoolean("keepable")) {
-        val now = head.optBoolean("kept")
-        val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
-        Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, path) }
+        val now = when (head.optString("state")) { "on" -> true; "off" -> false; else -> null }
+        if (now == null || !desk.proven) Line(Glyph.SAVE, "Save to your playlists", "YouTube does not say whether it is there", enabled = false) {}
+        else {
+            val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
+            Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, path) }
+        }
     }
     if (videos.isNotEmpty()) {
         Line(Glyph.QUEUE, "Add all to queue") { leave(); desk.player.editQueue { addAll(videos) }; desk.app.tell("${videos.size} added to queue") }
