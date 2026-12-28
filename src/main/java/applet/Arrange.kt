@@ -64,7 +64,7 @@ internal fun ArrangeScreen(desk: Desk, draft: Place.Arrange, room: PaddingValues
                     if (review) {
                         IconButton(Glyph.PREVIOUS, "Move $title up", Modifier.rotate(90f), enabled = index > 0) { draft.move(video.key, -1) }
                         IconButton(Glyph.NEXT, "Move $title down", Modifier.rotate(90f), enabled = index < chosen.lastIndex) { draft.move(video.key, 1) }
-                        IconButton(Glyph.REMOVE, "Remove $title from selection") { draft.toggle(video.key) }
+                        IconButton(Glyph.DELETE, "Remove $title from selection") { draft.toggle(video.key) }
                     }
                 }
             }

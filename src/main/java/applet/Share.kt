@@ -2,7 +2,6 @@ package applet
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
@@ -140,7 +139,7 @@ private fun ShareField(label: String, value: String, limit: Int, counter: String
             if (counter != null) Label(counter, size = 12, color = muted)
         }
         BasicTextField(value, { if (it.length <= limit && it.none(Char::isISOControl)) change(it) },
-            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp).background(surface, RoundedCornerShape(10.dp))
+            Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(top = 4.dp).background(surface, Corner)
                 .semantics { contentDescription = label }.padding(12.dp),
             singleLine = true, keyboardOptions = keyboard, textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans),
             cursorBrush = SolidColor(onSurfaceAccent))

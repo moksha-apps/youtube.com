@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -105,7 +104,7 @@ private fun BoxScope.Screens(desk: Desk) {
 @Composable
 private fun CreateButton(modifier: Modifier, press: () -> Unit) {
     val gold = colors.highlight
-    val shape = RoundedCornerShape(18.dp)
+    val shape = Corner
     Box(modifier.size(56.dp).clip(shape).background(Brush.verticalGradient(listOf(lerp(gold, Color.White, .12f), lerp(gold, Color.Black, .12f))))
         .border(1.dp, lerp(gold, Color.Black, .22f).copy(alpha = .5f), shape)
         .clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Create" }, Alignment.Center) {
@@ -181,7 +180,7 @@ private fun TabBar(desk: Desk, modifier: Modifier) {
                 Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }) {
                     // A slim marker along the top edge calls out the open tab.
                     if (on) Spacer(Modifier.align(Alignment.TopCenter).padding(top = 1.dp).size(32.dp, 3.dp)
-                        .background(if (black) Color.White else onSurfaceAccent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
+                        .background(if (black) Color.White else onSurfaceAccent, Corner))
                     Column(Modifier.align(Alignment.Center), Arrangement.Center, Alignment.CenterHorizontally) {
                         Icon(tab.glyph, color = tint)
                         Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
@@ -235,10 +234,10 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
     // Over a full screen it stays clear of the time and the bar to seek with.
     val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp
     AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + lift), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
-        Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)
             val action = last?.action.orEmpty()
-            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { val message = last; if (message != null && app.told === message) { app.told = null; message.run() } }.padding(horizontal = 12.dp), Alignment.Center) {
+            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) { val message = last; if (message != null && app.told === message) { app.told = null; message.run() } }.padding(horizontal = 12.dp), Alignment.Center) {
                 Label(action, size = 14, color = colors.highlight.takeIf { !colors.dark } ?: colors.accent.let { MokshaLight.accent }, weight = FontWeight.Bold)
             }
         }
@@ -290,7 +289,7 @@ private fun BrowserSettings(app: App) {
 }
 
 @Composable
-private fun Middle(title: String, detail: String, actions: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) { Blank(title, detail, actions) }
+private fun Middle(title: String, detail: String, actions: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) { Blank(title, detail, actions = actions) }
 
 @Composable
 private fun Others(app: App, person: Person) {

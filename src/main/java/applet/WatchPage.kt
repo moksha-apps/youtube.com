@@ -9,7 +9,6 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -195,8 +194,8 @@ private fun BroadcastStatus(desk: Desk) {
 private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 4.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
     val it = value?.optJSONObject("owner")
     val who = it?.let(Read::owner) ?: desk.player.seed?.by ?: Who(desk.player.by, "", "")
-    Row(Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).clickable(enabled = who.path.isNotEmpty(), role = Role.Button) { desk.follow(who.path, who.name) }, verticalAlignment = Alignment.CenterVertically) {
-        Picture(who.avatar, 128, Modifier.size(40.dp), CircleShape)
+    Row(Modifier.weight(1f).clip(Corner).clickable(enabled = who.path.isNotEmpty(), role = Role.Button) { desk.follow(who.path, who.name) }, verticalAlignment = Alignment.CenterVertically) {
+        Picture(who.avatar, 128, Modifier.size(40.dp), Corner)
         Column(Modifier.padding(horizontal = 12.dp)) { Label(who.name, size = 15, weight = FontWeight.Medium, lines = 1); Label(it?.optString("subscribers").orEmpty(), size = 12, color = muted, lines = 1) }
     }
     if (it != null && who.id.isNotEmpty()) Follow(desk, who.id, it.optBoolean("subscribed"))
@@ -236,7 +235,7 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
 
 @Composable
 internal fun Pill(glyph: Glyph, text: String, on: Boolean = false, enabled: Boolean = true, name: String = text, press: () -> Unit) =
-    Row(Modifier.height(44.dp).clip(RoundedCornerShape(14.dp)).background(if (on) accent else surface).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics { contentDescription = name; if (on) selected = true }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(44.dp).clip(Corner).background(if (on) accent else surface).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics { contentDescription = name; if (on) selected = true }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         val tint = if (!enabled) colors.onDisabled else if (on) onAccent else ink
         Icon(glyph, color = tint, size = 20.dp)
         if (text.isNotEmpty()) Label(text, Modifier.padding(start = 8.dp), 14, tint, FontWeight.Medium, 1)
@@ -252,7 +251,7 @@ private fun Talk(desk: Desk, value: JSONObject?) = Column {
 
 @Composable
 private fun TalkRow(name: String, count: String = "", remark: String = "", press: () -> Unit) =
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp))
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Corner).background(card).border(1.dp, line, Corner)
         .clickable(role = Role.Button, onClick = press).padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
         Icon(Glyph.COMMENT, color = muted, size = 20.dp)
         Column(Modifier.padding(horizontal = 12.dp).weight(1f)) {
@@ -264,7 +263,7 @@ private fun TalkRow(name: String, count: String = "", remark: String = "", press
     }
 
 @Composable
-private fun UpNext(desk: Desk) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(14.dp)).background(card).border(1.dp, line, RoundedCornerShape(14.dp)).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun UpNext(desk: Desk) = Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(Corner).background(card).border(1.dp, line, Corner).clickable(role = Role.Button) { desk.player.panel = Panel.QUEUE }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
     val list = desk.player.activeList?.optString("title").orEmpty()
     val next = desk.player.next()
     Icon(Glyph.QUEUE, color = muted, size = 20.dp)
@@ -341,7 +340,7 @@ private fun Chapters(desk: Desk, value: JSONObject?) {
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
         itemsIndexed(all) { at, one ->
             Row(Modifier.fillMaxWidth().background(if (at == now) surface else Color.Transparent).clickable(role = Role.Button) { desk.player.seek(one.optDouble("at")) }.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Picture(one.optString("image"), 256, Modifier.width(112.dp).aspectRatio(16f / 9f), RoundedCornerShape(8.dp))
+                Picture(one.optString("image"), 256, Modifier.width(112.dp).aspectRatio(16f / 9f), Corner)
                 Column(Modifier.padding(start = 12.dp)) { Label(one.optString("title"), size = 14, weight = FontWeight.Medium, lines = 2); Label(one.optString("time"), size = 13, color = link) }
             }
         }
@@ -374,7 +373,7 @@ private fun Queue(desk: Desk) {
                     Action("Shuffle", tone = Tone.PLAIN, enabled = player.queue.size > 1) { player.editQueue { shuffle() } }
                     Action("Clear", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearQueue }
                 }
-                Line(Glyph.REPLAY, "Repeat queue", on = player.repeatQueue) { player.repeatQueue = !player.repeatQueue }
+                Line(Glyph.REFRESH, "Repeat queue", on = player.repeatQueue) { player.repeatQueue = !player.repeatQueue }
             }
             itemsIndexed(queue, { at, it -> "$at ${it.id}" }) { at, video ->
                 Row(Modifier.background(if (target == at) colors.highlight else Color.Transparent), verticalAlignment = Alignment.CenterVertically) {
@@ -404,7 +403,7 @@ private fun Queue(desk: Desk) {
                         }, Alignment.Center) { Icon(Glyph.LIST, color = muted, size = 20.dp) }
                     Box(Modifier.weight(1f)) { VideoRow(desk, video) { if (player.queue.getOrNull(at) == video) player.advance(at) } }
                     Column {
-                        IconButton(Glyph.REMOVE, "Take ${video.title} out", color = muted, size = 20.dp) { player.editQueue { if (getOrNull(at) == video) removeAt(at) } }
+                        IconButton(Glyph.DELETE, "Take ${video.title} out", color = muted, size = 20.dp) { player.editQueue { if (getOrNull(at) == video) removeAt(at) } }
                         if (at > 0) IconButton(Glyph.PREVIOUS, "Move ${video.title} up", Modifier.rotate(90f), muted, 20.dp) { player.editQueue { if (getOrNull(at) == video) add(at - 1, removeAt(at)) } }
                         if (at < player.queue.lastIndex) IconButton(Glyph.NEXT, "Move ${video.title} down", Modifier.rotate(90f), muted, 20.dp) {
                             player.editQueue { if (at < lastIndex && getOrNull(at) == video) add(at + 1, removeAt(at)) }

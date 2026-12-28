@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.ui.graphics.SolidColor
@@ -22,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.layout.layout
@@ -113,9 +114,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
             item("top", whole) { Spacer(Modifier.height(1.dp)) }
-            if (page.path == "/feed/subscriptions") item("channels", whole) { Group(modifier = Modifier.padding(horizontal = Gutter).padding(bottom = 12.dp)) { Line(Glyph.PERSON, "All your channels") { desk.open(Place.Page("/feed/channels", "Channels")) } } }
+            if (page.path == "/feed/subscriptions") item("channels", whole) { Group { Line(Glyph.PERSON, "All your channels") { desk.open(Place.Page("/feed/channels", "Channels")) } } }
             if (page.path == "/feed/history") item("history", whole) {
-                Line(Glyph.HISTORY, "Manage watch history", "Pause, resume or clear on YouTube") { desk.app.website(page.path, "Watch history") }
+                Line(Glyph.CLOCK, "Manage watch history", "Pause, resume or clear on YouTube") { desk.app.website(page.path, "Watch history") }
             }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             // A plain page has nothing to say but its title, and that is above it already.
@@ -260,7 +261,7 @@ private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean
             Chips(options.map { it to (it == page.filter) }) { page.filter = options[it]; top() }
         } else {
             BasicTextField(page.query, { page.query = it }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)
-                .background(surface, RoundedCornerShape(8.dp)).padding(14.dp).semantics { contentDescription = "Find in this list" },
+                .background(surface, Corner).padding(14.dp).semantics { contentDescription = "Find in this list" },
                 singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent),
                 decorationBox = { inner -> Box { if (page.query.isEmpty()) Label("Find in this list", color = muted); inner() } })
         }
@@ -307,7 +308,7 @@ private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Colum
         return@Column
     }
     Blank(when (page.path) { "/feed/subscriptions" -> "New videos from your channels"; else -> "Your history and playlists" }, "Sign in to see them here.") { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
-    if (page.path == "/feed/library") Group(modifier = Modifier.padding(horizontal = Gutter)) { Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) } }
+    if (page.path == "/feed/library") Group { Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) } }
 }
 
 @Composable
@@ -360,20 +361,10 @@ private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable () -> 
 /** A turning arc. While a finger pulls, it follows the finger. */
 @Composable
 fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = onSurfaceAccent, size: Dp = 28.dp) {
-    val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spinner")
+    val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, Motion.turning(), label = "spinner")
     Canvas(Modifier.size(size).semantics { contentDescription = "Loading" }) {
         val wide = 3.dp.toPx()
         drawArc(color, (turn?.value ?: part() * 200f) - 90f, 270f * part().coerceIn(.05f, 1f), false, Offset(wide / 2, wide / 2), Size(this.size.width - wide, this.size.height - wide), style = androidx.compose.ui.graphics.drawscope.Stroke(wide, cap = androidx.compose.ui.graphics.StrokeCap.Round))
-    }
-}
-
-@Composable
-fun Chips(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) = LazyRow(Modifier.fillMaxWidth().padding(vertical = 4.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-    itemsIndexed(all) { at, (text, on) ->
-        Box(Modifier.heightIn(min = 48.dp).clickable(remember { androidx.compose.foundation.interaction.MutableInteractionSource() }, null, role = Role.Tab) { if (!on) choose(at) }.semantics { selected = on }, Alignment.Center) {
-            val fill = if (!on) surface else if (colors.brand) accent else ink
-            Box(Modifier.height(34.dp).background(fill, RoundedCornerShape(10.dp)).padding(horizontal = 14.dp), Alignment.Center) { Label(text, size = 14, color = if (on) (if (colors.brand) onAccent else paper) else ink, weight = FontWeight.Medium, lines = 1) }
-        }
     }
 }
 
@@ -401,17 +392,17 @@ private fun TitleRow(title: String, open: (() -> Unit)?) = Row(Modifier.fillMaxW
 
 /** The picture of a video with its length and how much was watched. */
 @Composable
-fun Thumb(video: Video, modifier: Modifier, corner: Dp = 12.dp, width: Int = 480, preview: Boolean = false) = Box(modifier.aspectRatio(16f / 9f)) {
-    Picture(video.image, width, Modifier.fillMaxSize(), RoundedCornerShape(corner))
-    if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(RoundedCornerShape(corner)))
+fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: Boolean = false) = Box(modifier.aspectRatio(16f / 9f)) {
+    Picture(video.image, width, Modifier.fillMaxSize(), corner)
+    if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner))
     val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
     if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp), if (video.live) Color(0xFFC2121F) else Color(0xCC000000))
-    if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(3.dp).clip(CircleShape).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(accent)) }
+    if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(3.dp).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(accent)) }
 }
 
 @Composable
 internal fun Badge(text: String, modifier: Modifier = Modifier, back: Color = Color(0xCC000000)) =
-    Label(text, modifier.background(back, RoundedCornerShape(5.dp)).padding(horizontal = 5.dp, vertical = 1.dp), 12, Color.White, FontWeight.Medium, 1)
+    Label(text, modifier.background(back, Corner).padding(horizontal = 5.dp, vertical = 1.dp), 12, Color.White, FontWeight.Medium, 1)
 
 /** The first letter of a name, for when a picture is missing. */
 private fun initial(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "@"
@@ -422,7 +413,7 @@ private fun initial(name: String): String = name.trim().firstOrNull { it.isLette
  */
 @Composable
 fun Avatar(url: String, name: String, size: Dp, modifier: Modifier = Modifier, people: Boolean = false, label: String = "") {
-    val shape = if (people) CircleShape else RoundedCornerShape(size * .22f)
+    val shape = if (people) CircleShape else Corner
     if (url.isNotEmpty()) Picture(url, with(LocalDensity.current) { size.roundToPx() }, modifier.size(size), shape, label)
     else Box(modifier.size(size).clip(shape).background(accent).semantics { if (label.isNotEmpty()) contentDescription = label }, Alignment.Center) {
         Label(initial(name), size = (size.value * .42f).toInt().coerceAtLeast(10), color = onAccent, weight = FontWeight.Bold, lines = 1)
@@ -493,7 +484,7 @@ fun VideoCard(desk: Desk, video: Video) {
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from) }.padding(bottom = 18.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
             !video.upcoming && !video.unavailable && centered(desk, video)
-        Thumb(video, Modifier.fillMaxWidth(), corner = 0.dp, width = 720, preview = preview)
+        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = preview)
         Row(Modifier.padding(start = Gutter, top = 12.dp)) {
             Avatar(video.by.avatar, video.by.name, 38.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
@@ -511,7 +502,7 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from) }).padding(start = Gutter, top = 6.dp, bottom = 6.dp)) {
-        Thumb(video, Modifier.width(152.dp), 10.dp, 384)
+        Thumb(video, Modifier.width(152.dp), width = 384)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, weight = FontWeight.Medium, lines = 2)
             if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12, muted, lines = 1)
@@ -522,7 +513,7 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
 }
 
 @Composable
-fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Box(modifier.aspectRatio(9f / 16f).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
+fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Box(modifier.aspectRatio(9f / 16f).clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
     Picture(short.image, 360, Modifier.fillMaxSize())
     Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xD9000000)))).padding(start = 10.dp, end = 10.dp, top = 28.dp, bottom = 8.dp)) {
         Label(short.title, size = 13, color = Color.White, weight = FontWeight.Medium, lines = 2)
@@ -536,7 +527,7 @@ private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty())
 @Composable
 private fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(bottom = 18.dp)) {
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(16f / 9f)) {
-        Picture(list.image, 720, Modifier.fillMaxSize(), RoundedCornerShape(12.dp))
+        Picture(list.image, 720, Modifier.fillMaxSize(), Corner)
         Badge(list.count.ifEmpty { if (list.mix) "Mix" else "Playlist" }, Modifier.align(Alignment.BottomEnd).padding(8.dp))
     }
     Label(list.title, Modifier.padding(horizontal = Gutter).padding(top = 10.dp), 16, weight = FontWeight.Medium, lines = 2)
@@ -546,7 +537,7 @@ private fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWi
 @Composable
 fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(horizontal = Gutter, vertical = 6.dp)) {
     Box(Modifier.width(152.dp).aspectRatio(16f / 9f)) {
-        Picture(list.image, 384, Modifier.fillMaxSize(), RoundedCornerShape(10.dp))
+        Picture(list.image, 384, Modifier.fillMaxSize(), Corner)
         Badge(list.count.ifEmpty { if (list.mix) "Mix" else "Playlist" }, Modifier.align(Alignment.BottomEnd).padding(6.dp))
     }
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -579,7 +570,7 @@ private fun StripRow(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth().
                     Label(listOf(one.by.name, one.facts).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
                 }
                 is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { desk.show(one) }) {
-                    Box { Picture(one.image, 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(12.dp)); if (one.count.isNotEmpty()) Badge(one.count, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
+                    Box { Picture(one.image, 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), Corner); if (one.count.isNotEmpty()) Badge(one.count, Modifier.align(Alignment.BottomEnd).padding(6.dp)) }
                     Label(one.title, Modifier.padding(top = 8.dp), 14, weight = FontWeight.Medium, lines = 2)
                     one.lines.firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
                 }
@@ -617,19 +608,19 @@ internal fun Post.discussion(privateViewing: Boolean): PostLink? {
 }
 
 @Composable
-fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(card).border(1.dp, line, RoundedCornerShape(16.dp)).padding(bottom = 8.dp)) {
+fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(Corner).background(card).border(1.dp, line, Corner).padding(bottom = 8.dp)) {
     Row(Modifier.clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(post.by.avatar, 88, Modifier.size(36.dp), CircleShape)
+        Picture(post.by.avatar, 88, Modifier.size(36.dp), Corner)
         Column(Modifier.padding(start = 10.dp)) { Label(post.by.name, size = 14, weight = FontWeight.Medium, lines = 1); Label(post.age + if (post.members) " · Members only" else "", size = 12, color = muted) }
     }
     var all by remember { mutableStateOf(false) }
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
-    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
+    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), Corner) } }
     for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-        .border(1.dp, if (choice.chosen) onSurfaceAccent else line, RoundedCornerShape(10.dp)).padding(12.dp),
+        .border(1.dp, if (choice.chosen) onSurfaceAccent else line, Corner).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), RoundedCornerShape(6.dp))
+        if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), Corner)
         Label(choice.text, Modifier.weight(1f), 14)
         if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted)
         if (choice.chosen) Icon(Glyph.CHECK, color = onSurfaceAccent, size = 20.dp)
@@ -658,7 +649,7 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
         Row(verticalAlignment = Alignment.CenterVertically) {
             FlowRow(Modifier.weight(1f, false), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (it.by.name.isNotBlank()) Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
-                    val highlight = if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier
+                    val highlight = if (it.owner) Modifier.background(colors.highlight, Corner).padding(horizontal = 6.dp) else Modifier
                     Label(it.by.name, Modifier.weight(1f, false).then(highlight), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
                     if (it.by.verified) Icon(Glyph.CHECK, Modifier.padding(start = 4.dp)
                         .semantics { contentDescription = "Verified author" }.background(ink, CircleShape).padding(2.dp), color = paper, size = 11.dp)
@@ -682,29 +673,8 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
                 val comment = it
                 Action("Reply", tone = Tone.PLAIN) { if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name) }
             }
-            if (it.replies > 0 && open != null) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open).padding(horizontal = 10.dp), Alignment.Center) { Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", size = 13, color = link, weight = FontWeight.Bold) }
+            if (it.replies > 0 && open != null) Box(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open).padding(horizontal = 10.dp), Alignment.Center) { Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", size = 13, color = link, weight = FontWeight.Bold) }
         }
-    }
-}
-
-/** One line of a menu or of settings. */
-@Composable
-fun Line(glyph: Glyph?, text: String, detail: String = "", on: Boolean? = null, enabled: Boolean = true, press: () -> Unit) = Row(
-    Modifier.fillMaxWidth().clickable(enabled = enabled, role = if (on == null) Role.Button else Role.Switch, onClick = press).semantics { if (on != null) toggleableState = if (on) androidx.compose.ui.state.ToggleableState.On else androidx.compose.ui.state.ToggleableState.Off }
-        .heightIn(min = 54.dp).padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    if (glyph != null) Icon(glyph, Modifier.padding(end = 16.dp), if (enabled) ink else colors.onDisabled, 22.dp)
-    Column(Modifier.weight(1f)) { Label(text, size = 15, color = if (enabled) ink else colors.onDisabled); if (detail.isNotEmpty()) Label(detail, size = 13, color = muted) }
-    if (on != null) Switch(on)
-}
-
-@Composable
-private fun Switch(on: Boolean) {
-    val at by androidx.compose.animation.core.animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "switch")
-    val (yes, no, dot) = Triple(accent, muted, if (on) onAccent else paper)
-    Canvas(Modifier.padding(start = 12.dp).size(44.dp, 26.dp)) {
-        drawRoundRect(no, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = 1f - at)
-        drawRoundRect(yes, cornerRadius = androidx.compose.ui.geometry.CornerRadius(size.height / 2), alpha = at)
-        drawCircle(dot, size.height * .36f, Offset(size.height / 2 + (size.width - size.height) * at, size.height / 2))
     }
 }
 
@@ -721,8 +691,8 @@ private fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidt
         }
         Icon(Glyph.DOWN, color = muted)
     }
-    Group(modifier = Modifier.padding(horizontal = Gutter)) {
-        Line(Glyph.HISTORY, "History") { desk.open(Place.Page("/feed/history", "History")) }
+    Group {
+        Line(Glyph.CLOCK, "History") { desk.open(Place.Page("/feed/history", "History")) }
         Line(Glyph.CLOCK, "Watch later") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
         Line(Glyph.LIKE, "Liked videos") { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
         Line(Glyph.LIST, "Playlists") { desk.open(Place.Page("/feed/playlists", "Playlists")) }
@@ -746,7 +716,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
     "playlist" -> Column(Modifier.fillMaxWidth().padding(Gutter)) {
         val videos = rows.filterIsInstance<Video>()
         val image = head.optString("image").ifEmpty { videos.firstOrNull()?.image.orEmpty() }
-        if (image.isNotEmpty()) Picture(image, 720, Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f), RoundedCornerShape(16.dp))
+        if (image.isNotEmpty()) Picture(image, 720, Modifier.widthIn(max = 480.dp).fillMaxWidth().aspectRatio(16f / 9f), Corner)
         Label(head.optString("title"), Modifier.padding(top = 14.dp), 22, weight = FontWeight.Bold)
         val by = head.optString("by")
         val maker = head.optString("handle").ifEmpty { head.optString("channel").let { if (it.isEmpty()) "" else "/channel/$it" } }
@@ -774,7 +744,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         }
     }
     else -> Column(Modifier.fillMaxWidth()) {
-        if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(if (LocalFrame.current.wide) 8f else 4.4f), RoundedCornerShape(14.dp))
+        if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().padding(horizontal = 12.dp).aspectRatio(if (LocalFrame.current.wide) 8f else 4.4f), Corner)
         Row(Modifier.padding(Gutter), verticalAlignment = Alignment.CenterVertically) {
             Avatar(head.optString("avatar"), head.optString("title"), 72.dp, Modifier.padding(end = 16.dp))
             Column(Modifier.weight(1f)) {
@@ -805,19 +775,3 @@ fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modif
 }
 
 // ---- Placeholders ---------------------------------------------------------
-
-@Composable
-fun CardBones(count: Int) = Loading {
-    repeat(count) {
-        BoneShape(10.dp, 10.dp, Modifier.fillMaxWidth().padding(horizontal = 12.dp).layout { measured, space -> val wide = space.maxWidth; val it = measured.measure(Constraints.fixed(wide, wide * 9 / 16)); layout(wide, it.height) { it.place(0, 0) } })
-        Row(Modifier.padding(Gutter, 10.dp, Gutter, 18.dp)) {
-            BoneShape(38.dp, 38.dp, shape = CircleShape)
-            Column(Modifier.padding(start = 12.dp)) { Bone(.9f, size = 16); Bone(.55f, size = 13) }
-        }
-    }
-}
-
-@Composable
-fun RowBones(count: Int) = Loading {
-    repeat(count) { Row(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { BoneShape(152.dp, 85.dp, shape = RoundedCornerShape(10.dp)); Column(Modifier.padding(start = 12.dp)) { Bone(.95f, size = 14); Bone(.7f, size = 14); Bone(.5f, size = 12) } } }
-}

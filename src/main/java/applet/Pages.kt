@@ -6,8 +6,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -62,8 +60,8 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Glyph.BACK, "Back") { manager.clearFocus(); desk.back() }
-            Row(Modifier.weight(1f).height(44.dp).background(surface, RoundedCornerShape(14.dp))
-                .border(1.dp, if (focused) onSurfaceAccent else line, RoundedCornerShape(14.dp)).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.weight(1f).height(44.dp).background(surface, Corner)
+                .border(1.dp, if (focused) onSurfaceAccent else line, Corner).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.SEARCH, color = muted, size = 20.dp)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
                     if (field.text.isEmpty()) Label(hint, color = muted)
@@ -91,7 +89,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 Column {
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Glyph.HISTORY, color = muted, size = 20.dp)
+                        Icon(Glyph.CLOCK, color = muted, size = 20.dp)
                         Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
                         IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.prefs.unsearched(one) }
                     }
@@ -112,7 +110,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
 
 @Composable
 private fun Paper(room: PaddingValues, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(room).padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(22.dp), content = content)
+    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(room), content = content)
 }
 
 @Composable
@@ -163,7 +161,7 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
     Group("Account") {
         Line(Glyph.PERSON, "Accounts on this phone") { desk.open(Place.People()) }
         if (!desk.live.guest) {
-            DestinationLine(desk, Destination.HISTORY, Glyph.HISTORY)
+            DestinationLine(desk, Destination.HISTORY, Glyph.CLOCK)
             DestinationLine(desk, Destination.COMMENT_HISTORY, Glyph.COMMENT)
             DestinationLine(desk, Destination.SETTINGS, Glyph.SETTINGS)
             DestinationLine(desk, Destination.CONNECTED)
@@ -173,14 +171,14 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
             DestinationLine(desk, Destination.EXPORT)
             DestinationLine(desk, Destination.FAMILY)
         }
-        Line(Glyph.REMOVE, "Forget searches on this phone") { desk.sheet = Sheets.ClearSearches }
+        Line(Glyph.DELETE, "Forget searches on this phone") { desk.sheet = Sheets.ClearSearches }
     }
     Group("Help") {
         if (!desk.live.guest) DestinationLine(desk, Destination.FEEDBACK)
         Line(Glyph.SETTINGS, "App info", "View version and permissions in Android settings") { app.showAppInfo() }
         Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
     }
-    Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(horizontal = 4.dp), 12, muted)
+    Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(Gutter, 20.dp), 12, muted)
 }
 
 @Composable
@@ -234,7 +232,7 @@ private fun Everyone(desk: Desk, edit: Boolean) = Group {
                     if (!app.people.move(person, 1)) app.tell("Could not save account order")
                 }
             }
-            if (edit && !person.guest) IconButton(Glyph.REMOVE, "Remove ${person.name}", color = muted, size = 20.dp) { desk.sheet = Sheets.Forget(person) }
+            if (edit && !person.guest) IconButton(Glyph.DELETE, "Remove ${person.name}", color = muted, size = 20.dp) { desk.sheet = Sheets.Forget(person) }
         }
     }
     Line(Glyph.ADD, "Add an account") { desk.sheet = null; app.add() }
@@ -338,7 +336,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             if (choices.id == player.id && choices.audio.size > 1) Line(Glyph.PLAY, "Audio track", choices.audio.find { it.id == choices.active }?.label.orEmpty()) {
                 desk.sheet = Sheets.Option("Audio track", choices.audio.map { it.id to it.label }, choices.active) { if (player.id == choices.id) player.audio(it) }
             }
-            if (!player.now.live) Line(Glyph.REPLAY, "Loop this video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
+            if (!player.now.live) Line(Glyph.REFRESH, "Loop this video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
             Line(Glyph.CLOCK, "Sleep timer", when { player.sleep == 0L -> "Off"; player.sleep < 0 -> "At the end of the video"; else -> "On" }) { desk.sheet = Sheets.Sleep }
             Line(Glyph.PLAY, "Play the next video", on = desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
         }
@@ -483,7 +481,7 @@ private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     SheetTitle(if (reply) "Reply to ${draft.author}" else "Write a comment", desk.player.title)
     Column(Modifier.padding(horizontal = Gutter)) {
         BasicTextField(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } },
-            Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, RoundedCornerShape(8.dp))
+            Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, Corner)
                 .padding(12.dp).semantics { contentDescription = if (reply) "Reply draft" else "Comment draft" },
             textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent))
         Label(if (failed) "Could not save this draft" else "Draft kept on this phone. Paste it on YouTube and review it before posting.",

@@ -1,0 +1,163 @@
+package applet
+
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.*
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// What opens over a page: a sheet for choices and a question in the middle.
+
+/** Where something that opens and closes is. The last value stays on screen until it is out of sight. */
+private class Opening<T : Any> {
+    var last by mutableStateOf<T?>(null)
+    val part = Animatable(0f)
+    /** How fast a finger threw it, in parts a second. */
+    var thrown = 0f
+}
+
+@Composable
+private fun <T : Any> opening(value: T?): Opening<T> {
+    val state = remember { Opening<T>() }
+    val still = LocalReducedMotion.current
+    LaunchedEffect(value != null, value, still) {
+        if (value != null) {
+            state.last = value
+            if (still) state.part.snapTo(1f) else state.part.animateTo(1f, Motion.sheet())
+        } else if (state.last != null) {
+            val speed = state.thrown
+            state.thrown = 0f
+            if (still) state.part.snapTo(0f) else if (speed < 0) state.part.animateTo(0f, Motion.settle(), speed) else state.part.animateTo(0f, Motion.sheetOut())
+            state.last = null
+        }
+    }
+    return state
+}
+
+/** A window of its own, without a dim or a movement from Android. */
+@Composable
+private fun Over(leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+    Dialog(leave, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect { window?.setDimAmount(0f); window?.setWindowAnimations(0) }
+        Box(Modifier.fillMaxSize(), content = content)
+    }
+
+@Composable
+private fun Scrim(part: () -> Float, press: () -> Unit) {
+    val scrim = colors.scrim
+    Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = part().coerceIn(0f, 1f)) }.pointerInput(Unit) { detectTapGestures { press() } })
+}
+
+/** A sheet from the bottom edge. It follows the finger, also when its content is already at the top. */
+@Composable
+fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
+    val state = opening(value)
+    val open = state.part
+    val shown = value ?: state.last ?: return
+    val dismiss by rememberUpdatedState(close)
+    val leave by rememberUpdatedState(back)
+    val wanted by rememberUpdatedState(value)
+    Over({ leave() }) {
+        val scope = rememberCoroutineScope()
+        var height by remember { mutableIntStateOf(0) }
+        fun drag(by: Float) { if (height > 0) scope.launch { open.snapTo((open.value - by / height).coerceIn(0f, 1f)) } }
+        suspend fun release(speed: Float) {
+            if (wanted == null) return
+            if (speed > 900f || open.value < .7f && speed > -300f) {
+                state.thrown = -(speed / height.coerceAtLeast(1)).coerceAtLeast(1f)
+                dismiss()
+                // Something may keep it open, such as text that is not saved yet.
+                delay(60)
+                if (wanted == null) return
+                state.thrown = 0f
+            }
+            open.animateTo(1f, Motion.settle(), -speed / height.coerceAtLeast(1))
+        }
+        val pulling = remember { object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y >= 0 || open.value >= 1f) return Offset.Zero
+                drag(available.y)
+                return available
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (source != NestedScrollSource.UserInput || available.y <= 0) return Offset.Zero
+                drag(available.y)
+                return available
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (open.value >= 1f) return Velocity.Zero
+                release(available.y)
+                return available
+            }
+        } }
+        Scrim({ open.value }) { dismiss() }
+        val shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
+        Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth()
+            .onSizeChanged { height = it.height }
+            .graphicsLayer { translationY = (1f - open.value) * size.height }
+            .clip(shape).background(colors.edge).padding(top = 1.dp).clip(shape).background(card)
+            .pointerInput(Unit) { detectTapGestures { } }
+            .draggable(rememberDraggableState(::drag), Orientation.Vertical, onDragStopped = { release(it) })
+            .navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
+            Spacer(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp).background(if (colors.dark) colors.edge else Night.muted, CircleShape))
+            Column(Modifier.weight(1f, false).heightIn(max = 760.dp).nestedScroll(pulling).animateContentSize(Motion.quick()).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+        }
+        over()
+    }
+}
+
+@Composable
+fun SheetTitle(title: String, detail: String = "") = Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(start = Gutter, end = Gutter, top = 5.dp, bottom = 12.dp)) {
+        Label(title, Modifier.semantics { heading() }, 17, colors.title, FontWeight.Bold)
+        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 2.dp), 13, muted)
+    }
+    Divider()
+}
+
+/** A question in the middle of the window, for what cannot be taken back. */
+@Composable
+fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
+    val state = opening(value)
+    val shown = value ?: state.last ?: return
+    val dismiss by rememberUpdatedState(close)
+    Over({ dismiss() }) {
+        Scrim({ state.part.value }) { dismiss() }
+        Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
+            .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .95f + part * .05f; scaleY = scaleX }
+            .shadow(12.dp, RoundedCornerShape(4.dp)).background(card, RoundedCornerShape(4.dp)).border(1.dp, colors.edge, RoundedCornerShape(4.dp))
+            .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
+            .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp).semantics { paneTitle = "Question" }) { content(shown) }
+    }
+}
+
+/** The words of a question and its answers. The answer that changes something comes last. */
+@Composable
+fun Question(title: String, detail: String, no: String, leave: () -> Unit, yes: String, danger: Boolean = false, agree: () -> Unit) {
+    Label(title, Modifier.semantics { heading() }, 19, colors.title, FontWeight.Bold)
+    if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 14.5f, colors.body)
+    FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp, Alignment.End)) {
+        Action(no, small = true, action = leave)
+        Action(yes, tone = if (danger) Tone.DANGER else Tone.MAIN, small = true, action = agree)
+    }
+}

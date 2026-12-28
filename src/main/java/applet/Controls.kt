@@ -6,7 +6,6 @@ import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -171,7 +170,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     }
                     Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
                         IconButton(Glyph.PREVIOUS, if (player.hasPrevious) "Previous video" else "Back to the start", color = Color.White, size = 30.dp, room = 52.dp) { used(); player.previous() }
-                        IconButton(if (now.state == "ended") Glyph.REPLAY else if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", color = Color.White, size = 42.dp, room = 64.dp, back = Color(0x66000000)) { used(); player.toggle() }
+                        IconButton(if (now.state == "ended") Glyph.REFRESH else if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", color = Color.White, size = 42.dp, room = 64.dp, back = Color(0x66000000)) { used(); player.toggle() }
                         IconButton(Glyph.NEXT, "Next video", color = Color.White, size = 30.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
                     }
                 }
@@ -181,8 +180,8 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 }
             }
         }
-        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, RoundedCornerShape(24.dp)).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+$skip s" else "−$skip s", color = Color.White, weight = FontWeight.Bold) } }
-        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, CircleShape).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
+        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, Corner).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+$skip s" else "−$skip s", color = Color.White, weight = FontWeight.Bold) } }
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
         player.countdown?.let { left -> Countdown(player, left) }
         if (waits) Column(Modifier.fillMaxSize().background(Color(0xD9000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
             Label(player.problem.ifEmpty { now.error.ifEmpty { "This video cannot be played" } }, size = 15, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
@@ -220,7 +219,7 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
     val tint = colors.highlight
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (now.live) Row(Modifier.clip(CircleShape).clickable(role = Role.Button) { player.edge() }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (now.live) Row(Modifier.clip(Corner).clickable(role = Role.Button) { player.edge() }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.size(8.dp).background(if (now.head) Color(0xFFFF4E45) else Color.Gray, CircleShape)); Label(if (now.head) "Live" else "Go to live", Modifier.padding(start = 6.dp), 13, Color.White, FontWeight.Medium)
             } else Label("$shown / ${clock(last)}", size = 13, color = Color.White, weight = FontWeight.Medium)
             Label(if (chapter.isEmpty()) "" else " · $chapter", Modifier.weight(1f), 13, Color.White, lines = 1)
@@ -315,22 +314,22 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                 }) { change, by -> change.consume(); speed.addPosition(change.uptimeMillis, change.position); moved += by; player.pull = moved }
             })
         IconButton(Glyph.MORE, "Short options", Modifier.align(Alignment.TopEnd).padding(top = px(frame.top)), Color.White) { desk.sheet = Sheets.ShortMenu }
-        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 10.dp).background(Shade, CircleShape).padding(10.dp), 13, Color.White)
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 10.dp).background(Shade, Corner).padding(10.dp), 13, Color.White)
         val value = player.about.value
         val told = vote(player)
         Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
-            if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, CircleShape), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
+            if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
             Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = Gutter, end = 6.dp, top = 40.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
                 Column(Modifier.weight(1f).padding(end = 12.dp)) {
                     val owner = value?.optJSONObject("owner")
                     val who = owner?.let(Read::owner)
                     if (player.by.isNotEmpty() || who != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!who?.avatar.isNullOrEmpty()) Picture(who.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), CircleShape)
+                        if (!who?.avatar.isNullOrEmpty()) Picture(who.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), Corner)
                         Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = !who?.path.isNullOrEmpty()) { who?.let { desk.follow(it.path, it.name) } }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
                         if (who != null && who.id.isNotEmpty()) {
                             val was = owner.optBoolean("subscribed")
                             val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
-                            Label(if (on) "Subscribed" else "Subscribe", Modifier.padding(start = 12.dp).clip(CircleShape).background(if (on) Color(0x55FFFFFF) else Color.White)
+                            Label(if (on) "Subscribed" else "Subscribe", Modifier.padding(start = 12.dp).clip(Corner).background(if (on) Color(0x55FFFFFF) else Color.White)
                                 .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "", player.id) else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
                         }
                     }
@@ -356,7 +355,7 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
 private fun vote(player: Player) = when (player.about.value?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
 
 @Composable
-private fun Side(glyph: Glyph, text: String, on: Boolean, name: String, press: () -> Unit) = Column(Modifier.widthIn(min = 60.dp).clip(RoundedCornerShape(16.dp)).clickable(role = Role.Button, onClick = press).semantics { contentDescription = name; selected = on }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+private fun Side(glyph: Glyph, text: String, on: Boolean, name: String, press: () -> Unit) = Column(Modifier.widthIn(min = 60.dp).clip(Corner).clickable(role = Role.Button, onClick = press).semantics { contentDescription = name; selected = on }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Icon(glyph, color = if (on) colors.highlight else Color.White, size = 28.dp)
     Label(text, Modifier.padding(top = 2.dp), 12, Color.White, FontWeight.Medium, 1)
 }

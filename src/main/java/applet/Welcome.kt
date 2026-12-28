@@ -79,14 +79,14 @@ private fun Footer(signIn: () -> Unit, guest: () -> Unit, bottom: Dp) {
 }
 
 /** The colours of one arch illustration: the gradient behind it and the bands from outside in. */
-private class Art(val top: Color, val bottom: Color, val bands: List<Color>)
+private class Scene(val top: Color, val bottom: Color, val bands: List<Color>)
 
 /** The branded peach-and-arches artwork; the Classic themes draw the same shapes in their own palette. */
 @Composable
-private fun artColors(): Art = if (colors.brand)
-    Art(Color(0xFFF1CCB5), Color(0xFFE07B38),
+private fun artColors(): Scene = if (colors.brand)
+    Scene(Color(0xFFF1CCB5), Color(0xFFE07B38),
         listOf(Color(0xFFB4472E), Color(0xFF5C1B30), Color(0xFF2A1020), Color(0xFFEAD6BF), Color(0xFFE2803C)))
-else Art(lerp(paper, accent, .12f), lerp(paper, accent, .42f),
+else Scene(lerp(paper, accent, .12f), lerp(paper, accent, .42f),
     listOf(accent, lerp(accent, ink, .45f), ink, surface, lerp(accent, paper, .25f)))
 
 /**
