@@ -420,7 +420,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             is SessionSignal.Website -> {
                 // Both pages share one browser profile, so either can change the account of the other.
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
-                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) }
+                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.yields(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) }
                 now.visits++
                 if (signal.visible) { if (desk != null) hide() }
                 else if (now.asked && signal.context == MAIN) returned(now)
@@ -530,7 +530,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
         going()
-        source.player.pause()
+        source.player.yields()
         hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -543,6 +543,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             }
             if (!opened && current()) {
                 now.main.resting = !foreground
+                source.chat.stayed()
                 tell("YouTube could not open this page", open = true)
                 again(now)
             }

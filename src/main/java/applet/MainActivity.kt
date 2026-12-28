@@ -69,7 +69,7 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { app.desk?.player?.toggle() } }
+    private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { app.desk?.player?.remote(intent.getStringExtra("video") ?: return, intent.getBooleanExtra("on", false)) } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, speed)
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
-        scope.launch { snapshotFlow { app.desk?.let { desk -> Triple(desk.player.floats, desk.player.now.playing, desk.player.tall) } }.collect(::small) }
+        scope.launch { snapshotFlow { app.desk?.let { desk -> Small(desk.player.floats, desk.player.now.playing, desk.player.tall, desk.player.id) } ?: Small() }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var held: Player? = null
             override fun handleOnBackStarted(event: BackEventCompat) { held = app.desk?.takeIf { it.sheet == null }?.player?.takeIf { it.folds } }
@@ -115,24 +115,27 @@ class MainActivity : ComponentActivity() {
         stand.paper = palette.paper.toArgb()
     }
 
+    /** What the small window needs to know. Without an open account it is wanted by nobody. */
+    private data class Small(val wanted: Boolean = false, val playing: Boolean = false, val tall: Boolean = false, val video: String = "")
+
     /** Leaving the app while a video plays keeps its picture, when the person wants that. */
-    private fun small(it: Triple<Boolean, Boolean, Boolean>?) {
-        if (it == null || !packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) return
-        runCatching { setPictureInPictureParams(shape(it.first, it.second, it.third)) }
+    private fun small(it: Small) {
+        if (packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_PICTURE_IN_PICTURE)) runCatching { setPictureInPictureParams(shape(it)) }
     }
 
-    private fun shape(wanted: Boolean, playing: Boolean, tall: Boolean): PictureInPictureParams {
-        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
-        val name = if (playing) "Pause" else "Play"
-        val icon = Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
-        return PictureInPictureParams.Builder().setAspectRatio(if (tall) Rational(9, 16) else Rational(16, 9)).setActions(listOf(RemoteAction(icon, name, name, press)))
-            .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(wanted) }.build()
+    private fun shape(it: Small): PictureInPictureParams {
+        // The button names its video and what it does. A new one takes the last one's power away, so an old Pause cannot start what came after.
+        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName).putExtra("video", it.video).putExtra("on", !it.playing), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        val name = if (it.playing) "Pause" else "Play"
+        val icon = Icon.createWithResource(this, if (it.playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        return PictureInPictureParams.Builder().setAspectRatio(if (it.tall) Rational(9, 16) else Rational(16, 9)).setActions(if (it.video.isEmpty()) emptyList() else listOf(RemoteAction(icon, name, name, press)))
+            .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(it.wanted) }.build()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val desk = app.desk ?: return
-        if (Build.VERSION.SDK_INT < 31 && desk.player.floats) runCatching { enterPictureInPictureMode(shape(true, true, desk.player.tall)) }
+        if (Build.VERSION.SDK_INT < 31 && desk.player.floats) runCatching { enterPictureInPictureMode(shape(Small(true, true, desk.player.tall, desk.player.id))) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {

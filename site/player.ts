@@ -204,6 +204,20 @@ let arrived = false;
 /** A video that failed is loaded again. What this document still says about it is old. */
 let leaving = false;
 
+/** The app paused, so nothing may play here until it asks again or a finger touches YouTube's own ad. */
+let still = false;
+let pressed = false;
+
+/** The move to another Short that waits until the comments are closed. */
+let closing: ReturnType<typeof setTimeout> | undefined;
+
+function quiet(on: boolean) {
+  still = on;
+  pressed = false;
+  clearTimeout(closing);
+  closing = undefined;
+}
+
 /** Asks for the video, and remembers that across a new document. */
 function want(next: typeof wanted) {
   wanted = next;
@@ -246,6 +260,8 @@ function report(soon = true) {
   if (previewMedia && (previewMedia.media !== video() || previewMedia.id !== now.id || now.ad || now.live))
     cancelPreview?.();
   if (previewMedia && now.state === 'ended') now.previewEnded = true;
+  if (still && now.state === 'playing') ask(() => site()?.pauseVideo(), null);
+  if (pressed) now.pressed = true;
   if (now.state === 'playing') warm = true;
   // Without a tap in its own page YouTube starts a video without sound. The tap was in the app, however long ago.
   if (now.id && now.id !== heard) {
@@ -321,6 +337,7 @@ export function startPlayer(page: PageRuntime) {
   } catch { /* A new page of the player starts without a video. */ }
   for (const event of ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if ((target.target as Element | null)?.nodeName === 'VIDEO') report(); }, true);
+  document.addEventListener('pointerdown', event => { if (event.isTrusted && still) { quiet(false); pressed = true; } }, true);
   visualViewport?.addEventListener('scroll', pin);
   visualViewport?.addEventListener('resize', pin);
   setInterval(() => report(false), 250);
@@ -342,10 +359,11 @@ const press = (label: string) => {
   const button = () => document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
   // At the first and the last Short the button is there but does nothing.
   if (!button() || button()!.disabled) return { done: false };
+  quiet(false);
   // While the comments are open, the website closes them instead of moving on.
   const shut = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].find(one => one.getBoundingClientRect().width > 0);
   shut?.click();
-  if (shut) setTimeout(() => button()?.click(), 400);
+  if (shut) closing = setTimeout(() => button()?.click(), 400);
   else button()?.click();
   return { done: true };
 };
@@ -368,6 +386,7 @@ function preview({ id, start, end }: { id: string; start: number; end: number })
   if (!matches() || ![1, 2, 0].includes(player.getPlayerState())) return { done: false };
   cancelPreview?.();
   want(null);
+  quiet(false);
   function stop() {
     if (cancelPreview !== stop) return;
     cancelPreview = undefined;
@@ -409,6 +428,7 @@ export const playerControls = {
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
     cancelPreview?.();
+    quiet(false);
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
     arrived = false;
@@ -421,9 +441,14 @@ export const playerControls = {
     report();
     return done;
   },
-  play: withPlayer(player => { cancelPreview?.(); player.playVideo(); }),
-  pause: args => { cancelPreview?.(); want(null); return withPlayer(player => player.pauseVideo())(args, document); },
-  seek: withPlayer((player, { to }) => { cancelPreview?.(); player.seekTo(Number(to), true); }),
+  play: withPlayer(player => { cancelPreview?.(); quiet(false); player.playVideo(); }),
+  pause: args => { cancelPreview?.(); want(null); quiet(true); return withPlayer(player => player.pauseVideo())(args, document); },
+  seek: withPlayer((player, { to }) => {
+    cancelPreview?.();
+    // From its end a video goes on by itself.
+    if (ask(() => player.getPlayerState(), -1) === 0) quiet(false);
+    player.seekTo(Number(to), true);
+  }),
   head: withPlayer(player => player.seekToLiveHead()),
   rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
@@ -467,6 +492,7 @@ export const playerControls = {
   leave: () => {
     cancelPreview?.();
     want(null);
+    quiet(true);
     ask(() => site()?.pauseVideo(), null);
     if (current()) go('/feed/library');
     setTimeout(report, 0);

@@ -68,8 +68,8 @@ class Chat(private val desk: Desk) {
     private var doc = ""
     private var after = 0L
     private var tries by mutableIntStateOf(0)
-    /** The video that played when the person left for YouTube's chat page. */
-    private var left = ""
+    /** The stream that really played when the person left for YouTube's chat page. */
+    private var left: Player.Ticket? = null
 
     private sealed interface Want
     private data class Follow(val video: String, val offline: Boolean, val tries: Int) : Want
@@ -190,23 +190,25 @@ class Chat(private val desk: Desk) {
     }
 
     /** YouTube's own chat page, to write, react or pay. */
-    fun join() {
-        val player = desk.player
-        val playing = player.id.takeIf { player.now.id == it && (player.now.playing || player.now.busy) }.orEmpty()
-        desk.app.website("/live_chat?is_popout=1&v=${player.id}", "Live chat", CHAT) { page = null; left = playing }
-    }
+    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT) { page = null; left = desk.player.interrupt() }
 
-    /** Back from that page the stream goes on at its live edge, once the account is proven again. */
+    /** The page did not open, so there is nothing to come back from. */
+    internal fun stayed() { left = null }
+
+    /**
+     * Back from that page the stream goes on at its live edge, once both pages are proven again. A pause, the sleep
+     * timer or another video in the meantime ends that.
+     */
     internal fun visited(shown: Boolean) {
         visiting = shown
         page = null
         if (shown) return
-        val video = left
-        left = ""
-        if (video.isNotEmpty()) desk.scope.launch {
+        val ticket = left ?: return
+        left = null
+        desk.scope.launch {
             val player = desk.player
-            snapshotFlow { player.id != video || player.stage != Stage.WATCH || desk.proven && desk.app.foreground && !desk.live.website }.first { it }
-            if (player.id == video && player.stage == Stage.WATCH) { player.play(); player.edge() }
+            snapshotFlow { !player.holds(ticket) || desk.provenHere && desk.app.foreground && !desk.live.website }.first { it }
+            if (player.holds(ticket)) { player.play(); player.edge() }
         }
     }
 

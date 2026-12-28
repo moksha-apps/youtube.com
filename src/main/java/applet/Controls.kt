@@ -302,7 +302,7 @@ private fun Countdown(desk: Desk, player: Player, left: Int) {
     val next = player.next().takeIf { desk.following }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", tone = Tone.NIGHT) { player.stay() }
-        if (next != null) Action("Play now", tone = Tone.GOLD) { player.stay(); player.skip() }
+        if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten() }
     }
 }
 
