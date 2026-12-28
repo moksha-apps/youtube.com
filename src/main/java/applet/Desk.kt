@@ -42,6 +42,12 @@ internal fun isBedtime(now: java.time.LocalDateTime, bedtime: String, reminded: 
     return now.toLocalDate().toString() != reminded && now.toLocalTime() >= scheduled
 }
 
+internal fun draftKey(video: String, replyTo: String): String {
+    require(video.matches(Regex("[a-zA-Z0-9_-]{11}")))
+    require(replyTo.matches(Regex("[a-zA-Z0-9._-]{0,256}")))
+    return "comment " + digest("$video/$replyTo")
+}
+
 /** The choices of one account on this phone. */
 class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
@@ -113,6 +119,14 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var searches by mutableStateOf(vault.unlock(store.getString("past", null)).orEmpty().split('\n').filter(String::isNotEmpty))
         private set
     private fun past(now: List<String>) { searches = now; store.edit().putString("past", if (now.isEmpty()) "" else vault.lock(now.joinToString("\n"))).apply() }
+    fun draft(key: String) = vault.unlock(store.getString(key, null)).orEmpty()
+    fun saveDraft(key: String, text: String): Boolean = runCatching {
+        val edit = store.edit()
+        if (text.isEmpty()) edit.remove(key) else edit.putString(key, vault.lock(text))
+        edit.apply()
+        true
+    }.getOrDefault(false)
+
     fun searched(text: String) = past((listOf(text.replace('\n', ' ')) + searches.filter { it != text }).take(20))
     fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
     /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. False when the disk did not take it. */
@@ -280,6 +294,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
+    data class ConfirmRow(val video: Video, val from: From, val action: String, val title: String) : Sheets
     data object Quality : Sheets
     data object Speed : Sheets
     data object Captions : Sheets
@@ -297,6 +312,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Private : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets
+    data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
     data object Talk : Sheets
     data class Save(val id: String) : Sheets
     /** Links to other parts of YouTube, as title and path. */

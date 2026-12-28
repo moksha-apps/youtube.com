@@ -268,15 +268,35 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             if (limited) Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
             else Line(Glyph.PLAY, "Keep watching") { close(); player.play() }
         }
+        is Sheets.ConfirmRow -> {
+            val extra = when (sheet.action) {
+                "forget" -> "Remove this video from your YouTube watch history?"
+                "take" -> "Remove this entry from the playlist?"
+                else -> "Change YouTube recommendations for this channel?"
+            }
+            SheetTitle(extra, sheet.video.title)
+            Line(null, "Cancel") { close() }
+            Line(null, sheet.title) {
+                close()
+                desk.actions.choose(sheet.video, sheet.from, sheet.action, sheet.title)
+            }
+        }
         is Sheets.VideoMenu -> {
             val video = sheet.video
             SheetTitle(video.title, video.by.name)
             Line(Glyph.QUEUE, "Play next") { close(); player.editQueue { add(0, video) }; desk.app.tell("Plays next") }
             Line(Glyph.ADD, "Add to the queue") { close(); player.editQueue { add(video) }; desk.app.tell("Added to the queue") }
             val from = sheet.from
-            if (from != null) for ((act, text) in video.acts.distinctBy { it.first }) Line(when (act) { "later" -> Glyph.CLOCK; "hide" -> Glyph.HIDE; "block" -> Glyph.BLOCK; else -> Glyph.DELETE }, text) { close(); desk.actions.choose(video, from, act, text) }
+            if (from != null) for ((act, text) in video.acts.distinctBy { it.first }) Line(when (act) { "later" -> Glyph.CLOCK; "hide" -> Glyph.HIDE; "block" -> Glyph.BLOCK; else -> Glyph.DELETE }, text) {
+                when (act) {
+                    "later" -> { close(); desk.actions.choose(video, from, act, text) }
+                    "hide" -> { close(); desk.actions.hide(video, from, text) }
+                    "take", "forget", "block" -> desk.sheet = Sheets.ConfirmRow(video, from, act, text)
+                }
+            }
             if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to ${video.by.name.ifEmpty { "the channel" }}") { close(); desk.follow(video.by.path, video.by.name) }
             Line(Glyph.SHARE, "Share") { close(); desk.share(video.id, video.title) }
+            if (!desk.live.guest) Line(Glyph.WEB, "Report options", "Review the video on YouTube") { close(); desk.app.website(video.path, "Report options") }
             Line(Glyph.WEB, "Open on the website") { close(); desk.app.website(video.path, video.title) }
         }
         Sheets.More -> {
@@ -320,6 +340,9 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             }
             Line(Glyph.WEB, "Go live", "Check streaming eligibility in Studio") {
                 close(); desk.app.browse("https://www.youtube.com/livestreaming")
+            }
+            Line(Glyph.WEB, "Community post", "Check post availability in your channel") {
+                close(); desk.app.website("/feed/you", "Your channel")
             }
             Line(Glyph.LIST, "Create a playlist", "Open your playlists on YouTube") {
                 close(); desk.app.website("/feed/playlists", "Playlists")
@@ -373,11 +396,73 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             SheetTitle("Explore")
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
+        is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {
             DisposableEffect(Unit) { onDispose { player.thread = null } }
             if (player.thread == null) SheetTitle("Comments", player.about.value?.optString("commentCount").orEmpty())
             else Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(Glyph.BACK, "Back to the comments") { player.thread = null }; Label("Replies", Modifier.semantics { heading() }, 17, weight = FontWeight.Bold) }
             Box(Modifier.fillMaxWidth().height(520.dp)) { Comments(desk, player.about.value) }
+        }
+    }
+}
+
+/** An encrypted draft stays on this profile until edited or explicitly discarded.
+ * The person chooses when to copy it and posts on YouTube's visible page. */
+@Composable
+private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
+    val primary by desk.live.main.held.collectAsState()
+    val playing by desk.live.playing.held.collectAsState()
+    if (desk.live.guest || !draft.video.matches(Regex("[a-zA-Z0-9_-]{11}")) || primary?.owner != desk.owner || playing?.owner != desk.owner ||
+        desk.app.checking || desk.player.id != draft.video || desk.app.desk !== desk) {
+        SheetTitle("Draft unavailable", "Return to this video with the same account.")
+        return
+    }
+    val key = remember(draft) { draftKey(draft.video, draft.parent) }
+    var text by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
+    var dirty by remember(key) { mutableStateOf(false) }
+    var failed by remember(key) { mutableStateOf(false) }
+    var discard by remember(key) { mutableStateOf(false) }
+    fun save() {
+        if (dirty && desk.app.desk === desk) {
+            failed = !desk.prefs.saveDraft(key, text)
+            dirty = failed
+        }
+    }
+    LaunchedEffect(key, text) { delay(350); save() }
+    DisposableEffect(key) { onDispose { save() } }
+    val reply = draft.parent.isNotEmpty()
+    SheetTitle(if (reply) "Reply to ${draft.author}" else "Write a comment", desk.player.title)
+    Column(Modifier.padding(horizontal = Gutter)) {
+        BasicTextField(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } },
+            Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, RoundedCornerShape(8.dp))
+                .padding(12.dp).semantics { contentDescription = if (reply) "Reply draft" else "Comment draft" },
+            textStyle = TextStyle(color = ink, fontSize = 16.sp), cursorBrush = SolidColor(accent))
+        Label(if (failed) "Could not save this draft" else "Draft kept on this phone. Paste it on YouTube and review it before posting.",
+            Modifier.padding(vertical = 10.dp), 13, if (failed) colors.error else muted)
+        if (discard) {
+            Label("Discard this draft?", weight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Keep") { discard = false }
+                Action("Discard", tone = Tone.MAIN) { text = ""; dirty = true; save(); if (!failed) desk.sheet = null }
+            }
+        } else {
+            Action("Copy draft and open YouTube", enabled = text.isNotBlank(), tone = Tone.MAIN) {
+                if (desk.live.main.held.value?.owner != desk.owner || desk.live.playing.held.value?.owner != desk.owner ||
+                    desk.player.id != draft.video || desk.app.desk !== desk || desk.app.checking) return@Action
+                save()
+                if (failed) return@Action
+                val clipboard = desk.app.activity.getSystemService(android.content.ClipboardManager::class.java)
+                val clip = android.content.ClipData.newPlainText("Draft", text)
+                clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+                if (clipboard == null || runCatching { clipboard.setPrimaryClip(clip) }.isFailure) {
+                    desk.app.tell("Could not copy this draft")
+                    return@Action
+                }
+                desk.sheet = null
+                val target = if (reply) "&lc=${draft.parent}" else ""
+                desk.app.website("/watch?v=${draft.video}$target", if (reply) "Reply on YouTube" else "Comment on YouTube")
+            }
+            if (text.isNotEmpty()) Action("Discard draft", tone = Tone.PLAIN) { discard = true }
         }
     }
 }

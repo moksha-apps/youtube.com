@@ -4,6 +4,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun draftsStayBoundToTheirVideoAndComment() {
+        val video = "AAAAAAAAAAA"
+        val other = "BBBBBBBBBBB"
+        val key = draftKey(video, "comment-a")
+        assertEquals(key, draftKey(video, "comment-a"))
+        assertNotEquals(key, draftKey(video, ""))
+        assertNotEquals(key, draftKey(video, "comment-b"))
+        assertNotEquals(key, draftKey(other, "comment-a"))
+        assertTrue(runCatching { draftKey(video, "&v=$other") }.isFailure)
+    }
+
+    @Test fun unknownAndPrivatePlaylistsDoNotExposeSharing() {
+        assertFalse(canSharePlaylist("WL", "public", true))
+        assertFalse(canSharePlaylist("LL", "", true))
+        assertFalse(canSharePlaylist("PLexample", "private", true))
+        assertFalse(canSharePlaylist("PLexample", "", false))
+        assertFalse(canSharePlaylist("PLexample&other", "public", false))
+        assertTrue(canSharePlaylist("PLexample", "public", false))
+    }
+
     @Test fun bedtimeFiresAtMostOncePerDayAndIgnoresAnUnsetTime() {
         val time = java.time.LocalDateTime.of(2026, 12, 1, 21, 30)
         assertFalse(isBedtime(time, "", ""))

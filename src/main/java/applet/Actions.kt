@@ -9,6 +9,8 @@ import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import java.util.UUID
 import kotlinx.coroutines.*
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
@@ -56,6 +58,39 @@ class Actions(private val desk: Desk) {
     /** Keeps somebody's playlist in the person's library. */
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
         wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", MAIN) { meet(page) }
+
+    /** Allow Undo before sending feedback. Once sent, only YouTube can confirm the change. */
+    fun hide(video: Video, from: From, text: String) {
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        val target = from.path to video.key
+        if (target in desk.gone) return
+        val visit = desk.live.visits
+        desk.gone[target] = Unit
+        var undone = false
+        desk.app.tell("Sending feedback in 5 seconds", "Undo") {
+            undone = true
+            desk.gone.remove(target)
+        }
+        val prompt = desk.app.told
+        val proof = desk.live.main.held.value
+        fun active(): Boolean {
+            val current = if (from.context == PLAYER) "related:${desk.player.id}" else (desk.place as? Place.Page)?.path
+            val visible = if (from.context == PLAYER) desk.player.stage == Stage.WATCH else desk.player.stage != Stage.WATCH
+            return prompt === desk.app.told && visible && current == from.path && desk.live.visits == visit &&
+                !desk.app.checking && !desk.live.website && desk.app.desk === desk
+        }
+        desk.scope.launch {
+            val left = withTimeoutOrNull(5_000) { snapshotFlow { active() }.first { !it } } != null
+            if (undone) return@launch
+            if (left || !active() || proof?.owner != desk.owner || desk.live.main.held.value !== proof) {
+                desk.gone.remove(target)
+                if (prompt === desk.app.told) tell("Feedback cancelled")
+                return@launch
+            }
+            desk.app.told = null
+            choose(video, from, "hide", text)
+        }
+    }
 
     /** What YouTube offers for a video in a list, done in the menu of the website's own list. */
     fun choose(video: Video, from: From, act: String, text: String) {

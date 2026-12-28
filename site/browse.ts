@@ -17,8 +17,10 @@ const filters = new Map<string, string>();
 const replaced = new Set<string>();
 
 function publish(key: string, page: Page) {
-  const { head, chips, tabs } = page;
-  facts.set(key, { head, chips, tabs });
+  const { head, chips, tabs, searchFilters } = page;
+  const query = new URL(key, ORIGIN).searchParams.get('search_query');
+  const options = query ? searchFilters.filter(one => new URL(one.path, ORIGIN).searchParams.get('search_query') === query) : [];
+  facts.set(key, { head, chips, tabs, searchFilters: options });
   filters.delete(key);
   replaced.delete(key);
   info(`page:${key}`, facts.get(key));

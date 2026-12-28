@@ -35,8 +35,10 @@ fun Shell(app: App) {
     val desk = app.desk
     Box(Modifier.fillMaxSize()) {
         if (desk != null) {
-            key(desk) { Screens(desk) }
-            SheetOf(desk)
+            key(desk) {
+                Screens(desk)
+                SheetOf(desk)
+            }
             if (desk.sheet == null && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }
     }
@@ -183,7 +185,7 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
         Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)
             val action = last?.action.orEmpty()
-            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { last?.run?.invoke(); app.told = null }.padding(horizontal = 12.dp), Alignment.Center) {
+            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { val message = last; if (message != null && app.told === message) { app.told = null; message.run() } }.padding(horizontal = 12.dp), Alignment.Center) {
                 Label(action, size = 14, color = colors.highlight.takeIf { !colors.dark } ?: colors.accent.let { MokshaLight.accent }, weight = FontWeight.Bold)
             }
         }

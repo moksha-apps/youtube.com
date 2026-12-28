@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, playerControls } from '../site/player.ts';
-import { readWatch } from '../site/normalize.ts';
+import { readWatch, searchFilters } from '../site/normalize.ts';
+import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
 test('transcript rows normalize times and text without repeating nested segments', () => {
@@ -86,4 +87,46 @@ test('a refused save stays refused after a late duplicate response', () => {
   settle({ ...response, body: { status: 'STATUS_SUCCEEDED' } });
   assert.equal(settled(submissionId), true);
   assert.equal(carried(submissionId), false);
+});
+
+test('search filters use only explicit, unique search destinations', () => {
+  const filter = (label, url) => ({ searchFilterRenderer: { label,
+    navigationEndpoint: { commandMetadata: { webCommandMetadata: { url } } } } });
+  const clean = '/results?search_query=owls&sp=example';
+  const group = { title: 'Duration', filters: [
+    filter('Short', clean), filter('Short', clean), filter('Missing', null),
+    filter('Unexpected', clean + '&other=reject'), filter('Wrong', '/watch?v=AAAAAAAAAAA'),
+    filter('External', 'https://example.invalid/results?search_query=owls'),
+    filter('Ambiguous', clean + '&search_query=other'),
+  ] };
+  assert.deepEqual(searchFilters({ searchFilterGroupRenderer: group }), [
+    { title: 'Duration · Short', path: clean, selected: false },
+  ]);
+  assert.deepEqual(searchFilters({}), []);
+});
+
+test('history removal refuses a duplicate row without opening a menu', t => {
+  const path = '/feed/history';
+  globalThis.location = new URL('https://m.youtube.com' + path);
+  let presses = 0;
+  const row = { getClientRects: () => [1], querySelector: () => true,
+    querySelectorAll: () => [{ click: () => { presses++; } }] };
+  globalThis.document = { querySelectorAll: () => [row, row] };
+  t.after(() => { delete globalThis.location; delete globalThis.document; });
+  const result = rowControls.rowMenu({ path, id: 'AAAAAAAAAAA', act: 'forget', entry: '', text: 'Remove' });
+  assert.deepEqual(result, { ready: false, twice: true });
+  assert.equal(presses, 0);
+});
+
+test('feedback requires one matching response and ignores ambiguous results', () => {
+  const target = 'suggestion';
+  const submissionId = 'feedback-one';
+  begin({ target, submissionId, attemptId: 'attempt-c', kinds: /^feedback$/, mentions: [['feedbackTokens', 'test-option']] });
+  const response = { kind: 'feedback', sentAt: Date.now(), status: 200, asked: { feedbackTokens: ['test-option'] },
+    body: { feedbackResponses: [{ isProcessed: true }] } };
+  settle({ ...response, asked: { feedbackTokens: ['unrelated'] } });
+  settle({ ...response, body: { feedbackResponses: [{ isProcessed: true }, { isProcessed: false }] } });
+  assert.equal(settled(submissionId), false);
+  settle(response);
+  assert.equal(carried(submissionId), true);
 });

@@ -369,11 +369,11 @@ internal fun Comments(desk: Desk, value: JSONObject?) {
             }
         }
         if (!desk.live.person.privateViewing) item("add") {
-            Line(Glyph.COMMENT, if (desk.live.guest) "Sign in to comment" else "Comment on YouTube") {
-                if (desk.live.guest) desk.app.add() else desk.app.website(player.path, "Comments")
+            Line(Glyph.COMMENT, if (desk.live.guest) "Sign in to comment" else "Write a comment") {
+                if (desk.live.guest) desk.app.add() else desk.sheet = Sheets.Draft(id)
             }
         }
-        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it) { player.thread = it } }
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet") }
@@ -386,8 +386,8 @@ private fun Replies(desk: Desk, thread: Comment) {
     val list = remember(thread.key) { desk.around.list("replies:${thread.key}") }
     LaunchedEffect(thread.key) { if (!list.known) desk.around.ask(list, "replies", args("id" to thread.key)) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = px(LocalFrame.current.bottom) + 12.dp)) {
-        item("thread") { CommentRow(desk, thread); Divider() }
-        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true) }
+        item("thread") { CommentRow(desk, thread, video = desk.player.id); Divider() }
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = desk.player.id) }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, false) { desk.around.ask(list, "replies", args("id" to thread.key)) } }
         else if (list.more) item("more") { Action("Show more replies", Modifier.padding(start = 40.dp), Tone.PLAIN) { desk.around.ask(list, "replies", args("id" to thread.key)) } }

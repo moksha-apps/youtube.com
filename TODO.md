@@ -22,7 +22,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Vote on a poll or open a post.
 - [ ] Add a video to the queue from the feed.
 - [ ] Save a video to Watch later.
-- [ ] Say a video is not interesting.
+- [ ] Undo recommendation feedback before dispatch and verify leaving the list cancels feedback. Check a confirmed reply on a controlled fixture.
 - [ ] Stop recommending a channel.
 - [ ] Use the mini player.
 
@@ -74,8 +74,9 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 ## 8. Comments and replies
 
 - [ ] Open comments and replies. Check that offered sorting options change the site order and unavailable options lead to YouTube.
-- [ ] Write a comment.
-- [ ] Reply to a comment.
+- [ ] Edit, dismiss and recover separate encrypted comment and reply drafts after a restart. Verify account changes hide the previous draft and discarding requires confirmation.
+- [ ] Verify copying a draft opens the correct thread for review. Posting remains on YouTube.
+- [ ] Submit comments and replies natively once write confirmation and recovery are available.
 - [ ] Act on someone's comment.
 - [ ] Edit or delete your comment.
 
@@ -102,11 +103,12 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Search.
 - [ ] Verify result types, alphabetical sorting and reverse order on loaded rows.
-- [ ] Apply site-wide duration, date and relevance filters across result pages.
+- [ ] Choose a site-supplied date, duration or sort filter, load more results and return to the original search. Verify the YouTube fallback when no filter links arrive.
 - [ ] Check that recognized speech fills the original search field and cancellation leaves typing available.
 - [ ] Verify cancel and confirm for clearing local searches without changing YouTube history.
 - [ ] Explore a hashtag.
 - [ ] Look through your history.
+- [ ] Cancel and confirm removal of one watch-history or playlist entry on a fixture.
 - [ ] Clear watch history.
 - [ ] Pause watch history.
 
@@ -174,6 +176,14 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Resolve history layout, subscription management wording, skip duration, preview precedence, pause confirmation and how to resume history.
 - [ ] Define poll choices, scheduled time and private recipients. Restrict system playlist menus and complete chat sending, speech results, unlinking, feedback and non-video reports.
 - [ ] Validate creator actions, live, purchases, downloads, incognito, actual notifications, limits and offline behavior before claiming coverage.
+
+## Host checks
+
+- [x] ✅ Decode all supported theme names and default an unset preference to Moksha theme.
+- [x] ✅ Check queue rotation with duplicates and invalid selections, transcript seek boundaries and daily bedtime prompts on the JVM.
+- [x] ✅ Exercise missing transcript rows, duplicate segments, stale player controls and closed discussions with synthetic pages.
+- [x] ✅ Verify ambiguous feedback and stale or refused playlist replies cannot confirm changes in synthetic fixtures.
+- [x] ✅ Verify that the default Dev APK contains the generated browser trust file.
 
 ## Appearance and browser
 

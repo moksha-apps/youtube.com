@@ -91,6 +91,14 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
+            if (page.path.startsWith("/results?") && list.known) item("searchFilters", whole) {
+                val options = info?.optJSONArray("searchFilters").objects()
+                if (options.isNotEmpty()) Chips(options.map { it.optString("title") to it.optBoolean("selected") }) { at ->
+                    val path = options[at].optString("path")
+                    if (path != page.path && path.startsWith("/results?")) desk.open(Place.Page(path, page.title))
+                }
+                else if (!desk.live.person.privateViewing) Line(Glyph.WEB, "All search filters on YouTube") { desk.app.website(page.path, page.title) }
+            }
             if (page.hasTools && list.known) item("tools", whole) { CollectionTools(page, all, shorts) }
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
                 if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.again && rows.size == 1) StartSearch(desk)
@@ -486,6 +494,11 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
+    if (post.poll.isNotEmpty() && !desk.live.person.privateViewing) {
+        Line(Glyph.WEB, "View poll on YouTube", "Check whether you can vote") {
+            desk.app.website("/post/${post.key.removePrefix("post ")}", "Poll")
+        }
+    }
     for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp)) { Label(choice.text, Modifier.weight(1f), 14); if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted) }
     if (post.poll.isNotEmpty()) Line(Glyph.WEB, "View poll on YouTube", "See voting options and discussion") {
         desk.app.website("/post/${post.key.removePrefix("post ")}", "Poll")
@@ -504,14 +517,13 @@ private fun Fact(glyph: Glyph, text: String, on: Boolean = false) = Row(Modifier
 }
 
 @Composable
-fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 40.dp else Gutter, end = Gutter, top = 10.dp, bottom = 6.dp)) {
+fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 40.dp else Gutter, end = Gutter, top = 10.dp, bottom = 6.dp)) {
     Picture(it.by.avatar, 88, Modifier.size(if (child) 28.dp else 36.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(it.by.path, it.by.name) }, CircleShape, "Open ${it.by.name}")
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         if (it.pinned.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 4.dp), 12, muted, lines = 1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
             Label(if (it.by.name.isEmpty()) it.age else " · ${it.age}", size = 12, color = muted, lines = 1)
-            val video = desk.player.id
             val comment = it.key
             if (!desk.live.person.privateViewing && video.isNotBlank() && comment.matches(Regex("[A-Za-z0-9._-]+"))) {
                 IconButton(Glyph.MORE, "Comment options on YouTube", color = muted, size = 20.dp) {
@@ -525,6 +537,10 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, open: (() -> Uni
             Icon(Glyph.LIKE, color = if (it.vote == "like") accent else muted, size = 15.dp)
             Label(it.likes, Modifier.padding(start = 5.dp, end = 14.dp), 12, muted)
             if (it.hearted) Icon(Glyph.HEART, color = colors.error, size = 14.dp)
+            if (!desk.live.guest && video.isNotBlank() && it.key.matches(Regex("[a-zA-Z0-9._-]{1,256}"))) {
+                val comment = it
+                Action("Reply", tone = Tone.PLAIN) { if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name) }
+            }
             if (it.replies > 0 && open != null) Box(Modifier.heightIn(min = 44.dp).clip(RoundedCornerShape(10.dp)).clickable(role = Role.Button, onClick = open).padding(horizontal = 10.dp), Alignment.Center) { Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", size = 13, color = link, weight = FontWeight.Bold) }
         }
     }
@@ -571,11 +587,17 @@ private fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidt
         Line(Glyph.LIST, "Playlists") { desk.open(Place.Page("/feed/playlists", "Playlists")) }
         Line(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
         Line(Glyph.PERSON, "Your channel", "Open YouTube") { desk.app.website("/feed/you", "Your channel") }
+        Line(Glyph.WEB, "Notifications", "Open the bell on YouTube") { desk.app.website("/", "Notifications") }
         Line(Glyph.WEB, "Your videos", "Manage videos in YouTube Studio") { desk.app.browse("https://studio.youtube.com/") }
         Line(Glyph.WEB, "Purchases and memberships", "Open YouTube") { desk.app.website("/paid_memberships", "Purchases and memberships") }
         Line(Glyph.WEB, "Downloads", "Check availability and manage offline videos on YouTube") { desk.app.website("/feed/downloads", "Downloads") }
         Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) }
     }
+}
+
+internal fun canSharePlaylist(id: String, visibility: String, canSave: Boolean): Boolean {
+    if (!id.matches(Regex("[A-Za-z0-9_-]{3,}"))) return false
+    return visibility == "public" || visibility == "unlisted" || (visibility.isEmpty() && canSave)
 }
 
 @Composable
@@ -599,7 +621,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         if (head.optBoolean("editable") && id.length > 2) {
             Line(Glyph.LIST, "Manage playlist", "Edit, reorder or invite collaborators on YouTube") { desk.app.website(page.path, "Manage playlist") }
         }
-        val shares = id.length > 2 && head.optString("privacy") != "private"
+        val shares = canSharePlaylist(id, head.optString("privacy"), head.optBoolean("keepable"))
         if (shares || head.optBoolean("keepable")) Row(Modifier.padding(top = 10.dp), Arrangement.spacedBy(10.dp)) {
             val now = head.optBoolean("kept")
             val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
@@ -626,7 +648,8 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
                 Pill(Glyph.SHARE, "Share") { desk.send("https://www.youtube.com$path", head.optString("title")) }
             }
         }
-        if (channel.isNotEmpty()) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path)
+        if (channel.isNotEmpty() && !desk.live.guest) Line(Glyph.WEB, "Channel options", "Check alerts and membership on YouTube") { desk.app.website(page.path, "Channel options") }
+        if (channel.isNotEmpty() && head.optBoolean("subscribable")) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path)
     }
 }
 

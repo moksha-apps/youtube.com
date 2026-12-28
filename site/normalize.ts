@@ -2,7 +2,7 @@ import { all, find, isVideo, picture, rich, target, text, trim, type Json } from
 
 /** One row of a list. `key` is unique within its list. */
 export interface Row { key: string; kind: string; data: Json }
-export interface Page { rows: Row[]; more: boolean; chips: Json[]; head: Json | null; tabs: Json[] }
+export interface Page { rows: Row[]; more: boolean; chips: Json[]; head: Json | null; tabs: Json[]; searchFilters: Json[] }
 
 const verified = (node: Json) => {
   const raw = JSON.stringify(node ?? '');
@@ -292,6 +292,31 @@ export function pageHead(data: Json): Json | null {
   });
 }
 
+/** Use the page's own search links. The filter data is opaque and can change between queries. */
+export function searchFilters(header: Json): Json[] {
+  const options: Json[] = [];
+  const seen = new Set<string>();
+  for (const group of all(header, 'searchFilterGroupRenderer')) {
+    const category = text(group?.title).trim().slice(0, 80);
+    if (!category || !Array.isArray(group.filters)) continue;
+    for (const item of group.filters) {
+      const filter = item?.searchFilterRenderer;
+      const label = text(filter?.label).trim().slice(0, 80);
+      const address = filter?.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url;
+      if (!label || typeof address !== 'string' || !address.startsWith('/results?') || address.length > 2000) continue;
+      const url = new URL(address, 'https://m.youtube.com');
+      if (!url.searchParams.get('search_query') || url.searchParams.getAll('search_query').length !== 1 ||
+          url.searchParams.getAll('sp').length > 1 || [...url.searchParams.keys()].some(name => !['sp', 'search_query'].includes(name))) continue;
+      const key = category + ' ' + label;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ title: category + ' · ' + label, path: url.pathname + url.search, selected: filter.status === 'FILTER_STATUS_SELECTED' });
+      if (options.length >= 50) return options;
+    }
+  }
+  return options;
+}
+
 /** Reads a first page, or a reply that adds to one. */
 export function readPage(data: Json): Page {
   const reader = new Reader();
@@ -307,7 +332,7 @@ export function readPage(data: Json): Page {
       reader.walk(chosen?.tabRenderer?.content);
     } else reader.walk(data.contents ?? data.continuationContents);
   }
-  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs };
+  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs, searchFilters: searchFilters(data.header) };
 }
 
 /** What the website shows over a Short. */
