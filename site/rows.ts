@@ -28,23 +28,11 @@ function rowFor({ path, id, act, entry }: Choice) {
 
 const entries = (text: string) => [...document.querySelectorAll<HTMLElement>('[role=menuitem], ytm-menu-item button')].filter(one => one.getClientRects().length > 0 && one.textContent?.trim() === text);
 
-/**
- * What an entry of a menu would send. A menu can come late, when another row's has been asked for, so its own words are not enough.
- * In the newer menus only some entries hold their data. Those have to be the row's own, and then the row says what the others send.
- */
-function sends(entry: Element, row: Element): Json {
-  const menu = entry.closest('yt-list-view-model');
-  if (!menu) return source(entry.closest('ytm-menu-service-item-renderer'));
-  const shown = [...menu.querySelectorAll('yt-list-item-view-model')];
-  const meant = all(source(row), 'listItemViewModel');
-  const known = shown.filter(one => source(one));
-  const same = shown.length === meant.length && known.length > 0 && shown.every((one, at) => one.textContent?.trim() === words(meant[at]!.title)
-    && (!source(one) || JSON.stringify(source(one)) === JSON.stringify(meant[at])));
-  return same ? meant[shown.indexOf(entry.closest('yt-list-item-view-model')!)] ?? null : null;
-}
+/** What an entry of a menu would send, by its own data alone. A menu can come late, when another row's has been asked for, so neither its words nor its neighbours say it. */
+const sends = (entry: Element): Json => source(entry.closest('ytm-menu-service-item-renderer, yt-list-item-view-model'));
+
 function fits(entry: Element, row: Element, { path, id, act, entry: place }: Choice) {
-  // The two rows of a video that is in a playlist twice can have menus that only differ in what is taken out, so that entry has to say it itself.
-  const data = act === 'take' ? source(entry.closest('ytm-menu-service-item-renderer, yt-list-item-view-model')) : sends(entry, row);
+  const data = sends(entry);
   if (act !== 'later' && act !== 'take') { const token = find(data, 'feedbackToken'); return !!token && JSON.stringify(source(row) ?? '').includes(token); }
   const edit = find(data, 'playlistEditEndpoint');
   if (edit?.actions?.length !== 1) return false;
@@ -52,7 +40,7 @@ function fits(entry: Element, row: Element, { path, id, act, entry: place }: Cho
 }
 
 /** What tells YouTube which suggestion or which part of the history is meant. */
-export const tokenOf = (choice: Choice) => { const entry = entryOf(choice); return String(entry && opened.row && find(sends(entry, opened.row), 'feedbackToken') || ''); };
+export const tokenOf = (choice: Choice) => { const entry = entryOf(choice); return String(entry && find(sends(entry), 'feedbackToken') || ''); };
 
 /** An entry of the menu of this very row, by the name YouTube gave it in the list. */
 export function entryOf(choice: Choice) {
@@ -72,6 +60,9 @@ export const rowControls = {
     const row = rowFor(choice);
     if (row === 'unclear') return { ready: false, twice: true };
     if (entryOf(choice)) return { ready: true };
+    // The menu is there and its entry does not say what it would do, so only the person can press it.
+    const drawn = opened.row === row && opened.path === path && opened.id === id ? entries(choice.text) : [];
+    if (drawn.length && Date.now() - opened.at > 1000 && !drawn.some(entry => sends(entry))) return { ready: false, unsaid: true };
     // The website takes a moment to open it, and a second press would undo the first.
     if (Date.now() - opened.at < 3000) return { ready: false };
     const button = [...row?.querySelectorAll<HTMLElement>('button') ?? []].at(-1);

@@ -152,9 +152,9 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
         }
         if (who != null && who.id.isNotEmpty()) {
             val was = desk.follows(owner, desk.provenHere)
-            val on = was != null && desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
-            if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
-                if (on) desk.sheet = Sheets.Subscription(who.id, was, "", player.id, who.name) else desk.actions.subscribe(who.id, was, true)
+            val on = desk.actions.follows(who.id, was)
+            if (was != null && on != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
+                if (on) desk.sheet = Sheets.Subscription(who.id, "", who.name) else desk.actions.subscribe(who.id, was)
             }.padding(horizontal = 6.dp), Alignment.Center) {
                 Label(if (on) "Subscribed" else "Subscribe", Modifier.clip(Corner).background(if (on) Night.ink.copy(alpha = .2f) else Night.ink).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on) Night.ink else Night.page, FontWeight.Bold, 1)
             }

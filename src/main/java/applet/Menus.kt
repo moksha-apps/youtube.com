@@ -107,9 +107,9 @@ internal fun Fact(glyph: Glyph, text: String) = Column(Modifier.fillMaxWidth()) 
 @Composable
 internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     SheetTitle(sheet.name.ifEmpty { "Subscription" })
-    val path = sheet.page.ifEmpty { "/channel/${sheet.channel}" }
+    val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    Line(Glyph.PERSON_OFF, "Unsubscribe", tint = colors.error) { desk.sheet = Sheets.Leave(sheet.channel, sheet.now, sheet.page, sheet.video, sheet.name) }
+    Line(Glyph.PERSON_OFF, "Unsubscribe", "Opens the original page, which asks you once more", tint = colors.error) { desk.sheet = null; desk.actions.leave(sheet.channel, sheet.name) }
 }
 
 /** What can be done with a playlist before it is opened. */
@@ -168,7 +168,7 @@ internal fun HistoryMenu(desk: Desk) {
 
 /** Whether this is asked in the middle of the window, not in a sheet from the bottom. */
 internal fun Desk.asks(sheet: Sheets) = when (sheet) {
-    is Sheets.Leave, is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile -> true
+    is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile -> true
     Sheets.Private -> live.person.privateViewing
     else -> false
 }
@@ -179,9 +179,6 @@ internal fun AskOf(desk: Desk) {
     fun leave() { desk.sheet = null }
     Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
         when (ask) {
-            is Sheets.Leave -> Question("Unsubscribe from ${ask.name.ifEmpty { "this channel" }}?", "New videos will stop appearing in Subscriptions.", "Cancel", ::leave, "Unsubscribe", true) {
-                leave(); desk.actions.subscribe(ask.channel, ask.now, false, ask.page, ask.video)
-            }
             is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }

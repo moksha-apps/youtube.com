@@ -437,7 +437,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val visit = now.visits
         if (stand().playerHeld) now.playing.lost()
         val owner = owner(now)
-        if (live === now && !now.over && now.visits == visit && desk?.owner == owner) checking = false
+        if (live === now && !now.over && now.visits == visit && desk?.owner == owner) { checking = false; desk?.actions?.returned() }
     }
 
     /** Whose page it is, however long that takes. Until then the cover offers another try and the other accounts. */

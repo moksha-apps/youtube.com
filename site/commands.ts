@@ -1,12 +1,12 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
-import { followed, keeping, membership, titleOf } from './browse.ts';
+import { followed, keeping, membership } from './browse.ts';
 import { headNow, videoNow } from './fresh.ts';
 import { current } from './player.ts';
 import { entryOf, tokenOf, type Choice } from './rows.ts';
 import { rowOf } from './saves.ts';
 import { source } from './values.ts';
-import { makerOf, partOf } from './watch.ts';
+import { partOf } from './watch.ts';
 
 /** Fields the host adds to every command, and the account the app asked for. */
 interface Call { target: string; submissionId: string; attemptId: string; owner: string }
@@ -46,24 +46,6 @@ function once(call: Call, find: Finder, kinds: RegExp, mentions: Mention[], chec
   };
 }
 
-const CONFIRM = 'button[aria-label="Unsubscribe"]';
-/** The website asks before it leaves a channel, and this answers it. Both presses need the same channel to be open still, and the question has to name it. */
-const leaving = (call: Call & { channel: string }, find: Finder, same: () => boolean, name: string, check: Check) => ({
-  steps: [click(locate(find()!)), click({ css: CONFIRM }, 4_000)],
-  guard: (now: Element | null, completed: number) => {
-    if (!now || !same()) return false;
-    if (completed === 0) return find() === now;
-    const asks = [...document.querySelectorAll(CONFIRM)].filter(laidOut);
-    if (asks.length !== 1 || asks[0] !== now) return false;
-    // A Short knows its channel only by its handle, which the question does not use.
-    if (!name.startsWith('@') && !(name && now.closest('dialog, dialog-layout')?.textContent?.includes(`${name}?`))) return false;
-    begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: /^subscription\/unsubscribe$/, mentions: [['channelIds', call.channel]], check });
-    return true;
-  },
-  until: () => settled(call.submissionId),
-  deadlineMs: 14_000,
-});
-
 /** The one button of a kind in the open video's own part of the page. */
 const own = (part: Element | null, css: string) => {
   const all = [...part?.querySelectorAll<HTMLElement>(css) ?? []].filter(laidOut);
@@ -85,9 +67,32 @@ const follow = (id: string, channel: string, label: RegExp) => {
 const join = (id: string, channel: string) => follow(id, channel, /^subscribe\b/i);
 const leave = (id: string, channel: string) => follow(id, channel, /^(unsubscribe|subscribed)\b/i);
 
+/** A channel by its id, or by its handle as a Short knows it. */
+const CHANNEL = /^(UC[\w-]{22}|@[^/?#\s]{1,60})$/;
+/** The channels that were read again, by the question they were read for. */
+const looks = new Map<string, boolean | null>();
+
+/**
+ * YouTube asks before it leaves a channel, and its question names the channel only by a name that others can have too.
+ * So this only ever joins one. Leaving is done by the person, on YouTube's own page.
+ */
+const joins = (on: boolean) => { if (!on) throw new Error('A channel is left on its own page'); };
+
 export const commandControls = {
   /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
   able: ({ id, channel }: { id: string; channel?: string }) => ({ ready: !!(channel ? join(id, channel) ?? leave(id, channel) : taste(id)) }),
+  /** Whether the account follows a channel, read from YouTube once more for each new [turn]. */
+  follows: ({ channel, turn }: { channel: string; turn: string }) => {
+    if (!CHANNEL.test(channel)) throw new Error('A channel is needed');
+    if (!looks.has(turn)) {
+      looks.set(turn, null);
+      if (looks.size > 20) looks.delete(looks.keys().next().value!);
+      headNow(channel.startsWith('@') ? `/${channel}` : `/channel/${channel}`).then(head => {
+        if (head && (channel.startsWith('@') || head.id === channel) && looks.has(turn)) looks.set(turn, head.state === 'on' ? true : head.state === 'off' ? false : null);
+      }, () => { /* The app stops waiting and leaves it unknown. */ });
+    }
+    return { on: looks.get(turn) ?? null };
+  },
   /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
   carried: ({ id }: { id: string }) => ({ done: carried(id) }),
 } satisfies Record<string, Control>;
@@ -117,25 +122,24 @@ export const commands: Record<string, Command<any>> = {
 
   /** Puts the open video in a playlist or takes it out, in the website's own list of playlists. */
   setSaved: (_, args: Call & { id: string; list: string; on: boolean }) => {
-    const row = rowOf(args.id, args.list);
+    const row = rowOf(args.id, args.list, args.on);
     if (!row) throw new Error('The playlist is not on the page');
     if (row.on === null) throw new Error('The page does not say whether the video is there');
     if (row.on === args.on) return already(args);
     if (!args.on && row.fixed) throw new Error('This part of the website only adds');
-    const find = () => { const now = rowOf(args.id, args.list); return now?.on === !args.on ? now.element : null; };
+    const find = () => { const now = rowOf(args.id, args.list, args.on); return now?.on === !args.on ? now.element : null; };
     return once(args, find, /^browse\/edit_playlist$/, [['playlistId', args.list], [args.on ? 'addedVideoId' : 'removedVideoId', args.id]]);
   },
 
   /** The same from the channel's own page. There the button of a followed channel opens a menu. */
   setFollowing: (_, args: Call & { channel: string; on: boolean; path: string }) => {
+    joins(args.on);
     const here = () => membership(args.path, args.channel);
     const follows = followed(args.path, args.channel);
     if (follows === null) throw new Error('The button is not on the page');
-    if (follows === args.on) return already(args);
-    const check = async () => { const head = await headNow(args.path); return head?.id === args.channel && head.state === (args.on ? 'on' : 'off'); };
-    if (args.on) return once(args, here, /^subscription\/subscribe$/, [['channelIds', args.channel]], check);
-    // The button may look different while its menu is open.
-    return leaving(args, here, () => !!here(), titleOf(args.path), check);
+    if (follows) return already(args);
+    return once(args, () => followed(args.path, args.channel) === false ? here() : null, /^subscription\/subscribe$/, [['channelIds', args.channel]],
+      async () => { const head = await headNow(args.path); return head?.id === args.channel && head.state === 'on'; });
   },
 
   /** Keeps somebody's playlist in the library, or takes it out. */
@@ -153,15 +157,11 @@ export const commands: Record<string, Command<any>> = {
   setRow: chooseEntry,
   setRelated: chooseEntry,
 
-  /** Leaving a channel asks once more on the website. The app has asked already, so this answers it. */
   setSubscribed: (_, args: Call & { id: string; channel: string; on: boolean }) => {
-    const same = () => !!partOf(args.id) && !!follow(args.id, args.channel, /./);
-    if (!same()) throw new Error('Another video is open');
-    const [joins, leaves] = [() => join(args.id, args.channel), () => leave(args.id, args.channel)];
-    if (args.on ? leaves() : joins()) return already(args);
-    const check = async () => { const by = (await videoNow(args.id))?.owner; return by?.channel === args.channel && by.state === (args.on ? 'on' : 'off'); };
-    if (args.on) return once(args, joins, /^subscription\/subscribe$/, [['channelIds', args.channel]], check);
-    if (!leaves()) throw new Error('The button is not on the page');
-    return leaving(args, leaves, same, makerOf(args.id), check);
+    joins(args.on);
+    if (!partOf(args.id) || !follow(args.id, args.channel, /./)) throw new Error('Another video is open');
+    if (leave(args.id, args.channel)) return already(args);
+    return once(args, () => join(args.id, args.channel), /^subscription\/subscribe$/, [['channelIds', args.channel]],
+      async () => { const by = (await videoNow(args.id))?.owner; return by?.channel === args.channel && by.state === 'on'; });
   },
 };

@@ -144,7 +144,6 @@ export function took(answer: Answer) {
 
 const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer';
 const headers = () => [...document.querySelectorAll<HTMLElement>(HEADER)].filter(one => one.getClientRects().length > 0);
-export const titleOf = (path: string) => String(facts.get(path)?.head?.title ?? '');
 
 /** The button to follow this channel, in the header of its own page. The last channel's page can be there for a moment after the address has changed. */
 export function membership(path: string, channel: string) {

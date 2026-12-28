@@ -508,8 +508,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
     /** [video] is the open one, whose button is used when there is no [page]. */
-    data class Leave(val channel: String, val now: Boolean, val page: String, val video: String, val name: String = "") : Sheets
-    data class Subscription(val channel: String, val now: Boolean, val page: String, val video: String, val name: String) : Sheets
+    data class Subscription(val channel: String, val page: String, val name: String) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class Forget(val person: Person) : Sheets

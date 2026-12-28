@@ -3,10 +3,12 @@ import { GUEST, ownerId } from './identity.ts';
 import type { Answer } from './network.ts';
 import { current } from './player.ts';
 import { info } from './store.ts';
-import { all, text, type Json } from './values.ts';
+import { all, source, text, type Json } from './values.ts';
 
 /** `fixed` is a list this part of the website can only add to: its row asks for the same thing again when the video is in there already. */
-interface Saved { id: string; title: string; privacy: string; on: boolean | null; fixed: boolean }
+/** `exact` means that its row on the page says by itself which playlist and which video it is about. Only such a row is ever pressed. */
+interface Saved { id: string; title: string; privacy: string; on: boolean | null; fixed: boolean; exact?: boolean }
+const idOf = (value: unknown) => typeof value === 'string' && /^[\w-]{2,80}$/.test(value) ? value : '';
 
 /** The playlists of the open video, in the order of the website's own list. */
 let known: { video: string; items: Saved[] } = { video: '', items: [] };
@@ -19,7 +21,7 @@ function shortRow(one: Json, video: string): Saved[] {
   const row = all(one.defaultListItem, 'listItemViewModel')[0];
   if (!adds || !row) return [];
   return [{
-    id: String(adds.playlistId), title: text(row.title), privacy: text(row.subtitle).toUpperCase(),
+    id: idOf(adds.playlistId), title: text(row.title), privacy: text(row.subtitle).toUpperCase(),
     on: typeof one.initialState?.isToggled === 'boolean' ? one.initialState.isToggled : null, fixed: false,
   }];
 }
@@ -33,7 +35,7 @@ export function saves({ kind, status, body, asked, sentAt }: Answer) {
   if (kind === 'playlist/get_add_to_playlist') {
     if (!JSON.stringify(asked ?? '').includes(video)) return;
     known = { video, items: all(body.contents, 'playlistAddToOptionRenderer').map(one => ({
-      id: String(one.playlistId), title: text(one.title), privacy: String(one.privacy ?? ''), on: ({ ALL: true, NONE: false } as Record<string, boolean>)[one.containsSelectedVideos] ?? null, fixed: true,
+      id: idOf(one.playlistId), title: text(one.title), privacy: String(one.privacy ?? ''), on: ({ ALL: true, NONE: false } as Record<string, boolean>)[one.containsSelectedVideos] ?? null, fixed: true,
     })).slice(0, 200) };
     tell();
   } else if (kind === 'get_panel') {
@@ -54,19 +56,34 @@ export function saves({ kind, status, body, asked, sentAt }: Answer) {
 const rows = () => [...document.querySelectorAll<HTMLElement>('button.playlist-add-to-option, bottom-sheet-container yt-list-item-view-model button')]
   .filter(one => one.matches('.playlist-add-to-option') || /, (not )?selected$/i.test(one.getAttribute('aria-label') ?? ''));
 
-/** One playlist in the website's open list. Every row has to have the name that belongs there, and its own name only once. */
-export function rowOf(video: string, list: string): { element: HTMLElement; on: boolean | null; fixed: boolean } | null {
-  if (video !== current() || video !== known.video || closing) return null;
-  const drawn = rows();
-  const said = drawn.map(one => one.getAttribute('aria-label') ?? '');
-  const { items } = known;
-  const at = items.findIndex(one => one.id === list);
-  const item = items[at];
-  if (!item?.title || drawn.length !== items.length || !items.every((one, index) => said[index]!.startsWith(one.title))) return null;
-  if (items.filter(one => one.title === item.title).length !== 1) return null;
-  const shown = /, (not )?selected$/i.exec(said[at]!);
-  // What the row shows and what YouTube answered have to agree.
-  return { element: drawn[at]!, on: shown && item.on !== !shown[1] ? null : item.on, fixed: item.fixed };
+/** What a row says by itself: its playlist, what a press on it can do with the video, and whether the video is there. */
+function ownOf(row: HTMLElement, video: string) {
+  for (let at: Element | null = row; at && at !== document.body; at = at.parentElement) {
+    const data = source(at);
+    const edits = all(data, 'playlistEditEndpoint');
+    if (!edits.length) continue;
+    const list = idOf(edits[0].playlistId);
+    // Data of more than one playlist belongs to the whole list, and not to this row.
+    if (!list || edits.some(edit => edit.playlistId !== list) || idOf(data.playlistId ?? list) !== list) return null;
+    const does = (key: string) => edits.some(edit => edit.actions?.length === 1 && edit.actions[0][key] === video);
+    const shown = /, (not )?selected$/i.exec(row.getAttribute('aria-label') ?? '');
+    const told = ({ ALL: true, NONE: false } as Record<string, boolean>)[data.containsSelectedVideos];
+    return { list, adds: does('addedVideoId'), removes: does('removedVideoId'), on: shown ? !shown[1] : told ?? null };
+  }
+  return null;
+}
+
+/** The one row that says it is this playlist, for this video, and that a press does what is wanted. Its name and its place in the list prove nothing. */
+export function rowOf(video: string, list: string, on?: boolean): { element: HTMLElement; on: boolean | null; fixed: boolean } | null {
+  if (!list || video !== current() || video !== known.video || closing) return null;
+  const items = known.items.filter(one => one.id === list);
+  const found = rows().map(element => ({ element, own: ownOf(element, video) })).filter(one => one.own?.list === list);
+  if (items.length !== 1 || found.length !== 1) return null;
+  const { element, own } = found[0]!;
+  const item = items[0]!;
+  if (on === undefined ? !own!.adds && !own!.removes : on ? !own!.adds : !own!.removes) return null;
+  // What the row says and what YouTube answered have to agree.
+  return { element, on: own!.on === item.on ? item.on : null, fixed: item.fixed };
 }
 
 // The page may be hidden, and innerText is empty then.
@@ -91,7 +108,12 @@ export const saveControls = {
     // A list from before may be for another video or no longer true, so it goes first.
     if ((closing || pressed.video !== id) && !shut()) return { ready: false };
     if (pressed.video !== id) { pressed = { name: '', at: 0, video: id }; known = { video: '', items: [] }; }
-    if (rows().length) return { ready: known.video === id };
+    if (rows().length) {
+      if (known.video !== id || rows().length < known.items.length && Date.now() - pressed.at < 4000) return { ready: false };
+      known.items = known.items.map(one => ({ ...one, exact: typeof rowOf(id, one.id)?.on === 'boolean' }));
+      tell();
+      return { ready: true };
+    }
     // Each step takes the website a moment, and a second press would undo it.
     const save = pressable(/^save( to playlist)?$/i);
     if (!save && pressed.name === 'menu' && Date.now() - pressed.at > 700 && document.querySelector('bottom-sheet-container [role=menuitem]')) return { ready: false, none: true };

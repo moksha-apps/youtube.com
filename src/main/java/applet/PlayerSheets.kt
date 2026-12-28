@@ -170,9 +170,12 @@ internal fun SaveSheet(desk: Desk, id: String) {
     Veil(!desk.provenHere, lines = true) { Column { for (one in lists) {
         val title = one.optString("title")
         val list = one.optString("id")
-        if (lists.count { it.optString("title") == title } > 1) { Tick(title, null, "Two playlists have this name. Use the original page.") {}; continue }
         val told = one.opt("on") as? Boolean
-        if (told == null) { Tick(title, null, "YouTube does not say whether the video is in it") {}; continue }
+        // Only a row that says itself which playlist it is gets pressed. Two of one name cannot be told apart here either.
+        if (told == null || !one.optBoolean("exact") || lists.count { it.optString("title") == title } > 1) {
+            Tick(title, told, "Change this one on YouTube") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
+            continue
+        }
         val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
         // The website takes a video out of such a list only on the page of that list.
         if (on && told && one.optBoolean("fixed")) { Tick(title, true, "Open the playlist to take the video out") { desk.sheet = null; desk.follow("/playlist?list=$list", title) }; continue }

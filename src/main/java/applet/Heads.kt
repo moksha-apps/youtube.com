@@ -145,10 +145,10 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
 /** Subscribe, or what can be changed once subscribed. It waits while [now] is not known. [page] is the channel's page, when that is what is open. */
 @Composable
 fun Follow(desk: Desk, channel: String, now: Boolean?, modifier: Modifier = Modifier, page: String = "", name: String = "") {
-    if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
-    val on = desk.actions.chosen["subscribed $channel"]?.let { it == "true" } ?: now
+    val on = desk.actions.follows(channel, now)
+    if (now == null || on == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
     Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN, icon = if (on) Glyph.BELL else null) {
-        if (on) desk.sheet = Sheets.Subscription(channel, now, page, desk.player.id, name) else desk.actions.subscribe(channel, now, true, page)
+        if (on) desk.sheet = Sheets.Subscription(channel, page, name) else desk.actions.subscribe(channel, now, page)
     }
 }
 

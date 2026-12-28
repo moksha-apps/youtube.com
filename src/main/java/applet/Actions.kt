@@ -63,8 +63,28 @@ class Actions(private val desk: Desk) {
     } }
 
     /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
-    fun subscribe(channel: String, now: Boolean, on: Boolean, page: String = "", video: String = desk.player.id) =
-        wish("subscribed $channel", "$now", "$on", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, channel) else meet(page, channel) }
+    fun subscribe(channel: String, now: Boolean, page: String = "", video: String = desk.player.id) =
+        wish("subscribed $channel", "$now", "true", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, channel) else meet(page, channel) }
+
+    /** Whether the person follows the channel, as far as is known. [told] is what the page said when it was read. */
+    fun follows(channel: String, told: Boolean?): Boolean? = if (told == null) null else when (val here = chosen["subscribed $channel"]) { null -> told; "" -> null; else -> here == "true" }
+
+    /** YouTube asks before it leaves a channel, and only its own page says for certain which one. What becomes of it is read again afterwards. */
+    fun leave(channel: String, name: String) =
+        desk.app.website(if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }) { chosen["subscribed $channel"] = "" }
+
+    /** Back from the website, where a channel may have been left. Until YouTube says so, nothing is claimed about it. */
+    fun returned() {
+        for (key in chosen.filterValues(String::isEmpty).keys) desk.scope.launch {
+            val turn = UUID.randomUUID().toString()
+            val on = withTimeoutOrNull(20_000) {
+                var said: Boolean? = null
+                while (said == null) { said = desk.feeds.tell("follows", args("channel" to key.substringAfter(' '), "turn" to turn))?.opt("on") as? Boolean; if (said == null) delay(300) }
+                said
+            }
+            if (on != null && chosen[key] == "") { chosen[key] = "$on"; desk.changed("/feed/subscriptions", "/feed/channels") }
+        }
+    }
 
     /** Keeps somebody's playlist in the person's library. */
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
@@ -122,7 +142,7 @@ class Actions(private val desk: Desk) {
                     while (true) {
                         val said = feeds.tell("rowMenu", arguments)
                         if (said?.optBoolean("ready") == true) break
-                        if (said?.optBoolean("twice") == true) { twice = true; return@withTimeoutOrNull null }
+                        if (said?.optBoolean("twice") == true || said?.optBoolean("unsaid") == true) { twice = true; return@withTimeoutOrNull null }
                         delay(250)
                     }
                 }
@@ -141,8 +161,11 @@ class Actions(private val desk: Desk) {
                     else -> Cleared(video.key, "")
                 }
             } else if (result == Outcome.DONE) tell("Saved to Watch later", "View") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
-            else tell(when {
-                twice -> "YouTube's page does not show which of these you mean. Use the website for this one"
+            else if (twice) {
+                // The item itself is where its menu can be opened by hand.
+                val path = if (act == "later") video.path else if (main) from.path else "/watch?v=${from.path.substringAfter(':')}"
+                tell("YouTube does not say what this would change, so it is yours to press there", "Open YouTube") { desk.app.website(path, video.title) }
+            } else tell(when {
                 result == Outcome.FAILED -> "YouTube did not do this"
                 else -> "YouTube has not confirmed this"
             })
@@ -154,7 +177,7 @@ class Actions(private val desk: Desk) {
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         // What was settled here before is newer than the list the person looks at.
-        val known = chosen[key] ?: now
+        val known = chosen[key]?.ifEmpty { null } ?: now
         chosen[key] = to
         wishes[key]?.let { it.to = to; it.visit = desk.live.visits; return }
         val wish = Wish(to, desk.live.visits).also { wishes[key] = it }
@@ -195,7 +218,7 @@ class Actions(private val desk: Desk) {
         }
     }
 
-    private fun changeSubscription(channel: String) { desk.sheet = Sheets.Subscription(channel, true, "/channel/$channel", "", "") }
+    private fun changeSubscription(channel: String) { desk.sheet = Sheets.Subscription(channel, "", "") }
 
     /** Waits until the website's own button is there. */
     private suspend fun able(id: String, channel: String = "") = withTimeoutOrNull(12_000) {

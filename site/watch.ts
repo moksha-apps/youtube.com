@@ -14,15 +14,6 @@ let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
 
-/** Who each video is by, as the website's question before leaving a channel says it. */
-const makers = new Map<string, string>();
-export const makerOf = (id: string) => makers.get(id) ?? '';
-function made(id: string, about: Json) {
-  makers.delete(id);
-  makers.set(id, String(about?.owner?.name ?? ''));
-  if (makers.size > 60) makers.delete(makers.keys().next().value!);
-}
-
 const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
 
 /**
@@ -42,7 +33,6 @@ function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
-  made(id, read.about);
   info(`watch:${id}`, { id, ...read.about, list: read.list });
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -51,7 +41,6 @@ function opened(asked: string, data: Json) {
 function shown(data: Json) {
   const read = readShort(data);
   if (!read) return;
-  made(read.id, read);
   info(`watch:${read.id}`, trim(read));
 }
 
