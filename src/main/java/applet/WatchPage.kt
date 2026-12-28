@@ -43,7 +43,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
             desk.prefs.shorts -> related.rows
             else -> related.rows.mapNotNull(::withoutShorts)
         }
-        selected.filter { from.path to it.key !in desk.gone }
+        desk.standing(from.path, selected)
     }
     LaunchedEffect(player.id) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
@@ -66,7 +66,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (channelOnly && rows.isEmpty()) item("none") { Blank("No matches in loaded suggestions") }
                 items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, !frame.phone) } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { if (value == null && player.now.state == "failed") Spacer(Modifier) else RowBones(5) }
-                else if (related.problem.isNotEmpty()) item("problem") { Problem(related.problem, false) { related.problem = "" } }
+                else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { related.problem = "" } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
                     Action("Load more suggestions", Modifier.padding(Gutter)) { desk.around.ask(related, "moreRelated", args("id" to player.id)) }
                 }
@@ -198,7 +198,7 @@ private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().
         Picture(who.avatar, 128, Modifier.size(40.dp), Corner)
         Column(Modifier.padding(horizontal = 12.dp)) { Label(who.name, size = 15, weight = FontWeight.Medium, lines = 1); Label(it?.optString("subscribers").orEmpty(), size = 12, color = muted, lines = 1) }
     }
-    if (it != null && who.id.isNotEmpty()) Follow(desk, who.id, it.optBoolean("subscribed"))
+    if (it != null && who.id.isNotEmpty()) Follow(desk, who.id, it.optBoolean("subscribed"), name = who.name)
 }
 
 @Composable
@@ -457,7 +457,7 @@ internal fun Comments(desk: Desk, value: JSONObject?) {
         }
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
-        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet") }
         else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
     }
@@ -476,7 +476,7 @@ private fun Replies(desk: Desk, thread: Comment) {
         item("thread") { CommentRow(desk, thread, video = desk.player.id); Divider() }
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = desk.player.id) }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
-        else if (list.problem.isNotEmpty()) item("problem") { Problem(list.problem, false) { load() } }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false) { load() } }
         else if (list.rows.isEmpty() && !list.more) item("empty") { Blank("No replies yet") }
         else if (list.more) item("more") { Action("Show more replies", Modifier.padding(start = 40.dp), Tone.PLAIN) { load() } }
     }

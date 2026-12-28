@@ -1,0 +1,318 @@
+package applet
+
+import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+/** How wide one column of videos may become before there is room for another. */
+private val COLUMN = 420.dp
+/** After this long away the feed offers to be read again. */
+private const val OLD_MS = 15 * 60_000L
+private const val FOLLOWING = "/feed/subscriptions"
+
+/** Any list of the website: its header, filters and rows, with paging, and a way out of every problem. */
+@Composable
+fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
+    if (desk.live.guest && page.path in setOf(FOLLOWING, "/feed/library", "/feed/history")) return GuestPage(desk, page, room)
+    val list = remember(page) { desk.feeds.list(page.path) }
+    val info = remember(page) { desk.feeds.info("page:${page.path}") }
+    LaunchedEffect(page) { desk.load(page) }
+    // Empty guest Home, settings and private gates don't need a second browser.
+    val warm by remember(page) { derivedStateOf {
+        desk.app.foreground && desk.place === page && !desk.live.website && !desk.app.checking &&
+            desk.player.stage == Stage.HIDDEN && list.rows.hasMedia(desk.prefs.shorts)
+    } }
+    LaunchedEffect(page, warm) {
+        if (warm && !desk.app.stand().playerHeld) {
+            delay(1_500)
+            if (warm && !desk.app.stand().playerHeld) desk.scope.launch { desk.player.prepare() }
+        }
+    }
+    val still = LocalReducedMotion.current
+    // Only a tab pressed while its page is open goes to the top. Coming back to the page leaves it as it was.
+    if (desk.root(page)) LaunchedEffect(page) {
+        val before = desk.top
+        snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) if (still) page.list.scrollToItem(0) else page.list.animateScrollToItem(0) }
+    }
+    LaunchedEffect(page) {
+        snapshotFlow { page.list.layoutInfo.let { !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
+    }
+    val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
+    CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
+        Rows(desk, page, list, info.value, room)
+        if (page.path == "/" && !desk.live.guest) FreshPill(desk, page, list, room)
+    } }
+}
+
+/** Offers the feed again after a while away. Nothing moves under the reader until they ask for it. */
+@Composable
+private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room: PaddingValues) {
+    var offered by remember(page) { mutableStateOf(false) }
+    LaunchedEffect(list.loading) { if (!list.loading && list.known) { page.readAt = SystemClock.elapsedRealtime(); offered = false } }
+    LaunchedEffect(desk.app.foreground, page) { if (desk.app.foreground && list.known && page.readAt > 0 && SystemClock.elapsedRealtime() - page.readAt > OLD_MS) offered = true }
+    val scope = rememberCoroutineScope()
+    AnimatedVisibility(offered && !list.loading, Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 60.dp),
+        enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { -it }, exit = fadeOut(Motion.quickOut()) + slideOutVertically(Motion.quickOut()) { -it }) {
+        Action("New videos", tone = Tone.MAIN, icon = Glyph.TO_TOP, small = true) { offered = false; scope.launch { page.list.scrollToItem(0) }; desk.load(page, again = true) }
+    }
+}
+
+@Composable
+private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
+    val head = info?.optJSONObject("head")
+    if (head?.optString("kind") == "missingChannel") return MissingChannel(desk, page, list, room)
+    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.path.startsWith("/results?") || head?.optString("kind") == "channel"
+    val shorts = desk.prefs.shorts
+    val scope = rememberCoroutineScope()
+    val all = remember(list.rows, shorts, desk.gone.toMap()) { desk.standing(page.path, if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)) }
+    val recent = page.filter == RECENT
+    var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
+    val shown = remember(all, page.filter, page.order, page.channel, page.query, now) { page.filtered(all, now) }
+    if (recent && desk.app.foreground) {
+        // Wake at the next cutoff, not once a second for the lifetime of the feed.
+        LaunchedEffect(shown, now) {
+            val oldest = shown.filterIsInstance<Video>().minOfOrNull { it.publishedAtMs } ?: return@LaunchedEffect
+            delay((oldest + DAY_MS - System.currentTimeMillis()).coerceAtLeast(1))
+            now = System.currentTimeMillis()
+        }
+    }
+    val still = LocalReducedMotion.current
+    fun reload() { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
+        val rows = remember(shown, columns) { fullLines(shown, columns) }
+        LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
+            val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+            // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
+            item("top", whole) { Spacer(Modifier.height(1.dp)) }
+            if (page.path == FOLLOWING && desk.root(page)) item("channels", whole) { Following(desk, all) }
+            if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
+            // A plain page has nothing to say but its title, and that is above it already.
+            else if (head != null && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
+            val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
+            if (tabs.size > 1) item("tabs", whole) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } }
+            val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
+            if (chips.size > 1) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
+                val links = chips[at].optJSONArray("links").objects()
+                if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
+            } }
+            if (page.hasTools && list.known) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
+            item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }
+            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { _, row ->
+                // Rows make room and close up, but a page of new ones does not perform its arrival.
+                Box(if (still) Modifier else Modifier.animateItem(null, Motion.quick(), Motion.quickOut())) {
+                    val dim by animateFloatAsState(if (list.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting rows")
+                    if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.again && rows.size == 1) StartSearch(desk)
+                    else if (row is Remark && row.again) Blank(row.title, row.text, Art.PEAK) { Action(if (list.loading) "Loading…" else "Refresh", tone = Tone.MAIN, icon = Glyph.REFRESH, enabled = !list.loading) { reload() } }
+                    else if (page.path == "/" && row is Remark && row.title.contains("history", true)) Blank("Your watch history is off", "YouTube needs it to suggest videos. Turn it on, or search for something.", Art.STILL) {
+                        Action("History settings", tone = Tone.MAIN) { desk.visit(Destination.HISTORY) }
+                        Action("Search") { desk.open(Place.Search()) }
+                    }
+                    else Box(Modifier.graphicsLayer { alpha = dim }) { when {
+                        row is Strip && page.path == "/feed/library" && row.items.all { it is Playlist } -> Column(Modifier.fillMaxWidth()) {
+                            TitleRow(row.title, "View all") { if (row.path.isNotEmpty()) desk.follow(row.path, row.title) else desk.open(Place.Page("/feed/playlists", "Playlists")) }
+                            for (one in row.items) if (one is Playlist) PlaylistRow(desk, one)
+                        }
+                        row is Strip && page.path == "/feed/library" -> StripRow(desk, row, "View all")
+                        row is Title && page.path == "/feed/history" -> Heading(row.title)
+                        row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
+                        row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.find { it.first == "forget" } }?.let { act -> { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.remove(row, From(MAIN, page.path), act.first, act.second) } } })
+                        else -> Row(desk, row, compact)
+                    } }
+                }
+            }
+            if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (page.path == "/feed/channels") LineBones(8) else if (compact) RowBones(7) else CardBones(3) }
+            else if (list.problem.isNotEmpty()) item("problem", whole) { Problem(desk, page, list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } }
+            else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Nothing(desk, page, list) }
+            else if (list.more && page.filtering) item("next", whole) {
+                Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
+            }
+            else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+            if (page.path == "/feed/library" && (list.known || list.problem.isNotEmpty())) item("foot", whole) { YouFoot(desk, rows) }
+        }
+    }
+}
+
+/** The channels that posted last, newest first. One of them shows only its own videos. */
+@Composable
+private fun Following(desk: Desk, rows: List<Entry>) {
+    val authors = remember(rows) { subscriptionAuthors(rows) }
+    if (authors.isEmpty()) return
+    val newest = remember(rows) { rows.filterIsInstance<Video>().filter { it.publishedAtMs > 0 && it.by.path.isNotEmpty() }.groupBy { it.by.path }.mapValues { (_, all) -> all.maxOf { it.publishedAtMs } } }
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
+                items(authors, { it.path }) { who ->
+                    val fresh = (newest[who.path] ?: 0) > desk.prefs.visited(who.path)
+                    ChannelTile(who, fresh) { desk.open(Place.Page(FOLLOWING, who.name).apply { channel = who.path; note = if (fresh) "New since your last visit" else "Latest videos" }); desk.prefs.visit(who.path) }
+                }
+            }
+            Box(Modifier.heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button, onClickLabel = "All subscriptions") { desk.open(Place.Page("/feed/channels", "All subscriptions")) }.padding(horizontal = 18.dp), Alignment.Center) { Label("All", size = 14, color = link, weight = FontWeight.Bold) }
+        }
+        Divider()
+    }
+}
+
+private val Place.Page.hasTools get() = path.startsWith("/results?") || searchable || path == FOLLOWING && channel.isEmpty()
+/** Lists that can be searched on the phone, for what is loaded of them. */
+internal val Place.Page.searchable get() = path.startsWith("/playlist?") || path in setOf("/feed/history", "/feed/channels", "/feed/playlists")
+internal val ORDERS = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
+
+/** What picks rows out of a list. The website's own search filters come first where it offers them. */
+@Composable
+private fun CollectionTools(desk: Desk, page: Place.Page, info: JSONObject?, shorts: Boolean) {
+    val scope = rememberCoroutineScope()
+    fun top() { scope.launch { page.list.scrollToItem(0) } }
+    Column(Modifier.fillMaxWidth()) {
+        val names = when {
+            page.path == FOLLOWING -> listOf("All", RECENT, "Videos", "Shorts", "Live", "Posts", "Continue watching")
+            page.path.startsWith("/results?") -> listOf("All", "Videos", "Shorts", "Live", "Channels", "Playlists")
+            page.path == "/feed/history" && info?.optJSONArray("chips").objects().size < 2 -> listOf("All", "Videos", "Shorts")
+            else -> emptyList()
+        }.filter { shorts || it != "Shorts" }
+        if (names.isNotEmpty()) Chips(names.map { (if (it == RECENT) "Today" else it) to (it == page.filter) }) { page.filter = names[it]; top() }
+        AnimatedVisibility(page.finding, enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()), exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) {
+            val focus = remember { FocusRequester() }
+            LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+            Field(page.query, { page.query = it }, "Find in this list", Modifier.padding(horizontal = Gutter, vertical = 8.dp).focusRequester(focus), icon = Glyph.SEARCH, high = 44.dp)
+        }
+        if (page.path.startsWith("/playlist?") || page.path == "/feed/playlists") Box(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {
+            Chip(orderName(page.order), false, trail = Glyph.DOWN, role = Role.Button) { desk.sheet = page.sorting() }
+        }
+    }
+}
+
+private fun orderName(order: String) = if (order == ORDERS[0]) "YouTube's order" else order
+internal fun Place.Page.sorting() = Sheets.Option("Sort by", ORDERS.map { it to orderName(it) }, order) { order = it }
+
+/** A page with no rows says why, and what to do next. */
+@Composable
+private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
+    page.path == "/" -> StartSearch(desk)
+    page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else "Try another word or filter.", Art.STILL) {
+        if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
+        Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }
+    }
+    page.path == FOLLOWING || page.path == "/feed/channels" -> Blank("Nothing here yet", "Subscribe to a channel and its new videos appear on this page, newest first.", Art.BLOOM) { Action("Find channels", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
+    page.path.startsWith("/playlist?") -> Blank("Nothing in this playlist", "Find a video and tap Save.", Art.STILL) { Action("Find videos", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
+    page.path == "/feed/history" -> Blank("Nothing watched yet", "Videos you watch appear here.", Art.STILL)
+    page.path == "/feed/playlists" -> Blank("No playlists yet", "Save a video to start one.", Art.STILL)
+    page.path.startsWith("/results?") -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STILL) { Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(page.title)) } }
+    page.path == "/feed/library" -> Unit
+    else -> Blank("Nothing here yet", art = Art.STILL)
+}
+
+@Composable
+private fun MissingChannel(desk: Desk, page: Place.Page, list: Listing, room: PaddingValues) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
+    if (list.problem.isNotEmpty()) Problem(desk, page, list.problem, true) { desk.load(page, true) }
+    else Blank("Channel page unavailable", "Try the link again or search YouTube for the channel.", Art.PEAK) {
+        Action(if (list.loading) "Loading…" else "Try again", tone = Tone.MAIN, enabled = !list.loading) { desk.load(page, true) }
+        Action("Search YouTube") { desk.open(Place.Search(page.title)) }
+    }
+}
+
+@Composable
+private fun StartSearch(desk: Desk) {
+    Blank("Start with a search", if (desk.live.guest) "YouTube has no history for you yet. Watch a few videos, or sign in to see your subscriptions here." else "YouTube has no videos to suggest right now.") {
+        Action("Search videos", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) }
+        if (desk.live.guest && !desk.live.person.privateViewing) Action("Sign in") { desk.app.add() }
+    }
+}
+
+@Composable
+private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
+    if (desk.live.person.privateViewing) {
+        Blank("Incognito is on", "Turn it off to see your subscriptions and playlists.", Art.STILL) { Action("Turn off", tone = Tone.MAIN) { desk.sheet = Sheets.Private } }
+        return@Column
+    }
+    if (page.path == FOLLOWING) Blank("New videos from your channels", "Sign in to see what the channels you follow have posted.", Art.BLOOM) { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
+    else Blank("Sign in for your library", "History, playlists and subscriptions live with your Google Account.") { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
+    if (page.path == "/feed/library") { Divider(); Line(Glyph.SETTINGS, "Settings", chevron = true) { desk.open(Place.Settings()) } }
+}
+
+/** Why a page or its next rows did not come. The website's own page stays within reach. */
+@Composable
+internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Boolean, again: () -> Unit) {
+    val (title, detail) = when (problem) {
+        "limit" -> "YouTube asks for a short break" to "Too many requests came from here. Wait a minute and try again."
+        "changed" -> "This page looks different now" to "It cannot be shown here yet. The original page still works."
+        "account" -> "The account changed" to "It changed while this was loading. Try again."
+        else -> (when { page?.path == "/" -> "Home"; page == null || page.title.isEmpty() -> "This"; else -> page.title } + " didn't load") to "YouTube didn't answer. Check your connection and try again."
+    }
+    if (!alone) return Note(title, icon = Glyph.WARN) { Action("Try again", tone = Tone.PLAIN, small = true, action = again) }
+    Blank(title, detail, Art.PEAK) {
+        Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH, action = again)
+        if (page != null) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
+    }
+}
+
+/** Pulling down at the top asks for the list again. */
+@Composable
+private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val scope = rememberCoroutineScope()
+    val far = with(LocalDensity.current) { 72.dp.toPx() }
+    val pulled = remember { Animatable(0f) }
+    val now by rememberUpdatedState(refresh)
+    var asked by remember { mutableStateOf(false) }
+    LaunchedEffect(busy, asked) { if (asked && !busy) { kotlinx.coroutines.delay(400); asked = false } ; if (!asked) pulled.animateTo(0f, Motion.quick()) }
+    val link = remember(far) {
+        object : NestedScrollConnection {
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y >= 0 || pulled.value <= 0f || asked) return Offset.Zero
+                val take = maxOf(available.y, -pulled.value)
+                scope.launch { pulled.snapTo((pulled.value + take).coerceAtLeast(0f)) }
+                return Offset(0f, take)
+            }
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (available.y <= 0 || source != NestedScrollSource.UserInput || asked) return Offset.Zero
+                scope.launch { pulled.snapTo((pulled.value + available.y * .45f).coerceAtMost(far * 1.4f)) }
+                return Offset(0f, available.y)
+            }
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (pulled.value >= far) { asked = true; now(); pulled.animateTo(far * .8f, Motion.quick()) } else if (!asked) pulled.animateTo(0f, Motion.quick())
+                return Velocity.Zero
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().nestedScroll(link)) {
+        Box(Modifier.graphicsLayer { translationY = pulled.value }, content = content)
+        if (pulled.value > 1f || asked) Box(Modifier.align(Alignment.TopCenter).graphicsLayer { translationY = pulled.value * .5f - 18.dp.toPx(); alpha = (pulled.value / far).coerceIn(0f, 1f) }) { Spinner(asked, { pulled.value / far }) }
+    }
+}
+
+/** A turning arc. While a finger pulls, it follows the finger. */
+@Composable
+fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = onSurfaceAccent, size: Dp = 28.dp) {
+    val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, Motion.turning(), label = "spinner")
+    Canvas(Modifier.size(size).semantics { contentDescription = "Loading" }) {
+        val wide = 3.dp.toPx()
+        drawArc(color, (turn?.value ?: part() * 200f) - 90f, 270f * part().coerceIn(.05f, 1f), false, Offset(wide / 2, wide / 2), Size(this.size.width - wide, this.size.height - wide), style = androidx.compose.ui.graphics.drawscope.Stroke(wide, cap = androidx.compose.ui.graphics.StrokeCap.Round))
+    }
+}

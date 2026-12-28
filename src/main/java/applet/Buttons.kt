@@ -30,6 +30,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.sp
 
 // Buttons, choices and fields.
@@ -57,7 +58,11 @@ fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, 
     }
     val edge = when { dim || tone == Tone.MAIN || tone == Tone.PLAIN -> null; tone == Tone.GOLD -> GoldEdge; tone == Tone.DANGER -> all.error; tone == Tone.NIGHT -> Night.ink.copy(alpha = .5f); else -> all.title.copy(alpha = .55f) }
     // A small button keeps a finger's room around it.
-    Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp), Alignment.Center) {
+    Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).layout { measurable, room ->
+        // As wide as it is told to be, but never taller than it looks.
+        val face = measurable.measure(room.copy(minHeight = 0))
+        layout(face.width, maxOf(face.height, room.minHeight)) { face.place(0, (maxOf(face.height, room.minHeight) - face.height) / 2) }
+    }, propagateMinConstraints = true) {
         Row(Modifier.defaultMinSize(minWidth = 48.dp, minHeight = if (small) 36.dp else 46.dp).clip(Corner).background(fill)
             .then(if (tone == Tone.GOLD && !dim) Modifier.background(Gold) else Modifier)
             .then(if (edge != null) Modifier.border(1.dp, edge, Corner) else Modifier)

@@ -1,0 +1,143 @@
+package applet
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/** What can be done with a video in a list. Only what YouTube offers for that row can change its suggestions. */
+@Composable
+internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
+    val video = sheet.video
+    val acts = remember(video) { if (sheet.from == null) emptyMap() else video.acts.distinctBy { it.first }.toMap() }
+    fun leave() { desk.sheet = null }
+    SheetTitle(video.title, video.by.name)
+    Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
+    Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
+    acts["later"]?.let { text -> Line(Glyph.CLOCK, "Save to Watch later") { leave(); desk.actions.choose(video, sheet.from!!, "later", text) } }
+    if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
+        Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
+    Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
+    if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
+    acts["hide"]?.let { text -> Line(Glyph.HIDE, "Not interested") { leave(); desk.actions.remove(video, sheet.from!!, "hide", text) } }
+    acts["block"]?.let { text -> Line(Glyph.PERSON_OFF, "Don't recommend this channel") { leave(); desk.actions.remove(video, sheet.from!!, "block", text) } }
+    acts["take"]?.let { text -> Line(Glyph.DELETE, "Remove from this playlist") { leave(); desk.actions.remove(video, sheet.from!!, "take", text) } }
+    acts["forget"]?.let { text -> Line(Glyph.DELETE, "Remove from history") { leave(); desk.actions.remove(video, sheet.from!!, "forget", text) } }
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
+}
+
+@Composable
+internal fun PostMenu(desk: Desk, post: Post) {
+    fun leave() { desk.sheet = null }
+    SheetTitle("Post by ${post.by.name}")
+    if (post.id.isEmpty()) return Line(Glyph.PERSON, "Go to channel", enabled = post.by.path.isNotEmpty()) { leave(); desk.follow(post.by.path, post.by.name) }
+    Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
+    if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
+}
+
+@Composable
+internal fun ChannelMenu(desk: Desk, sheet: Sheets.ChannelMenu) {
+    val id = sheet.head.optString("id")
+    val name = sheet.head.optString("title")
+    fun leave() { desk.sheet = null }
+    SheetTitle(name)
+    if (id.isChannel) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/channel/$id", name) }
+    Line(Glyph.INFO, "About this channel") { desk.sheet = Sheets.ChannelAbout(sheet.head) }
+    Line(Glyph.WEB, "Open original page", "Membership and channel options are there") { leave(); desk.app.website(sheet.path, name) }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
+}
+
+@Composable
+internal fun ChannelAbout(desk: Desk, head: JSONObject) {
+    val handle = head.optString("handle")
+    SheetTitle("About ${head.optString("title")}")
+    val words = head.optString("text")
+    if (words.isNotEmpty()) Label(words, Modifier.padding(horizontal = Gutter, vertical = 14.dp), 15, colors.body)
+    Heading("Details")
+    if (handle.isNotEmpty()) Line(Glyph.WEB, "youtube.com/$handle") { desk.sheet = null; desk.send("https://www.youtube.com/$handle", head.optString("title")) }
+    for (one in head.optJSONArray("lines").words()) Fact(if (one.contains("subscriber")) Glyph.PEOPLE else Glyph.PLAY, one)
+}
+
+/** A line that only says something. */
+@Composable
+internal fun Fact(glyph: Glyph, text: String) = Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(14.dp), androidx.compose.ui.Alignment.CenterVertically) {
+        Icon(glyph, color = muted, size = 21.dp)
+        Label(text, Modifier.weight(1f), 15)
+    }
+    Divider()
+}
+
+/** Following a channel, once it is followed. YouTube's own page holds how often it may notify. */
+@Composable
+internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
+    SheetTitle(sheet.name.ifEmpty { "Subscription" })
+    val path = sheet.page.ifEmpty { "/channel/${sheet.channel}" }
+    Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
+    Line(Glyph.PERSON_OFF, "Unsubscribe", tint = colors.error) { desk.sheet = Sheets.Leave(sheet.channel, sheet.now, sheet.page, sheet.video, sheet.name) }
+}
+
+@Composable
+internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
+    val head = sheet.head
+    val id = head.optString("id")
+    val name = head.optString("title")
+    val videos = remember(sheet) { desk.feeds.list(sheet.path).rows.filterIsInstance<Video>().filter { !it.unavailable } }
+    fun leave() { desk.sheet = null }
+    SheetTitle(name)
+    if (head.optBoolean("editable") && id.length > 2) {
+        Line(Glyph.EDIT, "Edit playlist", "Opens the original page") { leave(); desk.app.website(sheet.path, "Edit playlist") }
+        Line(Glyph.ADD, "Add videos") { leave(); desk.open(Place.Search()) }
+    }
+    if (canSharePlaylist(id, head.optString("privacy"), head.optBoolean("keepable"))) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/playlist?list=$id", name) }
+    if (head.optBoolean("keepable")) {
+        val now = head.optBoolean("kept")
+        val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
+        Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, sheet.path) }
+    }
+    if (videos.isNotEmpty()) {
+        Line(Glyph.QUEUE, "Add all to queue") { leave(); desk.player.editQueue { addAll(videos) }; desk.app.tell("${videos.size} added to queue") }
+        Line(Glyph.DRAG, "Arrange playback", "Choose an order for this time only") { leave(); desk.open(Place.Arrange(videos)) }
+    }
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(sheet.path, name) }
+}
+
+/** Everything that changes the history itself happens on YouTube's page, which asks before it does. */
+@Composable
+internal fun HistoryMenu(desk: Desk) {
+    SheetTitle("History")
+    Line(Glyph.DELETE, "Clear or pause watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
+    Line(Glyph.COMMENT, "Your comments", "Opens the original page") { desk.sheet = null; desk.visit(Destination.COMMENT_HISTORY) }
+    Line(Glyph.DATA, "Your data in YouTube", "Opens your Google Account") { desk.sheet = null; desk.visit(Destination.DATA) }
+}
+
+/** Whether this is asked in the middle of the window, not in a sheet from the bottom. */
+internal fun Desk.asks(sheet: Sheets) = when (sheet) {
+    is Sheets.Leave, is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime -> true
+    Sheets.Private -> live.person.privateViewing
+    else -> false
+}
+
+/** The short questions, each with a way out and one answer that acts. */
+@Composable
+internal fun AskOf(desk: Desk) {
+    fun leave() { desk.sheet = null }
+    Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
+        when (ask) {
+            is Sheets.Leave -> Question("Unsubscribe from ${ask.name.ifEmpty { "this channel" }}?", "New videos will stop appearing in Subscriptions.", "Cancel", ::leave, "Unsubscribe", true) {
+                leave(); desk.actions.subscribe(ask.channel, ask.now, false, ask.page, ask.video)
+            }
+            is Sheets.Forget -> Question("Remove ${ask.person.name}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+            Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
+            Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
+            Sheets.Private -> Question("Turn off incognito?", "Searches and videos from this session are forgotten now.", "Stay", ::leave, "Turn off") { leave(); desk.app.switch(desk.app.people.current) }
+            Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { leave(); desk.player.fold(); desk.open(Place.Settings()) }, "Keep watching") { leave(); desk.player.play() }
+            Sheets.Bedtime -> Question("Time for bed?", "It's past the bedtime you set. Playback is paused.", "Settings", { leave(); desk.player.fold(); desk.open(Place.Settings()) }, "Keep watching") { leave(); desk.player.play() }
+            else -> Unit
+        }
+    }
+}

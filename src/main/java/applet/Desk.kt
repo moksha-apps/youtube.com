@@ -28,6 +28,12 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
         var order by mutableStateOf("YouTube order")
         var channel by mutableStateOf("")
         var query by mutableStateOf("")
+        /** Whether the field to search this list is open. */
+        var finding by mutableStateOf(false)
+        /** What the bar says under the title. */
+        var note = ""
+        /** When its rows came last, by the clock that never jumps. */
+        var readAt = 0L
     }
     class Search(val start: String = "", val channel: String = "") : Place() {
         var text by mutableStateOf(start)
@@ -148,6 +154,11 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var searches by mutableStateOf(recentQueries(vault.unlock(store.getString("past", null)).orEmpty().split('\n')))
         private set
     private fun past(now: List<String>) { searches = now; store.edit().putString("past", if (now.isEmpty()) "" else vault.lock(now.joinToString("\n"))).apply() }
+    /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
+    private val since = store.getLong("following", 0L).let { if (it > 0) it else System.currentTimeMillis().also { now -> store.edit().putLong("following", now).apply() } }
+    private val visits = mutableStateMapOf<String, Long>()
+    fun visited(channel: String) = visits[channel] ?: store.getLong("seen ${digest(channel)}", since)
+    fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; store.edit().putLong("seen ${digest(channel)}", it).apply() } }
     fun draft(key: String) = vault.unlock(store.getString(key, null)).orEmpty()
     fun saveDraft(key: String, text: String): Boolean = runCatching {
         val edit = store.edit()
@@ -252,8 +263,18 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
-    /** Videos taken out of a list here. The list itself still holds them until it is read again. */
-    val gone = mutableStateMapOf<Pair<String, String>, Unit>()
+    /** Rows taken out of a list here, by its path and their key, and what stands there now. The list itself still holds them until it is read again. */
+    val gone = mutableStateMapOf<Pair<String, String>, Cleared>()
+
+    /** The rows of a list as the person left them. */
+    fun standing(path: String, rows: List<Entry>) = if (gone.isEmpty()) rows else rows.mapNotNull { row -> val out = gone[path to row.key]; if (out == null) row else out.takeIf { it.title.isNotEmpty() } }
+
+    /** Puts a video after the others that wait, and offers a look at them. */
+    fun enqueue(video: Video, next: Boolean = false) {
+        player.editQueue { if (next) add(0, video) else add(video) }
+        if (player.stage == Stage.HIDDEN) app.tell(if (next) "Plays next" else "Added to queue", "Play") { player.queue.removeFirstOrNull()?.let { play(it) } }
+        else app.tell(if (next) "Plays next" else "Added to queue", "View") { player.panel = Panel.QUEUE; player.unfold() }
+    }
 
     /** Lists that something done here has changed since they were read. */
     private val stale = HashSet<String>()
@@ -340,7 +361,11 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
-    data class ConfirmRow(val video: Video, val from: From, val action: String, val title: String) : Sheets
+    data class PostMenu(val post: Post) : Sheets
+    data object History : Sheets
+    /** [head] is what the website says about the channel, and [path] the page that is open. */
+    data class ChannelMenu(val head: JSONObject, val path: String) : Sheets
+    data class ChannelAbout(val head: JSONObject) : Sheets
     data object Quality : Sheets
     data object Speed : Sheets
     data object Captions : Sheets
@@ -366,6 +391,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
     /** [video] is the open one, whose button is used when there is no [page]. */
-    data class Leave(val channel: String, val now: Boolean, val page: String, val video: String) : Sheets
+    data class Leave(val channel: String, val now: Boolean, val page: String, val video: String, val name: String = "") : Sheets
+    data class Subscription(val channel: String, val now: Boolean, val page: String, val video: String, val name: String) : Sheets
+    data class PlaylistMenu(val head: JSONObject, val path: String) : Sheets
     data class Forget(val person: Person) : Sheets
 }

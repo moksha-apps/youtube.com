@@ -30,8 +30,9 @@ fun Shell(app: App) {
             key(desk) {
                 Screens(desk)
                 SheetOf(desk)
+                AskOf(desk)
             }
-            if (desk.sheet == null && !covering(desk.player, LocalFrame.current)) Said(app, desk)
+            if (desk.sheet.let { it == null || desk.asks(it) } && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }
     }
 }

@@ -59,24 +59,23 @@ class Actions(private val desk: Desk) {
     fun keep(list: String, now: Boolean, on: Boolean, page: String) =
         wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", MAIN) { meet(page) }
 
-    /** Allow Undo before sending feedback. Once sent, only YouTube can confirm the change. */
-    fun hide(video: Video, from: From, text: String) {
+    /** Takes a video out of a list. YouTube is told after a moment for Undo. Once it was sent, only YouTube can confirm the change. */
+    fun remove(video: Video, from: From, act: String, text: String) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
         val target = from.path to video.key
         if (target in desk.gone) return
         val visit = desk.live.visits
-        desk.gone[target] = Unit
         var undone = false
-        desk.app.tell("Sending feedback in 5 seconds", "Undo") {
+        val waiting = Cleared(video.key, when (act) { "block" -> "Hiding ${video.by.name.ifEmpty { "this channel" }}"; "hide" -> "Hiding this video"; else -> "Removing this video" }, "YouTube is told in a few seconds.") {
             undone = true
             desk.gone.remove(target)
         }
-        val prompt = desk.app.told
+        desk.gone[target] = waiting
         val proof = desk.live.main.held.value
         fun active(): Boolean {
             val current = if (from.context == PLAYER) "related:${desk.player.id}" else (desk.place as? Place.Page)?.path
             val visible = if (from.context == PLAYER) desk.player.stage == Stage.WATCH else desk.player.stage != Stage.WATCH
-            return prompt === desk.app.told && visible && current == from.path && desk.live.visits == visit &&
+            return desk.gone[target] === waiting && visible && current == from.path && desk.live.visits == visit &&
                 !desk.app.checking && !desk.live.website && desk.app.desk === desk
         }
         desk.scope.launch {
@@ -84,11 +83,10 @@ class Actions(private val desk: Desk) {
             if (undone) return@launch
             if (left || !active() || proof?.owner != desk.owner || desk.live.main.held.value !== proof) {
                 desk.gone.remove(target)
-                if (prompt === desk.app.told) tell("Feedback cancelled")
+                tell("Nothing was changed. Stay on the page for a moment after you remove something")
                 return@launch
             }
-            desk.app.told = null
-            choose(video, from, "hide", text)
+            choose(video, from, act, text)
         }
     }
 
@@ -99,7 +97,7 @@ class Actions(private val desk: Desk) {
         val out = from.path to video.key
         if (wishes.containsKey(target)) return
         val wish = Wish(act, desk.live.visits).also { wishes[target] = it }
-        if (act != "later") desk.gone[out] = Unit
+        if (act != "later") desk.gone[out] = Cleared(video.key, if (act == "block") "Hiding ${video.by.name.ifEmpty { "this channel" }}" else "Removing this video", "Waiting for YouTube.")
         desk.scope.launch {
             val main = from.context == MAIN
             val feeds = if (main) desk.feeds else desk.around
@@ -124,15 +122,18 @@ class Actions(private val desk: Desk) {
             // What was not confirmed is not shown as done.
             if (result != Outcome.DONE) desk.gone.remove(out)
             if (result == Outcome.EARLIER) return@launch earlier(from.context, command, target) { choose(video, from, act, text) }
-            tell(when {
+            // The card in the list says what became of these two. A row that left a list of the person's own leaves no card.
+            if (result == Outcome.DONE && act != "later") {
+                desk.gone[out] = when (act) {
+                    "hide" -> Cleared(video.key, "Video removed", "We'll show less like this.")
+                    "block" -> Cleared(video.key, "${video.by.name.ifEmpty { "This channel" }} won't be recommended", "You can still find the channel in search.")
+                    else -> Cleared(video.key, "")
+                }
+            } else if (result == Outcome.DONE) tell("Saved to Watch later", "View") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
+            else tell(when {
                 twice -> "YouTube's page does not show which of these you mean. Use the website for this one"
                 result == Outcome.FAILED -> "YouTube did not do this"
-                result == Outcome.UNSURE -> "YouTube has not confirmed this"
-                act == "later" -> "Saved to Watch later"
-                act == "forget" -> "Removed from your history"
-                act == "take" -> "Removed from the playlist"
-                act == "block" -> "YouTube will stop suggesting this channel"
-                else -> "YouTube will suggest less like this"
+                else -> "YouTube has not confirmed this"
             })
             if (result != Outcome.FAILED) when (act) { "later" -> desk.changed("/playlist?list=WL"); "take" -> desk.changed(from.path); "forget" -> desk.changed("/feed/library") }
         }

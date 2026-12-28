@@ -1,0 +1,285 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.lazy.grid.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.*
+import kotlinx.coroutines.flow.first
+
+/** Where the picture of a video was when it was tapped, in the window, and the width it was read at. */
+class Tapped(val box: Rect, val width: Int)
+
+/** Remembers where a thumbnail lies, so that its video can open out of it. */
+class Spotting {
+    private var at: LayoutCoordinates? = null
+    private var width = 0
+    fun on(width: Int) = Modifier.onPlaced { at = it }.also { this.width = width }
+    fun now(): Tapped? = at?.takeIf { it.isAttached }?.let { Tapped(Rect(it.positionInWindow(), it.size.toSize()), width) }
+}
+
+/** The first letter of a name, for when a picture is missing. */
+private fun initial(name: String): String = name.trim().firstOrNull { it.isLetterOrDigit() }?.uppercase() ?: "@"
+
+/**
+ * A channel or person's picture, with a letter on the brand colour when there is none.
+ * Channels are rounded squares and people are round, as the design language asks.
+ */
+@Composable
+fun Avatar(url: String, name: String, size: Dp, modifier: Modifier = Modifier, people: Boolean = false, label: String = "") {
+    val shape = if (people) CircleShape else Corner
+    if (url.isNotEmpty()) Picture(url, with(LocalDensity.current) { size.roundToPx() }, modifier.size(size), shape, label)
+    else Box(modifier.size(size).clip(shape).background(accent).semantics { if (label.isNotEmpty()) contentDescription = label }, Alignment.Center) {
+        Label(initial(name), size = (size.value * .42f).toInt().coerceAtLeast(10), color = onAccent, weight = FontWeight.Bold, lines = 1)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit) = combinedClickable(onClickLabel = label, onLongClickLabel = "More", onLongClick = hold, onClick = tap)
+
+internal fun allowPreview(mode: String, unmeteredWifi: Boolean, dataSaver: Boolean, reducedMotion: Boolean): Boolean =
+    !reducedMotion && !dataSaver && (mode == "Always" || mode == "Wi-Fi only" && unmeteredWifi)
+
+@Composable
+private fun centered(desk: Desk, video: Video): Boolean {
+    val page = desk.place as? Place.Page ?: return false
+    if (page.path != "/" || LocalFrom.current?.path != "/" || desk.player.stage != Stage.HIDDEN ||
+        desk.sheet != null || !desk.app.foreground || desk.live.website || desk.app.checking ||
+        desk.live.person.privateViewing || desk.prefs.previews == "Off" || desk.prefs.dataSaver || desk.prefs.reducedMotion) return false
+    val held by desk.live.main.held.collectAsState()
+    if (held?.owner != desk.owner) return false
+    val centered by remember(page, video.key) { derivedStateOf {
+        val info = page.list.layoutInfo
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        !page.list.isScrollInProgress && info.visibleItemsInfo.firstOrNull {
+            middle >= it.offset.y && middle < it.offset.y + it.size.height
+        }?.key == video.key
+    } }
+    if (!centered) return false
+    val mode = desk.prefs.previews
+    var ready by remember(video.key, mode) { mutableStateOf(false) }
+    LaunchedEffect(video.key, mode) {
+        kotlinx.coroutines.delay(1_000)
+        val manager = desk.app.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        val network = manager?.getNetworkCapabilities(manager.activeNetwork)
+        val wifi = network?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        ready = allowPreview(mode, wifi, desk.prefs.dataSaver, desk.prefs.reducedMotion)
+    }
+    return ready
+}
+
+@androidx.annotation.RequiresApi(28)
+@Composable
+private fun AnimatedPreview(url: String, modifier: Modifier) {
+    val images = LocalImages.current ?: return
+    var image by remember(url, images) { mutableStateOf<android.graphics.drawable.AnimatedImageDrawable?>(null) }
+    LaunchedEffect(url, images) { image = images.preview(url) }
+    val animated = image ?: return
+    key(animated) {
+        androidx.compose.ui.viewinterop.AndroidView(factory = { context ->
+            android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setImageDrawable(animated)
+            }
+        }, modifier = modifier)
+        DisposableEffect(animated) {
+            animated.start()
+            onDispose { animated.stop() }
+        }
+    }
+}
+
+/** The picture of a video with its length and how much was watched. */
+@Composable
+fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: Boolean = false, spot: Spotting? = null) = Box((if (spot == null) modifier else modifier.then(spot.on(width))).aspectRatio(16f / 9f)) {
+    Picture(video.image, width, Modifier.fillMaxSize(), corner)
+    if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner))
+    val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
+    if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp))
+    if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(colors.error)) }
+}
+
+@Composable
+internal fun Badge(text: String, modifier: Modifier = Modifier) =
+    Label(text, modifier.background(Color(0xD61E1419), Corner).padding(horizontal = 5.dp, vertical = 1.dp), 11.5f, Color.White, FontWeight.Bold, 1)
+
+/** The dots beside something, for everything else that can be done with it. */
+@Composable
+private fun More(name: String, press: () -> Unit) = IconButton(Glyph.MORE, "More about $name", color = muted, size = 20.dp, action = press)
+
+/** The name and facts under a video, in one line where they fit. */
+private fun Video.line() = listOf(by.name, facts).filter(String::isNotEmpty).joinToString(" · ")
+
+@Composable
+fun VideoCard(desk: Desk, video: Video) {
+    val spot = remember { Spotting() }
+    val from = LocalFrom.current
+    val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
+    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = 16.dp)) {
+        val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
+            !video.upcoming && !video.unavailable && centered(desk, video)
+        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = preview, spot = spot)
+        Row(Modifier.padding(start = Gutter, top = 12.dp)) {
+            Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
+            Column(Modifier.weight(1f)) {
+                Label(video.title, size = 15, color = colors.title, weight = FontWeight.Bold, lines = 2)
+                Label(video.line(), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+                if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = 1)
+            }
+            More(video.title, menu)
+        }
+    }
+}
+
+/** A video beside its picture. [end] replaces the dots, such as the cross of a history row. */
+@Composable
+fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
+    val spot = remember { Spotting() }
+    val from = LocalFrom.current
+    val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
+    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 8.dp, bottom = 8.dp)) {
+        Thumb(video, Modifier.width(150.dp), width = 384, spot = spot)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = 2)
+            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12.5f, muted, lines = 1)
+            if (video.facts.isNotEmpty()) Label(video.facts, size = 12.5f, color = muted, lines = 1)
+        }
+        if (end != null) end() else More(video.title, menu)
+    }
+}
+
+@Composable
+fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Column(modifier.clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
+    Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
+    Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
+    if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = 1)
+}
+
+private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty()) player.open("/watch?v=${list.first}&list=${list.id}") else follow("/playlist?list=${list.id}", list.title)
+
+/** The picture of a playlist, with a dark strip that tells it from a video. */
+@Composable
+private fun Cover(list: Playlist, modifier: Modifier, width: Int, corner: Shape = Corner) = Box(modifier.aspectRatio(16f / 9f).clip(corner)) {
+    Picture(list.image, width, Modifier.fillMaxSize())
+    Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(min = 34.dp).background(Color(0xD61E1419)).padding(horizontal = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+        Icon(when (list.id) { "WL" -> Glyph.CLOCK; "LL" -> Glyph.LIKE; else -> Glyph.LIST }, color = Color.White, size = 18.dp)
+    }
+}
+
+private fun Playlist.facts() = (listOf(count.ifEmpty { if (mix) "Mix" else "" }) + lines.take(2)).filter(String::isNotEmpty).distinct()
+
+/** A playlist between the large videos of Home, as large as they are. */
+@Composable
+internal fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(bottom = 16.dp)) {
+    Cover(list, Modifier.fillMaxWidth(), 720, RectangleShape)
+    Label(list.title, Modifier.padding(horizontal = Gutter).padding(top = 12.dp), 15, colors.title, FontWeight.Bold, 2)
+    Label(list.facts().joinToString(" · "), Modifier.padding(horizontal = Gutter).padding(top = 3.dp), 13, muted, lines = 2)
+}
+
+@Composable
+fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Cover(list, Modifier.width(112.dp), 384)
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        Label(list.title, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = 2)
+        Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13, muted, lines = 2)
+    }
+}
+
+@Composable
+fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(channel.who.path, channel.who.name) }.padding(horizontal = Gutter, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(channel.who.avatar, channel.who.name, 44.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Label(channel.who.name, size = 15, weight = FontWeight.Medium, lines = 1)
+            val facts = listOf(channel.handle, channel.subscribers).filter(String::isNotEmpty).joinToString(" · ")
+            if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = 1)
+        }
+        Icon(Glyph.FORWARD, color = muted, size = 18.dp)
+    }
+    Divider()
+}
+
+/** What stands above rows that belong together, with a way to the rest of them. */
+@Composable
+internal fun TitleRow(title: String, more: String = "See all", open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = Gutter, top = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Label(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, 18, colors.title, FontWeight.Bold)
+    if (open != null) Box(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClickLabel = title, onClick = open).padding(horizontal = 12.dp), Alignment.Center) { Label(more, size = 14, color = link, weight = FontWeight.Bold) }
+}
+
+@Composable
+internal fun StripRow(desk: Desk, strip: Strip, more: String = "See all") = Column(Modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+    if (strip.title.isNotEmpty()) TitleRow(strip.title, more, open = if (strip.path.isNotEmpty()) ({ desk.follow(strip.path, strip.title) }) else if (strip.shorts && desk.prefs.shorts) ({ desk.show(Tab.SHORTS) }) else null)
+    val from = LocalFrom.current
+    LazyRow(contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        items(strip.items, { it.key }, { it::class }) { one ->
+            when (one) {
+                is ShortVideo -> ShortCard(desk, one, Modifier.width(150.dp))
+                is Video -> { val spot = remember { Spotting() }; Column(Modifier.width(200.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one, from, spot.now()) }) {
+                    Thumb(one, Modifier.fillMaxWidth(), width = 480, spot = spot)
+                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
+                    Label(one.line(), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
+                } }
+                is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { desk.show(one) }) {
+                    Cover(one, Modifier.fillMaxWidth(), 384)
+                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
+                    one.facts().firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
+                }
+                is Channel -> ChannelTile(one.who) { desk.follow(one.who.path, one.who.name) }
+                is Post -> Box(Modifier.width(300.dp)) { PostCard(desk, one) }
+                else -> Unit
+            }
+        }
+    }
+}
+
+/** A channel as a square with its name below, and a point when it has something new. */
+@Composable
+internal fun ChannelTile(who: Who, fresh: Boolean = false, press: () -> Unit) = Column(Modifier.width(76.dp).clip(Corner).clickable(role = Role.Button, onClick = press).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Box {
+        Avatar(who.avatar, who.name, 50.dp)
+        if (fresh) Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp).size(14.dp).background(paper, CircleShape).semantics { contentDescription = "New videos" }, Alignment.Center) { Fresh(Modifier.size(10.dp)) }
+    }
+    Label(who.name, Modifier.padding(top = 6.dp).padding(horizontal = 3.dp), 11.5f, colors.body, lines = 1)
+}
+
+/** What stands in the place of a row that the person took out. */
+@Composable
+private fun ClearedCard(row: Cleared) = Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp).fillMaxWidth().background(card, Corner).border(1.dp, colors.edge, Corner).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Label(row.title, size = 15, color = colors.title, weight = FontWeight.Bold)
+    if (row.detail.isNotEmpty()) Label(row.detail, Modifier.padding(top = 2.dp), 13, muted)
+    row.undo?.let { Action("Undo", Modifier.padding(top = 10.dp), small = true, action = it) }
+}
+
+@Composable
+fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
+    is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    is ShortVideo -> ShortCard(desk, row, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp).fillMaxWidth())
+    is Playlist -> PlaylistRow(desk, row)
+    is Channel -> ChannelRow(desk, row)
+    is Post -> PostCard(desk, row)
+    is Segment -> Label(row.words)
+    is Comment -> CommentRow(desk, row)
+    is Title -> TitleRow(row.title, open = if (row.path.isEmpty()) null else ({ desk.follow(row.path, row.title) }))
+    is Strip -> StripRow(desk, row)
+    is Remark -> Blank(row.title, row.text)
+    is Cleared -> ClearedCard(row)
+}

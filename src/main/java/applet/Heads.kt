@@ -1,0 +1,112 @@
+package applet
+
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import org.json.JSONObject
+
+/** Whose library this is, and the ways to be someone else. */
+@Composable
+internal fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidth()) {
+    val person = desk.app.people.all.find { it.handle == desk.live.person.handle } ?: desk.live.person
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.visit(Destination.CHANNEL) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Face(person, size = 56.dp)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, 1)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Label(listOf(person.detail, "View channel").filter(String::isNotEmpty).joinToString(" · "), Modifier.weight(1f, false), 13.5f, muted, lines = 1)
+                Icon(Glyph.FORWARD, color = muted, size = 14.dp)
+            }
+        }
+    }
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = Gutter), Arrangement.spacedBy(8.dp)) {
+        Chip("Switch account", false, icon = Glyph.SWAP, role = Role.Button) { desk.sheet = Sheets.Accounts }
+        Chip("Google Account", false, icon = Glyph.OPEN, role = Role.Button) { desk.visit(Destination.DATA) }
+        Chip("Incognito", false, icon = Glyph.MOON, role = Role.Button) { desk.sheet = Sheets.Private }
+    }
+}
+
+/** What the library does not list itself. Lists YouTube left out of the page above stay one tap away. */
+@Composable
+internal fun YouFoot(desk: Desk, rows: List<Entry>) = Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+    fun listed(path: String) = rows.any { it is Strip && it.path == path || it is Title && it.path == path }
+    fun playlist(id: String) = rows.any { it is Playlist && it.id == id || it is Strip && it.items.any { one -> one is Playlist && one.id == id } }
+    Divider()
+    if (!listed("/feed/history")) Line(Glyph.CLOCK, "History", chevron = true) { desk.open(Place.Page("/feed/history", "History")) }
+    if (!listed("/feed/playlists")) Line(Glyph.LIST, "Playlists", chevron = true) { desk.open(Place.Page("/feed/playlists", "Playlists")) }
+    if (!playlist("WL")) Line(Glyph.CLOCK, "Watch later", chevron = true) { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
+    if (!playlist("LL")) Line(Glyph.LIKE, "Liked videos", chevron = true) { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
+    Line(Glyph.VIDEO, "Your videos", "Opens YouTube Studio", chevron = true) { desk.sheet = Sheets.Studio }
+    Line(Glyph.DOWNLOAD, "Downloads", "Opens the original page", chevron = true) { desk.visit(Destination.DOWNLOADS) }
+    Line(Glyph.CARD, "Purchases and memberships", "Opens the original page", chevron = true) { desk.visit(Destination.BILLING) }
+    Line(Glyph.SETTINGS, "Settings", chevron = true) { desk.open(Place.Settings()) }
+    Line(Glyph.HELP, "Help and feedback", "Opens the original page", chevron = true) { desk.visit(Destination.FEEDBACK) }
+}
+
+internal fun canSharePlaylist(id: String, visibility: String, canSave: Boolean): Boolean {
+    if (!id.matches(Regex("[A-Za-z0-9_-]{3,}"))) return false
+    return visibility == "public" || visibility == "unlisted" || (visibility.isEmpty() && canSave)
+}
+
+internal val String.isChannel get() = matches(Regex("[a-zA-Z0-9_-]+"))
+
+@Composable
+internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = if (head.optString("kind") == "playlist") PlaylistHead(desk, page, head, rows) else ChannelHead(desk, page, head)
+
+@Composable
+private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = Column(Modifier.fillMaxWidth()) {
+    val videos = rows.filterIsInstance<Video>()
+    val image = head.optString("image").ifEmpty { videos.firstOrNull()?.image.orEmpty() }
+    val by = head.optString("by")
+    val maker = head.optString("handle").ifEmpty { head.optString("channel").let { if (it.isEmpty()) "" else "/channel/$it" } }
+    Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp), Arrangement.spacedBy(16.dp)) {
+        if (image.isNotEmpty()) Picture(image, 480, Modifier.size(128.dp), Corner)
+        Column(Modifier.weight(1f)) {
+            Label(head.optString("title"), Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, 4)
+            if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = 1)
+            Label(listOf(head.optString("privacy").replaceFirstChar(Char::uppercase), head.optString("count")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted)
+        }
+    }
+    if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(start = Gutter, end = Gutter, bottom = 8.dp), 14, muted, lines = 3)
+    if (videos.any { !it.unavailable }) Row(Modifier.padding(horizontal = Gutter, vertical = 6.dp), Arrangement.spacedBy(10.dp)) {
+        val id = page.playbackList(head.optString("id"))
+        Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN, icon = Glyph.PLAY) { desk.playAll(videos, id) }
+        Action("Shuffle", Modifier.weight(1f), icon = Glyph.SHUFFLE) { desk.playAll(videos.shuffled(), "") }
+    }
+    Divider(Modifier.padding(top = 8.dp))
+}
+
+@Composable
+private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column(Modifier.fillMaxWidth()) {
+    val name = head.optString("title")
+    if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().aspectRatio(if (LocalFrame.current.wide) 8f else 4f), androidx.compose.ui.graphics.RectangleShape)
+    Row(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(head.optString("avatar"), name, 72.dp, Modifier.padding(end = 14.dp))
+        Column(Modifier.weight(1f)) {
+            Label(name, Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, 2)
+            val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
+            Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+        }
+    }
+    if (head.optString("text").isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "About this channel") { desk.sheet = Sheets.ChannelAbout(head) }.padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(head.optString("text").trim(), Modifier.weight(1f), 14, colors.body, lines = 2)
+        Icon(Glyph.FORWARD, Modifier.padding(start = 12.dp), muted, 16.dp)
+    }
+    val channel = head.optString("id")
+    if (channel.isNotEmpty() && head.optBoolean("subscribable")) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path, name)
+}
+
+/** Subscribe, or what can be changed once subscribed. [page] is the channel's page, when that is what is open. */
+@Composable
+fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modifier, page: String = "", name: String = "") {
+    val on = desk.actions.chosen["subscribed $channel"]?.let { it == "true" } ?: now
+    Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN, icon = if (on) Glyph.BELL else null) {
+        if (on) desk.sheet = Sheets.Subscription(channel, now, page, desk.player.id, name) else desk.actions.subscribe(channel, now, true, page)
+    }
+}

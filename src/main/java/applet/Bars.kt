@@ -82,7 +82,7 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
     val tint = if (night) Night.ink else ink
     val guest = desk.live.guest
     if (guest && !night && place.path == "/feed/library") return
-    if (!guest) IconButton(Glyph.BELL, "Notifications") { desk.visit(Destination.NOTIFICATIONS) }
+    if (!guest && !night) IconButton(Glyph.BELL, "Notifications", color = tint) { desk.visit(Destination.NOTIFICATIONS) }
     IconButton(Glyph.SEARCH, "Search", color = tint) { desk.open(Place.Search()) }
     when {
         night -> IconButton(Glyph.MORE, "Incognito options", color = tint) { desk.sheet = Sheets.Private }
@@ -102,9 +102,24 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val scope = rememberCoroutineScope()
     val still = LocalReducedMotion.current
     val top: () -> Unit = { scope.launch { if (still) place.list.scrollToItem(0) else place.list.animateScrollToItem(0) } }
-    val title = when { channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
-    PageBar(title, back = { desk.back() }, press = if (channel != null && below) top else null) {
-        IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
+    val title = when { head?.optString("kind") == "playlist" && !below -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
+    PageBar(title, if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
+        when {
+            place.channel.isNotEmpty() -> IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }
+            place.searchable -> {
+                if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }
+                IconButton(Glyph.SEARCH, "Search this list") { place.finding = !place.finding; if (!place.finding) place.query = "" }
+                if (head?.optString("kind") == "playlist") IconButton(Glyph.MORE, "Playlist options") { desk.sheet = Sheets.PlaylistMenu(head, place.path) }
+                if (place.path == "/feed/playlists" && !desk.live.guest) IconButton(Glyph.ADD, "New playlist") { desk.visit(Destination.PLAYLIST) }
+                if (place.path == "/feed/history") IconButton(Glyph.MORE, "History options") { desk.sheet = Sheets.History }
+            }
+            channel != null -> {
+                val id = channel.optString("id")
+                IconButton(Glyph.SEARCH, "Search this channel") { desk.open(if (id.matches(Regex("[a-zA-Z0-9_-]+"))) Place.Search(channel = "/channel/$id") else Place.Search()) }
+                IconButton(Glyph.MORE, "Channel options") { desk.sheet = Sheets.ChannelMenu(channel, place.path) }
+            }
+            else -> IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
+        }
     }
 }
 

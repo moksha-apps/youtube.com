@@ -50,6 +50,8 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
 /** Rows that scroll sideways. */
 @Immutable data class Strip(override val key: String, val title: String, val path: String, val shorts: Boolean, val items: List<Entry>) : Entry
 @Immutable data class Remark(override val key: String, val title: String, val text: String, val again: Boolean = false) : Entry
+/** What stands where the person took a row out here. [undo] is there for as long as YouTube was not told. */
+@Immutable data class Cleared(override val key: String, val title: String, val detail: String = "", val undo: (() -> Unit)? = null) : Entry
 
 object Read {
     fun rows(items: List<Pair<String, JSONObject>>): List<Entry> = items.mapNotNull { (key, item) -> row(key, item.optJSONObject("value") ?: item) }

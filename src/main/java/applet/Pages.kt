@@ -240,20 +240,13 @@ private fun Everyone(desk: Desk, edit: Boolean) = Group {
 
 /** Every menu. Each closes before what it chose begins. */
 @Composable
-fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sheet == Sheets.Talk && desk.player.thread != null) desk.player.thread = null else desk.sheet = null }, { Said(desk.app, desk) }) { sheet ->
+fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sheet = null }, { if (desk.sheet == Sheets.Talk && desk.player.thread != null) desk.player.thread = null else desk.sheet = null }, { Said(desk.app, desk) }) { sheet ->
     val player = desk.player
     val close = { desk.sheet = null }
     when (sheet) {
         is Sheets.Option -> {
             SheetTitle(sheet.title)
             for ((value, label) in sheet.options) Pick(label, value == sheet.selected) { sheet.choose(value); close() }
-        }
-        Sheets.ClearQueue -> {
-            SheetTitle("Clear the queue?", "This removes upcoming videos. The current video keeps playing.")
-            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
-                Action("Cancel", Modifier.weight(1f)) { close() }
-                Action("Clear", Modifier.weight(1f), Tone.MAIN) { player.editQueue { clear() }; close() }
-            }
         }
         is Sheets.Share -> ShareOptions(desk, sheet)
         Sheets.ShortDetails -> {
@@ -283,50 +276,18 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             }
             Line(Glyph.WEB, "Open on YouTube", "Check sound, remix and reporting options") { close(); desk.app.website(player.path, "Short") }
         }
-        Sheets.Break, Sheets.Limit, Sheets.Bedtime -> {
-            val limited = sheet == Sheets.Limit
-            SheetTitle(if (limited) "Daily Shorts limit reached" else if (sheet == Sheets.Bedtime) "Time for bed" else "Time for a break", if (limited) "Come back tomorrow or change the limit in Settings." else "Playback is paused.")
-            Line(Glyph.HOME, "Back to Home") { close(); player.close(); desk.show(Tab.HOME) }
-            if (limited) Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
-            else Line(Glyph.PLAY, "Keep watching") { close(); player.play() }
+        Sheets.Limit -> {
+            SheetTitle("That's ${desk.prefs.limitMinutes} minutes of Shorts today", "Come back tomorrow, or change the limit in Settings.")
+            Line(Glyph.HOME, "Leave Shorts") { close(); player.close(); desk.show(Tab.HOME) }
+            Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
         }
-        is Sheets.ConfirmRow -> {
-            val extra = when (sheet.action) {
-                "forget" -> "Remove this video from your YouTube watch history?"
-                "take" -> "Remove this entry from the playlist?"
-                else -> "Change YouTube recommendations for this channel?"
-            }
-            SheetTitle(extra, sheet.video.title)
-            Line(null, "Cancel") { close() }
-            Line(null, sheet.title) {
-                close()
-                desk.actions.choose(sheet.video, sheet.from, sheet.action, sheet.title)
-            }
-        }
-        is Sheets.VideoMenu -> {
-            val video = sheet.video
-            SheetTitle(video.title, video.by.name)
-            Line(Glyph.QUEUE, "Play next") { close(); player.editQueue { add(0, video) }; desk.app.tell("Plays next") }
-            Line(Glyph.ADD, "Add to the queue") { close(); player.editQueue { add(video) }; desk.app.tell("Added to the queue") }
-            val from = sheet.from
-            if (from != null) for ((act, text) in video.acts.distinctBy { it.first }) Line(when (act) { "later" -> Glyph.CLOCK; "hide" -> Glyph.HIDE; "block" -> Glyph.BLOCK; else -> Glyph.DELETE }, text) {
-                when (act) {
-                    "later" -> { close(); desk.actions.choose(video, from, act, text) }
-                    "hide" -> { close(); desk.actions.hide(video, from, text) }
-                    "take", "forget", "block" -> desk.sheet = Sheets.ConfirmRow(video, from, act, text)
-                }
-            }
-            if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to ${video.by.name.ifEmpty { "the channel" }}") { close(); desk.follow(video.by.path, video.by.name) }
-            if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null) {
-                Line(Glyph.CLOCK, "Add to calendar", "Review the time and choose a reminder in your calendar") {
-                    close()
-                    desk.calendar(video)
-                }
-            }
-            Line(Glyph.SHARE, "Share") { close(); desk.share(video.id, video.title) }
-            if (!desk.live.guest) Line(Glyph.WEB, "Report options", "Review the video on YouTube") { close(); desk.app.website(video.path, "Report options") }
-            Line(Glyph.WEB, "Open on the website") { close(); desk.app.website(video.path, video.title) }
-        }
+        is Sheets.VideoMenu -> VideoMenu(desk, sheet)
+        is Sheets.PostMenu -> PostMenu(desk, sheet.post)
+        is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)
+        is Sheets.ChannelAbout -> ChannelAbout(desk, sheet.head)
+        is Sheets.Subscription -> SubscriptionMenu(desk, sheet)
+        is Sheets.PlaylistMenu -> PlaylistMenu(desk, sheet)
+        Sheets.History -> HistoryMenu(desk)
         Sheets.More -> {
             SheetTitle("Playback")
             Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (player.selectedQuality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
@@ -364,15 +325,9 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
         Sheets.Create -> CreatorOptions(desk, create = true)
         Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {
-            if (desk.live.person.privateViewing) {
-                SheetTitle("Leave Incognito?", "This closes the private session and returns to your previous profile.")
-                Line(Glyph.PERSON, "Leave Incognito") { close(); desk.app.switch(desk.app.people.current) }
-                Line(null, "Keep watching") { close() }
-            } else {
-                SheetTitle("Watch in Incognito", "Use a new signed-out profile. Searches and plays stay out of your account history. YouTube and your network can still see activity. Browser data is scheduled for removal on the next app start.")
-                Line(Glyph.PERSON, "Start Incognito") { close(); desk.app.privateViewing() }
-                Line(null, "Cancel") { close() }
-            }
+            SheetTitle("Watch in Incognito", "Use a new signed-out profile. Searches and plays stay out of your account history. YouTube and your network can still see activity. Browser data is scheduled for removal on the next app start.")
+            Line(Glyph.PERSON, "Start Incognito") { close(); desk.app.privateViewing() }
+            Line(null, "Cancel") { close() }
         }
         Sheets.Accounts -> {
             SheetTitle("Accounts")
@@ -385,32 +340,13 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
                 }
             }
         }
-        is Sheets.Leave -> {
-            SheetTitle("Unsubscribe?", "New videos of this channel will not be in Subscriptions any more.")
-            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
-                Action("Keep", Modifier.weight(1f)) { close() }
-                Action("Unsubscribe", Modifier.weight(1f), Tone.MAIN) { close(); desk.actions.subscribe(sheet.channel, sheet.now, false, sheet.page, sheet.video) }
-            }
-        }
-        Sheets.ClearSearches -> {
-            SheetTitle("Clear recent searches?", "This removes searches for this profile on this phone. Your YouTube history stays the same.")
-            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
-                Action("Cancel", Modifier.weight(1f)) { close() }
-                Action("Clear", Modifier.weight(1f), Tone.MAIN) { desk.prefs.unsearched(null); close(); desk.app.tell("Recent searches cleared") }
-            }
-        }
-        is Sheets.Forget -> {
-            SheetTitle("Remove ${sheet.person.name}?", "Its session, lists, pictures and settings go from this phone. Nothing changes at Google.")
-            Row(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(10.dp)) {
-                Action("Keep", Modifier.weight(1f)) { close() }
-                Action("Remove", Modifier.weight(1f), Tone.MAIN) { close(); desk.app.remove(sheet.person) }
-            }
-        }
         is Sheets.Save -> SaveSheet(desk, sheet.id)
         is Sheets.Explore -> {
             SheetTitle("Explore")
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
+        // Asked in the middle of the window, in [AskOf].
+        is Sheets.Leave, is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime -> Unit
         is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {
