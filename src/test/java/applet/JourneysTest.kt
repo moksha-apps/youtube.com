@@ -168,6 +168,31 @@ class JourneysTest {
         assertTrue(listOf(Strip("videos", "", "", false, listOf(video))).hasMedia(false))
     }
 
+    @Test fun pendingBroadcastKeepsItsScheduleWithoutUsingAnotherPlayerOrAnAd() {
+        val id = "AAAAAAAAAAA"
+        val scheduled = Video("row", id, "Stream", "", Who("", "", ""), "", "", "", "", false, true,
+            1000L, 0, false, "", "", "")
+        val idle = Now(id = id, state = "opening")
+        assertEquals(Broadcast("waiting", 1000), broadcastFor(id, idle, scheduled))
+        assertEquals(Broadcast("waiting", 1000), broadcastFor(id, idle.copy(broadcast = Broadcast("waiting")), scheduled))
+        assertNull(broadcastFor(id, idle.copy(id = "BBBBBBBBBBB"), scheduled))
+        assertNull(broadcastFor(id, idle.copy(ad = true), scheduled))
+        assertNull(broadcastFor(id, idle.copy(state = "playing"), scheduled))
+        val stopped = idle.copy(state = "ended", live = true, broadcast = Broadcast("live"))
+        assertEquals(Broadcast("unknown"), broadcastFor(id, stopped, scheduled))
+        assertEquals(Broadcast("ended"), broadcastFor(id, stopped.copy(broadcast = Broadcast("ended")), scheduled))
+    }
+
+    @Test fun scheduleExpiryDoesNotImplyThatTheBroadcastEnded() {
+        val waiting = Broadcast("waiting", 1000L)
+        assertTrue(broadcastLabel(waiting, 999).startsWith("Starts in"))
+        assertTrue(broadcastLabel(waiting, 1000).startsWith("Scheduled start time passed"))
+        assertFalse(broadcastLabel(waiting, 2000).contains("ended"))
+        assertEquals("Waiting for the broadcast", broadcastLabel(Broadcast("waiting"), 2000))
+        assertEquals("Live on YouTube", broadcastLabel(Broadcast("live"), 2000))
+        assertEquals("Live stream ended", broadcastLabel(Broadcast("ended"), 2000))
+    }
+
     @Test fun scheduleRequiresAFutureTimeInSecondsAndAnExactVideo() {
         val id = "AAAAAAAAAAA"
         val now = 1_800_000_000_000L

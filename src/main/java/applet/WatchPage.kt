@@ -107,26 +107,88 @@ private fun Head(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth(
     val player = desk.player
     val title = value?.optString("title").orEmpty().ifEmpty { player.title }
     if (title.isEmpty()) Loading { Bone(.95f, size = 18); Bone(.6f, size = 18) } else Label(title, Modifier.semantics { heading() }, 18, weight = FontWeight.Bold, lines = 3)
-    player.seed?.takeIf { it.upcoming && it.startsAt > 0 && !player.now.playing }?.let { video ->
-        val remaining by produceState(video.startsAt - System.currentTimeMillis() / 1000, video.startsAt) {
-            do {
-                this.value = video.startsAt - System.currentTimeMillis() / 1000
-                if (this.value > 0) delay(1_000)
-            } while (this.value > 0)
+    key(player.id) { BroadcastStatus(desk) }
+    val facts = if (value == null) player.seed?.facts.orEmpty() else listOf(value.optString("views"), value.optString("age")).filter(String::isNotEmpty).joinToString(" · ")
+    Row(Modifier.padding(top = 4.dp)) { Label(facts.ifEmpty { " " }, size = 13, color = muted, lines = 1); if (value != null) Label("  more", size = 13, weight = FontWeight.Bold) }
+}
+
+internal fun broadcastLabel(event: Broadcast, seconds: Long): String = when {
+    event.status == "ended" -> "Live stream ended"
+    event.status == "live" -> "Live on YouTube"
+    event.status == "unknown" -> "Broadcast status unavailable"
+    event.startsAt <= 0 -> "Waiting for the broadcast"
+    event.startsAt <= seconds -> "Scheduled start time passed · Waiting for an update"
+    else -> "Starts in " + clock((event.startsAt - seconds).toDouble())
+}
+
+internal fun broadcastFor(id: String, now: Now, seed: Video?): Broadcast? {
+    if (id.isEmpty() || now.ad || now.playing || now.short || now.id.isNotEmpty() && now.id != id) return null
+    val listed = seed?.takeIf { it.id == id }
+    val evidence = now.broadcast?.takeIf { now.id == id }
+    return when {
+        evidence?.status == "ended" -> evidence
+        now.state == "ended" && (now.live || evidence?.status == "live") -> Broadcast("unknown")
+        evidence?.status == "waiting" && evidence.startsAt == 0L && listed?.upcoming == true -> Broadcast("waiting", listed.startsAt)
+        evidence != null -> evidence
+        now.live && now.id == id -> Broadcast("live")
+        listed?.upcoming == true -> Broadcast("waiting", listed.startsAt)
+        listed?.live == true -> Broadcast("unknown")
+        else -> null
+    }
+}
+
+@Composable
+private fun BroadcastStatus(desk: Desk) {
+    val player = desk.player
+    val id = player.id
+    if (player.stage != Stage.WATCH) return
+    val seed = player.seed?.takeIf { it.id == id }
+    val observed = broadcastFor(id, player.now, seed) ?: return
+    val held by desk.live.playing.held.collectAsState()
+    var checked by remember(held, observed) { mutableStateOf<Broadcast?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val event = checked ?: observed
+    val seconds by produceState(System.currentTimeMillis() / 1000, event, desk.app.foreground) {
+        while (true) {
+            value = System.currentTimeMillis() / 1000
+            if (!desk.app.foreground || event.startsAt <= value) break
+            delay(1000)
         }
-        Label(if (remaining > 0) "Starts in " + clock(remaining.toDouble()) else "Scheduled start time reached", color = onSurfaceAccent)
-        if (remaining > 0 && !desk.live.person.privateViewing) {
-            val start = scheduledMillis(video.id, video.startsAt)
-            if (start != null) {
-                val local = remember(start) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(start)) }
-                Line(Glyph.CLOCK, "Add to calendar", "$local · Choose a reminder in your calendar") {
-                    if (player.id == video.id) desk.calendar(video)
-                }
+    }
+    Label(broadcastLabel(event, seconds), color = onSurfaceAccent)
+    Action(if (refreshing) "Checking…" else "Refresh status", tone = Tone.PLAIN,
+        enabled = !refreshing && held?.owner == desk.owner && player.now.id == id && player.now.state != "buffering") {
+        val proof = held
+        fun valid() = desk.app.desk === desk && desk.app.foreground && !desk.app.checking && !desk.live.website &&
+            !player.away && player.stage == Stage.WATCH && player.id == id && player.now.id == id &&
+            player.now.state != "buffering" && proof?.owner == desk.owner &&
+            desk.live.playing.held.value === proof && broadcastFor(id, player.now, player.seed) == observed
+        if (valid() && !refreshing) {
+            refreshing = true
+            scope.launch {
+                try {
+                    val reply = kotlinx.coroutines.withTimeoutOrNull(12_000) { desk.around.tell("refreshBroadcast", args("id" to id)) }
+                    if (!valid()) return@launch
+                    val result = reply?.takeIf { it.optString("id") == id }?.broadcast()
+                    if (result == null) desk.app.tell("Could not confirm the broadcast status")
+                    else {
+                        checked = result
+                        desk.app.tell("Broadcast status updated")
+                    }
+                } finally { refreshing = false }
             }
         }
     }
-    val facts = if (value == null) player.seed?.facts.orEmpty() else listOf(value.optString("views"), value.optString("age")).filter(String::isNotEmpty).joinToString(" · ")
-    Row(Modifier.padding(top = 4.dp)) { Label(facts.ifEmpty { " " }, size = 13, color = muted, lines = 1); if (value != null) Label("  more", size = 13, weight = FontWeight.Bold) }
+    if (event.status == "waiting" && seed != null && !desk.live.person.privateViewing) {
+        val start = scheduledMillis(id, event.startsAt, seconds * 1000)
+        if (start != null) {
+            val local = remember(start) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(start)) }
+            Line(Glyph.CLOCK, "Add to calendar", "$local · Choose a reminder in your calendar") {
+                if (player.id == id) desk.calendar(seed.copy(upcoming = true, startsAt = event.startsAt))
+            }
+        }
+    }
 }
 
 @Composable

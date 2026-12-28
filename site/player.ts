@@ -1,5 +1,7 @@
 import type { Control, PageRuntime } from '@moksha/page';
 import { go } from './browse.ts';
+import { playerResponseNow } from './fresh.ts';
+import { timestamp } from './publication.ts';
 import { info } from './store.ts';
 import { isVideo, listIn, text, type Json } from './values.ts';
 
@@ -109,6 +111,42 @@ let choices = '';
 /** The video a person asked for. The website may need a moment to start it. Without an `id` any Short will do, and the website picks it. */
 let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number } | null = null;
 
+/** An offline player or a missed start alone cannot establish the end of a broadcast. */
+export function broadcast(id: string, response: Json, now = Date.now()) {
+  const details = response?.videoDetails;
+  if (!isVideo(id) || details?.videoId !== id) return;
+  const event = response.microformat?.playerMicroformatRenderer?.liveBroadcastDetails;
+  const status = response.playabilityStatus;
+  if (event?.isLiveNow === true || details.isLive === true) return { status: 'live' };
+  if (!event && !details.isUpcoming && status?.status !== 'LIVE_STREAM_OFFLINE') return;
+  const start = timestamp(event?.startTimestamp);
+  const end = timestamp(event?.endTimestamp);
+  if (end !== undefined && end <= now && !details.isUpcoming && (start === undefined || start <= end))
+    return { status: 'ended' };
+  const offline = status?.liveStreamability?.liveStreamabilityRenderer?.offlineSlate?.liveStreamOfflineSlateRenderer;
+  const scheduled = timestamp(offline?.scheduledStartTime) ?? start;
+  if (details.isUpcoming === true || status?.status === 'LIVE_STREAM_OFFLINE' || scheduled && scheduled > now)
+    return { status: 'waiting', startsAt: scheduled ? Math.floor(scheduled / 1000) : undefined };
+}
+
+// A refresh only reads metadata. It never navigates, seeks or starts the player.
+async function refreshBroadcast({ id }: { id: string }) {
+  const player = site();
+  const matches = () => {
+    if (!isVideo(id) || !isPlayer() || isShort() || current() !== id || player !== site()) return false;
+    // The waiting page may not have mounted a media element yet.
+    const active = ask(() => player?.getVideoData()?.video_id, '');
+    return !player?.classList.contains('ad-showing') && (!active || active === id);
+  };
+  if (!matches()) return {};
+  try {
+    const response = await playerResponseNow(id);
+    const result = broadcast(id, response);
+    if (result && matches()) return { id, ...result };
+  } catch { /* Keep the previous schedule available for retry. */ }
+  return {};
+}
+
 function snapshot(): Json {
   const player = site(), media = video();
   const id = current();
@@ -124,7 +162,8 @@ function snapshot(): Json {
   if (short && player.closest('.ytShortsCarouselHidePlayer')) return { id, short, state: 'opening' };
   const at: Json = ask(() => player.getProgressState(), {});
   const ad = player.classList.contains('ad-showing');
-  const refused = ask(() => player.getPlayerResponse()?.playabilityStatus, null) as Json;
+  const response = ask(() => player.getPlayerResponse(), null) as Json;
+  const refused = response?.playabilityStatus;
   const error = refused && refused.status !== 'OK' ? String(refused.reason || refused.messages?.[0] || refused.status) : data.errorCode ? String(data.errorCode) : '';
   const live = data.isLive === true;
   const state = ask(() => player.getPlayerState(), -1);
@@ -134,6 +173,7 @@ function snapshot(): Json {
   return {
     id, short, state: error && !(media && media.readyState > 1) ? 'failed' : ad && media ? media.paused ? 'paused' : 'playing' : held ? 'paused' : STATES[state] ?? 'idle',
     time: at.current ?? 0, duration: at.duration ?? 0, buffered: at.loaded ?? 0,
+    broadcast: !ad && !short ? broadcast(id, response) : undefined,
     live, start: live ? at.seekableStart ?? 0 : 0, end: live ? at.seekableEnd ?? 0 : 0, head: live && at.isAtLiveHead === true,
     ad, rate: ask(() => player.getPlaybackRate(), 1), quality: ask(() => player.getPlaybackQuality(), ''),
     muted: ask(() => player.isMuted(), false), width: media?.videoWidth ?? 0, height: media?.videoHeight ?? 0,
@@ -349,7 +389,7 @@ function preview({ id, start, end }: { id: string; start: number; end: number })
 }
 
 export const playerControls = {
-  preview,
+  preview, refreshBroadcast,
   /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice.
    *  With `again` the page is loaded anew, for a video that did not come. */
   open: ({ path, again }: { path: string; again?: boolean }) => {

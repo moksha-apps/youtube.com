@@ -4,13 +4,17 @@ import { pageHead, readWatch } from './normalize.ts';
 import type { Json } from './values.ts';
 
 /** Reads a page of YouTube once more, for what it says now. Null when it does not come or is another account's. */
-async function read(path: string): Promise<Json> {
+async function read(path: string, field?: 'ytInitialPlayerResponse'): Promise<Json> {
   const owner = ownerId();
   if (!owner) return null;
   const reply = await fetch(path, { credentials: 'same-origin', cache: 'no-store' });
   if (!reply.ok) return null;
   const html = await reply.text();
-  return ownerIn(html) === owner && ownerId() === owner ? initialData(html) : null;
+  return ownerIn(html) === owner && ownerId() === owner ? initialData(html, field) : null;
+}
+
+export function playerResponseNow(id: string): Promise<Json> {
+  return read(`/watch?v=${id}`, 'ytInitialPlayerResponse');
 }
 
 /** What YouTube says about one video, and about this account and it. */

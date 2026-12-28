@@ -31,13 +31,20 @@ enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
 enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, TRANSCRIPT, QUEUE, CHAT }
 
+@Immutable data class Broadcast(val status: String, val startsAt: Long = 0)
+
+internal fun JSONObject.broadcast(): Broadcast? = when (val status = optString("status")) {
+    "ended", "live", "waiting" -> Broadcast(status, optLong("startsAt"))
+    else -> null
+}
+
 /** What the website's player last said. [at] is this phone's clock, to count on from there. */
 @Immutable
 data class Now(val id: String = "", val state: String = "idle", val time: Double = 0.0, val duration: Double = 0.0, val buffered: Double = 0.0, val live: Boolean = false,
                val start: Double = 0.0, val end: Double = 0.0, val head: Boolean = false, val ad: Boolean = false, val rate: Double = 1.0, val quality: String = "", val muted: Boolean = false,
                val width: Int = 0, val height: Int = 0, val title: String = "", val by: String = "", val error: String = "",
                /** YouTube lets this account play the video on while its page is small or out of sight. */
-               val floats: Boolean = false, val at: Long = 0, val short: Boolean = false) {
+               val floats: Boolean = false, val at: Long = 0, val short: Boolean = false, val broadcast: Broadcast? = null) {
     val playing get() = state == "playing"
     val busy get() = state == "buffering" || state == "opening"
     fun time(clock: Long = SystemClock.elapsedRealtime()) = if (playing && !ad) (time + (clock - at) / 1000.0 * rate).coerceAtMost(if (live) end.coerceAtLeast(time) else duration.coerceAtLeast(time)) else time
@@ -462,7 +469,8 @@ class Player(private val desk: Desk) {
             it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
             it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"), it.optBoolean("floats"),
             // How old the news is, by the clock both sides share.
-            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000), it.optBoolean("short"))
+            SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000), it.optBoolean("short"),
+            it.optJSONObject("broadcast")?.broadcast())
         // The website moves to another Short by itself.
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true) {
             id = now.id; path = "/shorts/$id"; seed = null
@@ -481,7 +489,10 @@ class Player(private val desk: Desk) {
         // Without a length the player cannot be told where to go yet.
         if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) {
-            if (now.live) { panel = Panel.NONE; problem = "This live stream has ended" }
+            if (now.live) {
+                panel = Panel.NONE
+                problem = if (now.broadcast?.status == "ended") "This live stream has ended" else "Live playback stopped"
+            }
             else if (!it.optBoolean("previewEnded")) ended()
         }
     }

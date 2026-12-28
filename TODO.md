@@ -62,11 +62,11 @@ The queue shows the current video, remaining time and upcoming entries. It suppo
 
 ## 7. Live and scheduled viewing
 
-Live playback has a Go to live control. The chat panel embeds YouTube chat for the current stream. An upcoming video with a start time can show a countdown and open a local calendar editor. The viewer saves the event and chooses reminders there.
+Live playback has a Go to live control. The chat panel embeds YouTube chat for the current stream. An upcoming video with a start time can show a countdown and open a local calendar editor. The viewer saves the event and chooses reminders there. A missed start stays separate from a confirmed end. **Refresh status** checks the same video's metadata without restarting playback. An elapsed broadcast end time can confirm that the stream ended.
 
 - [ ] On Android, seek behind live, return to the live edge, open chat, change streams and check closure. Verify which chat modes and composition controls YouTube offers.
 - [ ] On Android, check local time, countdown expiry, missing calendar, cancellation and hidden calendar actions in Incognito. Verify YouTube alerts independently.
-- [ ] Distinguish a stream that ended from a scheduled start that passed. Provide a way to refresh the broadcast state.
+- [ ] On Android, compare a delayed start with a completed stream. Refresh the status, interrupt the connection and change videos. Check that ads and playback continue undisturbed and that a replay can still play.
 - [ ] Complete site-supported chat participation, paid chat handoff and YouTube live or premiere reminders. Keep paid steps on YouTube.
 
 ## 8. Comments and replies
@@ -172,6 +172,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Check time parsing, passage bounds and outgoing message text. Exercise preview cancellation on replacement and ads, and pause at the selected media time.
 - [x] ✅ Check that a playback draft orders duplicate occurrences separately, skips unavailable rows and drops playlist actions without changing the source list.
 - [x] ✅ Check queue rotation and duplicate selection, transcript ordering and limits, seek boundaries, track labels and stale controls.
+- [x] ✅ Check overdue, live and ended labels against synthetic timestamps. Reject stale refresh replies after an ad starts, the video changes or account proof disappears.
 - [x] ✅ Check future schedule validation, once-daily bedtime logic and single-source Short sound links.
 - [x] ✅ Check closed versus empty discussions, highlighted links, draft keys, stale reply requests and the difference between editing and moderation.
 - [x] ✅ Check duplicate history targets, ambiguous feedback, refused or stale playlist responses and unique search filter links.

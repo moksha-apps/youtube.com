@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { publicationClock } from '../site/publication.ts';
 import { transcriptRows, watchControls } from '../site/watch.ts';
-import { audioTracks, opened, playerControls } from '../site/player.ts';
+import { audioTracks, broadcast, opened, playerControls } from '../site/player.ts';
 import { comment, readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
@@ -221,6 +221,65 @@ test('a moderation delete option alone does not identify a comment as mine', () 
   assert.equal(row('EDIT').data.mine, true);
   assert.ok(!row('DELETE').data.mine);
   assert.equal(row('REPORT').key, 'parent.reply');
+});
+
+test('broadcast evidence is scoped to the requested video and a real end time', () => {
+  const id = 'AAAAAAAAAAA', now = Date.parse('2026-12-01T12:00:00Z');
+  const response = (event, details = {}) => ({
+    videoDetails: { videoId: id, ...details },
+    microformat: { playerMicroformatRenderer: { liveBroadcastDetails: event } },
+    playabilityStatus: { status: 'LIVE_STREAM_OFFLINE', reason: 'This event has ended' },
+  });
+  const startTimestamp = '2026-12-01T09:00:00Z', endTimestamp = '2026-12-01T11:00:00Z';
+  const read = (event, details) => broadcast(id, response(event, details), now);
+  assert.deepEqual(read({ startTimestamp, endTimestamp }), { status: 'ended' });
+  assert.deepEqual(read({ startTimestamp }), { status: 'waiting', startsAt: (now - 10800000) / 1000 });
+  assert.equal(read({ startTimestamp, endTimestamp }, { videoId: 'BBBBBBBBBBB' }), undefined);
+  assert.equal(read({ endTimestamp, isLiveNow: true }).status, 'live');
+  assert.equal(read({ endTimestamp }, { isUpcoming: true }).status, 'waiting');
+  for (const endTimestamp of [null, 'yesterday', '2026-12-01T12:01:00Z', '2026-12-01T08:00:00Z'])
+    assert.equal(read({ startTimestamp, endTimestamp }).status, 'waiting');
+  assert.equal(read({}).status, 'waiting');
+  assert.equal(broadcast(id, { videoDetails: { videoId: id } }, now), undefined);
+});
+
+test('broadcast refresh reads fresh metadata without controlling playback and rejects late replies', async t => {
+  const id = 'AAAAAAAAAAA';
+  let active = id, ad = false, guest = true, requests = 0, deliver;
+  const player = { getPlayerState: () => -1, getVideoData: () => ({ video_id: active }), classList: { contains: () => ad } };
+  const response = { videoDetails: { videoId: id }, microformat: { playerMicroformatRenderer: {
+    liveBroadcastDetails: { endTimestamp: '2020-10-10T12:00:00Z' },
+  } } };
+  const fetch = globalThis.fetch;
+  globalThis.location = new URL('https://m.youtube.com/watch?v=' + id + '#player');
+  globalThis.document = { querySelector: () => player };
+  globalThis.window = { ytcfg: { get: key => key === 'LOGGED_IN' && !guest } };
+  globalThis.fetch = () => {
+    requests++;
+    return new Promise(resolve => { deliver = () => resolve({ ok: true,
+      text: async () => '"LOGGED_IN":false;<script>var ytInitialPlayerResponse = ' + JSON.stringify(response) + ';</script>' }); });
+  };
+  t.after(() => { globalThis.fetch = fetch; delete globalThis.document; delete globalThis.location; delete globalThis.window; });
+  const refresh = () => playerControls.refreshBroadcast({ id });
+  const first = refresh();
+  deliver();
+  assert.deepEqual(await first, { id, status: 'ended' });
+  const second = refresh();
+  active = 'BBBBBBBBBBB';
+  deliver();
+  assert.deepEqual(await second, {});
+  active = id;
+  const third = refresh();
+  ad = true;
+  deliver();
+  assert.deepEqual(await third, {});
+  assert.deepEqual(await refresh(), {});
+  assert.equal(requests, 3);
+  ad = false;
+  const fourth = refresh();
+  guest = false;
+  deliver();
+  assert.deepEqual(await fourth, {});
 });
 
 test('previews pause on media time and cannot control another item', t => {

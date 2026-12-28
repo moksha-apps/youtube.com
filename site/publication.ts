@@ -35,7 +35,7 @@ function relativeClock(locale: string) {
   };
 }
 
-function timestamp(value: unknown): number | undefined {
+export function timestamp(value: unknown): number | undefined {
   if (typeof value !== 'string' && typeof value !== 'number') return;
   const raw = String(value);
   if (/^\d{10}$/.test(raw)) return Number(raw) * 1000;

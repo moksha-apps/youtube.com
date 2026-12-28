@@ -101,10 +101,11 @@ function pages(take: (answer: Answer) => void) {
 const LETTERS: Record<string, string> = { n: '\n', r: '\r', t: '\t', b: '\b', f: '\f' };
 
 /** The data YouTube writes into each document it sends. */
-export function initialData(html: string): Json {
-  const start = html.indexOf('ytInitialData = ');
+export function initialData(html: string, field: 'ytInitialData' | 'ytInitialPlayerResponse' = 'ytInitialData'): Json {
+  const marker = field + ' = ';
+  const start = html.indexOf(marker);
   if (start < 0) return null;
-  let raw = html.slice(start + 16, html.indexOf('</script>', start)).trim().replace(/;$/, '');
+  let raw = html.slice(start + marker.length, html.indexOf('</script>', start)).trim().replace(/;$/, '');
   if (raw.startsWith("'")) {
     raw = raw.slice(1, raw.lastIndexOf("'"))
       .replace(/\\(?:x([0-9a-fA-F]{2})|u([0-9a-fA-F]{4})|([\s\S]))/g, (_, hex, wide, letter) => hex || wide ? String.fromCharCode(parseInt(hex || wide, 16)) : LETTERS[letter] ?? letter);
