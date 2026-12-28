@@ -106,7 +106,7 @@ fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, icon: Glyph? 
 /** The parts of a page, with a line under the open one. */
 @Composable
 fun Tabs(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) = Column(Modifier.fillMaxWidth()) {
-    val state = rememberLazyListState()
+    val state = rememberLazyListState((all.indexOfFirst { it.second } - 1).coerceAtLeast(0))
     val mark = onSurfaceAccent
     LazyRow(Modifier.fillMaxWidth().selectableGroup(), state, PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
         itemsIndexed(all) { at, (text, on) ->

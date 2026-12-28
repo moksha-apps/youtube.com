@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** What can be done with a video in a list. Only what YouTube offers for that row can change its suggestions. */
@@ -45,21 +47,50 @@ internal fun ChannelMenu(desk: Desk, sheet: Sheets.ChannelMenu) {
     val name = sheet.head.optString("title")
     fun leave() { desk.sheet = null }
     SheetTitle(name)
-    if (id.isChannel) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/channel/$id", name) }
-    Line(Glyph.INFO, "About this channel") { desk.sheet = Sheets.ChannelAbout(sheet.head) }
+    if (id.isChannel) Line(Glyph.SHARE, "Share channel") { leave(); desk.send("https://www.youtube.com/channel/$id", name) }
+    Line(Glyph.INFO, "About") { desk.sheet = Sheets.ChannelAbout(sheet.head) }
     Line(Glyph.WEB, "Open original page", "Membership and channel options are there") { leave(); desk.app.website(sheet.path, name) }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report channel", "Opens the original page", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
 }
 
 @Composable
 internal fun ChannelAbout(desk: Desk, head: JSONObject) {
+    val id = head.optString("id")
+    val name = head.optString("title")
     val handle = head.optString("handle")
-    SheetTitle("About ${head.optString("title")}")
-    val words = head.optString("text")
-    if (words.isNotEmpty()) Label(words, Modifier.padding(horizontal = Gutter, vertical = 14.dp), 15, colors.body)
+    val token = head.optString("about")
+    val more = remember(id) { desk.feeds.info("about:$id") }
+    var waiting by remember(id) { mutableStateOf(token.isNotEmpty() && more.value == null) }
+    LaunchedEffect(id) {
+        if (!waiting) return@LaunchedEffect
+        if (desk.feeds.tell("about", args("channel" to id, "token" to token))?.optBoolean("started") == true) withTimeoutOrNull(8_000) { snapshotFlow { more.value }.first { it != null } }
+        waiting = false
+    }
+    val all = more.value?.takeIf { !it.optBoolean("failed") }
+    SheetTitle("About $name")
+    val words = all?.optString("text").orEmpty().ifEmpty { head.optString("text") }
+    if (words.isNotEmpty()) Label(words.trim(), Modifier.padding(horizontal = Gutter, vertical = 14.dp), 15, colors.body)
+    val links = all?.optJSONArray("links").objects()
+    if (links.isNotEmpty()) {
+        Heading("Links")
+        for (one in links) {
+            val shown = one.optString("shown")
+            val title = one.optString("title").ifEmpty { shown }
+            Line(Glyph.LINK, title, if (title == shown) "" else shown) { desk.sheet = null; desk.follow(one.optString("path"), title) }
+        }
+    }
     Heading("Details")
-    if (handle.isNotEmpty()) Line(Glyph.WEB, "youtube.com/$handle") { desk.sheet = null; desk.send("https://www.youtube.com/$handle", head.optString("title")) }
-    for (one in head.optJSONArray("lines").words()) Fact(if (one.contains("subscriber")) Glyph.PEOPLE else Glyph.PLAY, one)
+    if (handle.isNotEmpty()) Line(Glyph.WEB, "youtube.com/$handle") { desk.sheet = null; desk.send("https://www.youtube.com/$handle", name) }
+    if (all == null) for (one in head.optJSONArray("lines").words()) Fact(if (one.contains("subscriber")) Glyph.PEOPLE else Glyph.PLAY, one)
+    else {
+        fun fact(name: String) = all.optString(name)
+        if (fact("subscribers").isNotEmpty()) Fact(Glyph.PEOPLE, fact("subscribers"))
+        val totals = listOf(fact("videos"), fact("views")).filter(String::isNotEmpty).joinToString(" · ")
+        if (totals.isNotEmpty()) Fact(Glyph.PLAY, totals)
+        if (fact("joined").isNotEmpty()) Fact(Glyph.INFO, fact("joined"))
+        if (fact("country").isNotEmpty()) Fact(Glyph.PLACE, fact("country"))
+    }
+    if (waiting) LineBones(3)
 }
 
 /** A line that only says something. */
@@ -79,6 +110,17 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     val path = sheet.page.ifEmpty { "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
     Line(Glyph.PERSON_OFF, "Unsubscribe", tint = colors.error) { desk.sheet = Sheets.Leave(sheet.channel, sheet.now, sheet.page, sheet.video, sheet.name) }
+}
+
+/** What can be done with a playlist before it is opened. */
+@Composable
+internal fun ListMenu(desk: Desk, sheet: Sheets.ListMenu) {
+    val list = sheet.list
+    val path = "/playlist?list=${list.id}"
+    SheetTitle(list.title)
+    if (!list.mix) Line(Glyph.LIST, "Open playlist") { desk.sheet = null; desk.follow(path, list.title) }
+    if (!list.mix && canSharePlaylist(list.id, sheet.privacy, false)) Line(Glyph.SHARE, "Share") { desk.sheet = null; desk.send("https://www.youtube.com$path", list.title) }
+    Line(Glyph.WEB, "Open original page") { desk.sheet = null; desk.app.website(path, list.title) }
 }
 
 @Composable

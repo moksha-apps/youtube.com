@@ -168,6 +168,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)
         is Sheets.ChannelAbout -> ChannelAbout(desk, sheet.head)
         is Sheets.Subscription -> SubscriptionMenu(desk, sheet)
+        is Sheets.ListMenu -> ListMenu(desk, sheet)
         is Sheets.PlaylistMenu -> PlaylistMenu(desk, sheet)
         Sheets.History -> HistoryMenu(desk)
         Sheets.About -> AboutSheet(desk)

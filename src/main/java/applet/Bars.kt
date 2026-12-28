@@ -95,15 +95,17 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
 @Composable
 private fun ResultsBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
     val many = place.sift.picks.size
+    // Inside a channel YouTube offers no filters.
+    val within = if (place.path.startsWith("/results?")) "" else place.path.substringBefore("/search")
     Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.BACK, "Back") { desk.back() }
         Row(Modifier.weight(1f).padding(vertical = 6.dp).heightIn(min = 44.dp).background(card, Corner).border(1.dp, colors.edge, Corner)
-            .clickable(role = Role.Button, onClickLabel = "Change the search") { desk.open(Place.Search(place.title)) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            .clickable(role = Role.Button, onClickLabel = "Change the search") { desk.open(Place.Search(place.title, within)) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.SEARCH, color = muted, size = 20.dp)
             Label(place.title, Modifier.weight(1f).padding(start = 10.dp), 15, lines = 1)
-            IconButton(Glyph.CLOSE, "Start a new search", color = muted, size = 20.dp, room = 44.dp) { desk.open(Place.Search()) }
+            IconButton(Glyph.CLOSE, "Start a new search", color = muted, size = 20.dp, room = 44.dp) { desk.open(Place.Search(channel = within)) }
         }
-        IconButton(Glyph.FILTER, if (many == 0) "Filters" else "Filters, $many on", color = if (many == 0) ink else colors.error) { desk.sheet = Sheets.Sifting(place) }
+        if (within.isNotEmpty()) Spacer(Modifier.width(8.dp)) else IconButton(Glyph.FILTER, if (many == 0) "Filters" else "Filters, $many on", color = if (many == 0) ink else colors.error) { desk.sheet = Sheets.Sifting(place) }
     }
     Divider()
 }
@@ -114,15 +116,16 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val head = desk.feeds.info("page:${place.path}").value?.optJSONObject("head")
     val channel = head?.takeIf { it.optString("kind") == "channel" && it.optString("title").isNotBlank() }
     val below by remember(place) { derivedStateOf {
-        place.list.firstVisibleItemIndex > 0 && place.list.layoutInfo.visibleItemsInfo.none { it.key == "head" }
+        place.part.isNotEmpty() || place.list.firstVisibleItemIndex > 0 && place.list.layoutInfo.visibleItemsInfo.none { it.key == "head" }
     } }
     val scope = rememberCoroutineScope()
     val still = LocalReducedMotion.current
     val top: () -> Unit = { scope.launch { if (still) place.list.scrollToItem(0) else place.list.animateScrollToItem(0) } }
     val title = when { head?.optString("kind") == "playlist" && !below -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
-    if (place.path.startsWith("/results?")) return ResultsBar(desk, place)
+    if (place.path.startsWith("/results?") || place.part == "search") return ResultsBar(desk, place)
     PageBar(title, if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
+            place.isPost -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
             place.tagged -> IconButton(Glyph.SHARE, "Share hashtag") { desk.send("https://www.youtube.com${place.path}", place.title) }
             place.channel.isNotEmpty() -> IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }

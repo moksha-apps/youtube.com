@@ -340,13 +340,21 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     /** Turns to another tab of a channel. What is above the tabs stays while the tab loads. */
     fun turn(page: Place.Page, path: String) {
-        val next = feeds.info("page:$path")
+        val next = feeds.info("page:${if (path.endsWith("/playlists")) "$path?$NEWEST" else path}")
         val now = feeds.info("page:${page.path}").value
         if (next.value == null && now != null) next.value = JSONObject().put("head", now.optJSONObject("head"))
             .put("tabs", JSONArray(now.optJSONArray("tabs").objects().map { JSONObject(it.toString()).put("on", it.optString("path") == path) }))
         val stack = stacks.getValue(tab)
-        val place = Place.Page(path, page.title)
+        val place = Place.Page(if (path.endsWith("/playlists")) "$path?$NEWEST" else path, page.title)
         if (stack.isEmpty()) stack.add(place) else stack[stack.lastIndex] = place
+    }
+
+    /** The same playlists of a channel in another order. What is above them stays. */
+    internal fun sorted(page: Place.Page, path: String) {
+        val next = feeds.info("page:$path")
+        if (next.value == null) next.value = feeds.info("page:${page.path}").value
+        val stack = stacks.getValue(tab)
+        if (stack.lastOrNull() === page) stack[stack.lastIndex] = Place.Page(path, page.title)
     }
 
     /** The same search, narrowed another way, in the place of the one before. */
@@ -411,6 +419,8 @@ internal fun Desk.copy(label: String, text: String, message: String): Boolean {
 
 /** The list that a video was found in: the page of the website that holds it, and that page's address. */
 data class From(val context: String, val path: String)
+/** How YouTube asks for a channel's playlists with the last changed one first. */
+internal const val NEWEST = "view=1&sort=lad"
 val LocalFrom = staticCompositionLocalOf<From?> { null }
 
 /** What a sheet offers. */
@@ -452,6 +462,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     /** [video] is the open one, whose button is used when there is no [page]. */
     data class Leave(val channel: String, val now: Boolean, val page: String, val video: String, val name: String = "") : Sheets
     data class Subscription(val channel: String, val now: Boolean, val page: String, val video: String, val name: String) : Sheets
+    data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val path: String) : Sheets
     data class Forget(val person: Person) : Sheets
     data class Licence(val title: String, val file: String) : Sheets

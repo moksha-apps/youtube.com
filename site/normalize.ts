@@ -346,9 +346,18 @@ export function pageHead(data: Json): Json | null {
     kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')) || text(about?.title),
     avatar: picture(find(page.image, 'avatarViewModel')?.image, 176), banner: picture(banner, 1080), handle: lines.find(line => line.startsWith('@')),
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
-    path,
+    path, link: text(page.attribution?.attributionViewModel?.text).trim(), links: text(page.attribution?.attributionViewModel?.suffix).trim(),
+    about: find(page.description, 'continuationCommand')?.token, join: all(page.actions, 'buttonViewModel').some(one => /^join$/i.test(one?.title ?? '')),
     subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
   });
+}
+
+/** The links, totals and dates of a channel, as its About panel says them. */
+export function readAbout(data: Json): Json | null {
+  const about = find(data, 'aboutChannelViewModel');
+  if (!about) return null;
+  const links = all(about.links, 'channelExternalLinkViewModel').map(one => trim({ title: text(one.title), shown: text(one.link), path: target(one.link?.commandRuns?.[0]?.onTap) })).filter(one => one.shown && one.path);
+  return trim({ text: typeof about.description === 'string' ? about.description.slice(0, 6000) : text(about.description), links: links.slice(0, 20), subscribers: text(about.subscriberCountText), videos: text(about.videoCountText), views: text(about.viewCountText), joined: text(about.joinedDateText), country: text(about.country) });
 }
 
 /** Use the page's own search links. The filter data is opaque and can change between queries. */
@@ -413,12 +422,12 @@ export function readPage(data: Json, path = ''): Page {
   else {
     const found = data.contents?.singleColumnBrowseResultsRenderer?.tabs;
     if (found) {
-      tabs = found.map((tab: Json) => tab.tabRenderer).filter(Boolean).map((tab: Json) => trim({ title: text(tab.title), path: target(tab.endpoint), on: tab.selected === true })).filter((tab: Json) => tab.title && tab.path);
+      tabs = found.map((tab: Json) => tab.tabRenderer).filter(Boolean).map((tab: Json) => trim({ title: text(tab.title), path: target(tab.endpoint), on: tab.selected === true })).filter((tab: Json) => tab.title && tab.path && !tab.path.endsWith('/search'));
       const chosen = found.find((tab: Json) => tab.tabRenderer?.selected) ?? found[0];
       reader.walk(chosen?.tabRenderer?.content);
     } else reader.walk(data.contents ?? data.continuationContents);
   }
-  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data) ?? corrected(data.contents), tabs, searchFilters: searchFilters(data.header) };
+  return { rows: reader.rows, more: reader.more, chips: chips(data), head: path.startsWith('/post/') ? { kind: 'post' } : pageHead(data) ?? corrected(data.contents), tabs, searchFilters: searchFilters(data.header) };
 }
 
 /** Keep only a single sound destination explicitly offered on this Short. */

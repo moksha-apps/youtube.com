@@ -66,7 +66,11 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
-        Rows(desk, page, list, info.value, room)
+        Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
+        if (page.isPost && list.known && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
+            Divider()
+            Action("Add a comment", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) { if (desk.live.guest) desk.app.add() else desk.app.website(page.path, "Add a comment") }
+        }
         if (page.path == "/" && !desk.live.guest) FreshPill(desk, page, list, room)
     } }
 }
@@ -88,7 +92,7 @@ private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room
 private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
     val head = info?.optJSONObject("head")
     if (head?.optString("kind") == "missingChannel") return MissingChannel(desk, page, list, room)
-    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || head?.optString("kind") == "channel"
+    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.part.isNotEmpty() || head?.optString("kind") == "channel"
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
     val all = remember(list.rows, shorts, desk.gone.toMap()) { desk.standing(page.path, if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)) }
@@ -115,9 +119,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             if (page.path == FOLLOWING && desk.root(page)) item("channels", whole) { Following(desk, all) }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             // A plain page has nothing to say but its title, and that is above it already.
-            else if (head != null && !page.tagged && (rows.isNotEmpty() || head.optString("kind") != "search") && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
+            else if (head != null && !page.tagged && !page.isPost && page.part.isEmpty() && (rows.isNotEmpty() || head.optString("kind") != "search") && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
             val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
-            if (tabs.size > 1) item("tabs", whole) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } }
+            if (tabs.size > 1 && page.part != "search") stickyHeader("tabs") { Box(Modifier.background(paper)) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
             if (chips.size > 1) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
                 val links = chips[at].optJSONArray("links").objects()
@@ -125,8 +129,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             } }
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
             else if (page.hasTools && list.known) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
+            if (page.part == "playlists") item("sort", whole) { Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { ListSort(desk, page) } }
+            if (page.part == "search" && list.known && !list.more && rows.isNotEmpty()) item("count", whole) { Heading(if (rows.size == 1) "1 result" else "${rows.size} results") }
             item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }
-            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { _, row ->
+            itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
                 // Rows make room and close up, but a page of new ones does not perform its arrival.
                 Box(if (still) Modifier else Modifier.animateItem(null, Motion.quick(), Motion.quickOut())) {
                     val dim by animateFloatAsState(if (list.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting rows")
@@ -142,6 +148,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                             for (one in row.items) if (one is Playlist) PlaylistRow(desk, one)
                         }
                         row is Strip && page.path == "/feed/library" -> StripRow(desk, row, "View all")
+                        page.isPost && row is Post -> PostWhole(desk, row)
+                        page.isPost && row is Comment -> CommentRow(desk, row, open = { desk.app.website(page.path, "Post") })
+                        head?.optString("kind") == "channel" && row is Title && row.path.isPlaylist -> TitleRow(row.title, "Play all", { desk.follow(row.path, row.title) }) { desk.playAll(rows.drop(at + 1).takeWhile { it is Video }.filterIsInstance<Video>(), row.path.substringAfter("list=").substringBefore('&')) }
+                        head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row)
                         row is Title && page.path == "/feed/history" -> Heading(row.title)
                         row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
                         row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.find { it.first == "forget" } }?.let { act -> { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.remove(row, From(MAIN, page.path), act.first, act.second) } } })
@@ -156,10 +166,35 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
             }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+            if (page.isPost && list.known && !list.more && rows.isNotEmpty() && rows.none { it is Comment }) item("quiet", whole) { Blank("No comments yet", "The first one can be yours.", Art.BLOOM) }
             if (page.path == "/feed/library" && (list.known || list.problem.isNotEmpty())) item("foot", whole) { YouFoot(desk, rows) }
         }
     }
 }
+
+/** Videos of a channel under their title. The rest of a long group is behind the title. */
+@Composable
+private fun Shelf(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth()) {
+    val videos = strip.items.filterIsInstance<Video>()
+    if (strip.path.isPlaylist) TitleRow(strip.title, "Play all", { desk.follow(strip.path, strip.title) }) { desk.playAll(videos, strip.path.substringAfter("list=").substringBefore('&')) }
+    else if (strip.title.isNotEmpty()) TitleRow(strip.title, open = if (strip.path.isEmpty()) null else ({ desk.follow(strip.path, strip.title) }))
+    for (one in if (strip.path.isEmpty()) videos else videos.take(4)) VideoRow(desk, one)
+}
+
+@Composable
+private fun ListSort(desk: Desk, page: Place.Page) {
+    val now = if (page.path.endsWith("sort=dd")) "sort=dd" else "sort=lad"
+    val names = listOf("sort=lad" to "Last video added", "sort=dd" to "Newest playlist")
+    Chip(names.first { it.first == now }.second, false, trail = Glyph.DOWN, role = Role.Button) {
+        desk.sheet = Sheets.Option("Sort by", names, now) { if (it != now) desk.sorted(page, page.path.substringBefore('?') + "?view=1&" + it) }
+    }
+}
+
+private val String.isPlaylist get() = startsWith("/playlist?list=")
+private val PART = Regex("^/(?:@[^/?]+|(?:channel|c|user)/[^/?]+)/(\\w+)")
+/** The tab of a channel, such as "videos". Its first page has none. */
+internal val Place.Page.part get() = PART.find(path)?.groupValues?.get(1)?.takeIf { it != "featured" && it != "home" }.orEmpty()
+internal val Place.Page.isPost get() = path.startsWith("/post/")
 
 /** The channels that posted last, newest first. One of them shows only its own videos. */
 @Composable
@@ -227,6 +262,8 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
         }
     }
     page.path == "/" -> StartSearch(desk)
+    page.part == "search" -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STILL)
+    page.part.isNotEmpty() || desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("kind") == "channel" -> Blank(if (page.part == "posts" || page.part == "community") "No posts yet" else "No videos yet", "This channel hasn't posted anything.", Art.STILL)
     page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else "Try another word or filter.", Art.STILL) {
         if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
         Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }

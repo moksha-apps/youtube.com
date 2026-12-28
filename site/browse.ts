@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
 import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
-import { initialData, type Answer } from './network.ts';
-import { readPage, unavailableChannel, type Page } from './normalize.ts';
+import { direct, initialData, type Answer } from './network.ts';
+import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
 import { listIn, source, type Json } from './values.ts';
 
@@ -132,6 +132,8 @@ export function took(answer: Answer) {
   const page = readPage(answer.body, key);
   if (answer.body.contents && renewed.delete(key)) return publish(key, page);
   if (page.rows.some(row => row.data.again)) old.add(key);
+  // The comments of a post follow the post, though the website puts them in the place of its spinner.
+  if (reloaded && key.startsWith('/post/')) return accept(key, page.rows, page.more, true);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
 }
 
@@ -170,6 +172,13 @@ export function suggested({ status, body }: Answer) {
   info('suggest', { text: String(body[0]), channel, items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
 }
 
+/** Asks for the About panel of a channel with the question its page holds for that. */
+async function describe(channel: string, token: string) {
+  const context = (window as Json).ytcfg?.get?.('INNERTUBE_CONTEXT');
+  const reply = await direct('/youtubei/v1/browse?prettyPrint=false', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ context, continuation: token }) });
+  info(`about:${channel}`, reply.ok && readAbout(await reply.json()) || { failed: true });
+}
+
 const running = new Set<string>();
 /** The answer comes through the feeds, so that nothing private is returned by a control. */
 const once = (work: (key: string, path: string, rest: Json) => Promise<void>): Control => ({ key, path, ...rest }: { key: string; path: string }) => {
@@ -199,6 +208,11 @@ export const lists = {
     if (!field) return { started: false };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(text).slice(0, 200));
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
+    return { started: true };
+  },
+  about: ({ channel, token }: { channel: string; token: string }) => {
+    if (!/^UC[\w-]{22}$/.test(channel) || typeof token !== 'string' || !token || token.length > 4000) return { started: false };
+    void describe(channel, token).catch(() => info(`about:${channel}`, { failed: true }));
     return { started: true };
   },
   /** Goes to a channel or a playlist, and says whether its button to follow or keep it is there yet. */

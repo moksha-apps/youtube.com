@@ -181,10 +181,12 @@ private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty())
 private fun Cover(list: Playlist, modifier: Modifier, width: Int, corner: Shape = Corner) = Box(modifier.aspectRatio(16f / 9f).clip(corner)) {
     Picture(list.image, width, Modifier.fillMaxSize())
     Column(Modifier.align(Alignment.CenterEnd).fillMaxHeight().widthIn(min = 34.dp).background(Color(0xD61E1419)).padding(horizontal = 6.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-        Icon(when (list.id) { "WL" -> Glyph.CLOCK; "LL" -> Glyph.LIKE; else -> Glyph.LIST }, color = Color.White, size = 18.dp)
+        Icon(when (list.id) { "WL" -> Glyph.CLOCK; "LL" -> Glyph.LIKE; else -> if (list.count.contains("episode", true)) Glyph.PODCAST else Glyph.LIST }, color = Color.White, size = 18.dp)
     }
 }
 
+/** Who can see it, when YouTube says so among the other lines. */
+private val Playlist.privacy get() = lines.flatMap { it.split(" · ") }.map(String::lowercase).firstOrNull { it == "private" || it == "unlisted" || it == "public" }.orEmpty()
 private fun Playlist.facts() = (listOf(count.ifEmpty { if (mix) "Mix" else "" }) + lines.take(2)).filter(String::isNotEmpty).distinct()
 
 /** A playlist between the large videos of Home, as large as they are. */
@@ -196,12 +198,18 @@ internal fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxW
 }
 
 @Composable
-fun PlaylistRow(desk: Desk, list: Playlist) = Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(horizontal = Gutter, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Cover(list, Modifier.width(112.dp), 384)
-    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-        Label(list.title, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = 2)
-        Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13, muted, lines = 2)
+fun PlaylistRow(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth()) {
+    val open = LocalFrom.current?.path.orEmpty()
+    val menu = { desk.sheet = Sheets.ListMenu(list, list.privacy.ifEmpty { if (open.startsWith("/feed/")) "" else "public" }) }
+    Row(Modifier.fillMaxWidth().pressing("Open", menu) { desk.show(list) }.padding(start = Gutter, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+        Cover(list, Modifier.width(96.dp), 384)
+        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+            Label(list.title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = 2)
+            Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13.5f, muted, lines = 2)
+        }
+        More(list.title, menu)
     }
+    Divider()
 }
 
 @Composable
@@ -221,8 +229,8 @@ fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
 
 /** What stands above rows that belong together, with a way to the rest of them. */
 @Composable
-internal fun TitleRow(title: String, more: String = "See all", open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = Gutter, top = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-    Label(title, Modifier.weight(1f).padding(vertical = 10.dp).semantics { heading() }, 18, colors.title, FontWeight.Bold)
+internal fun TitleRow(title: String, more: String = "See all", list: (() -> Unit)? = null, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = Gutter, top = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Label(title, Modifier.weight(1f).then(if (list == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "See all", onClick = list)).padding(vertical = 10.dp).semantics { heading() }, 18, colors.title, FontWeight.Bold)
     if (open != null) Box(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClickLabel = title, onClick = open).padding(horizontal = 12.dp), Alignment.Center) { Label(more, size = 14, color = link, weight = FontWeight.Bold) }
 }
 

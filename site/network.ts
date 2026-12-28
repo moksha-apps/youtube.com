@@ -30,12 +30,16 @@ async function question(request: Request | null, body: unknown): Promise<Json> {
   } catch { return null; }
 }
 
+/** The browser's own fetch, so that what this module asks for is not taken for an answer to the website. */
+export let direct: typeof fetch;
+
 /**
  * Reads a copy of what YouTube answers its own page. Nothing is added to a request and nothing is sent again.
  * It has to be in place before the website's first script, which is when a page module starts.
  */
 export function listen(take: (answer: Answer) => void) {
   const own = window.fetch;
+  direct = own.bind(window);
   window.fetch = function (this: unknown, input: RequestInfo | URL, init?: RequestInit) {
     const address = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const kind = operation(address);

@@ -103,20 +103,30 @@ private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: L
 private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column(Modifier.fillMaxWidth()) {
     val name = head.optString("title")
     if (head.optString("banner").isNotEmpty()) Picture(head.optString("banner"), 1080, Modifier.fillMaxWidth().aspectRatio(if (LocalFrame.current.wide) 8f else 4f), androidx.compose.ui.graphics.RectangleShape)
-    Row(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Avatar(head.optString("avatar"), name, 72.dp, Modifier.padding(end = 14.dp))
+    Row(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(head.optString("avatar"), name, 66.dp, Modifier.padding(end = 13.dp))
         Column(Modifier.weight(1f)) {
-            Label(name, Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, 2)
+            Label(name, Modifier.semantics { heading() }, 21, colors.title, FontWeight.Bold, 2)
             val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
             Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
         }
     }
-    if (head.optString("text").isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "About this channel") { desk.sheet = Sheets.ChannelAbout(head) }.padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Label(head.optString("text").trim(), Modifier.weight(1f), 14, colors.body, lines = 2)
+    val words = head.optString("text").trim().lineSequence().firstOrNull().orEmpty()
+    val links = listOf(head.optString("link"), head.optString("links")).filter(String::isNotEmpty).joinToString(" ")
+    if (words.isNotEmpty() || links.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "About this channel") { desk.sheet = Sheets.ChannelAbout(head) }.padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            if (words.isNotEmpty()) Label(words, size = 14, color = colors.body, lines = if (links.isEmpty()) 2 else 1)
+            if (links.isNotEmpty()) Label(links, size = 14, color = colors.body, lines = 1)
+        }
         Icon(Glyph.FORWARD, Modifier.padding(start = 12.dp), muted, 16.dp)
     }
     val channel = head.optString("id")
-    if (channel.isNotEmpty() && head.optBoolean("subscribable")) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), page.path, name)
+    // A guest gets no button from YouTube. This one says what signing in is for.
+    val follows = channel.isNotEmpty() && (head.optBoolean("subscribable") || desk.live.guest && !desk.live.person.privateViewing)
+    if (follows || head.optBoolean("join")) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
+        if (follows) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.weight(1f), page.path, name)
+        if (head.optBoolean("join")) Action("Join", Modifier.weight(1f)) { desk.app.website(page.path, "Membership") }
+    }
 }
 
 /** Subscribe, or what can be changed once subscribed. [page] is the channel's page, when that is what is open. */

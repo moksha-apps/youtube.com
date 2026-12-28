@@ -61,13 +61,39 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), Corner) } }
     if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, if (discussion == null) null else open) }
     post.video?.let { VideoRow(desk, it) }
-    // Reactions and votes belong to the post's own page, so the whole line leads there.
-    FlowRow(Modifier.fillMaxWidth().then(if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = discussion.label, onClick = open)).padding(horizontal = 6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    // The post opens here with its comments. Reactions wait on YouTube's own page.
+    FlowRow(Modifier.fillMaxWidth().then(if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post") { desk.open(Place.Page(discussion.path, "Post")) }).padding(horizontal = 6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Fact(Glyph.LIKE, post.likes, "likes", post.vote == "like")
         Fact(Glyph.DISLIKE, "", "", post.vote == "dislike")
         if (post.comments.isNotEmpty()) Fact(Glyph.COMMENT, post.comments, "comments")
         if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 8.dp), 12.5f, muted)
     }
+}
+
+/** A post at the top of its own page, with all of its words. */
+@Composable
+internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Avatar(post.by.avatar, post.by.name, 38.dp)
+        Column(Modifier.padding(start = 11.dp)) {
+            Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(post.age + if (post.members) " · Members only" else "", size = 12.5f, color = muted)
+        }
+    }
+    if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.padding(horizontal = Gutter, vertical = 4.dp), 15)
+    if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).aspectRatio(1f), Corner, fit = true)
+    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(vertical = 8.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), Corner) } }
+    val original = { desk.app.website("/post/${post.id}", "Post") }
+    if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, original) }
+    post.video?.let { VideoRow(desk, it) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Like or dislike on YouTube", onClick = original)) {
+            Fact(Glyph.LIKE, post.likes, "likes", post.vote == "like")
+            Fact(Glyph.DISLIKE, "", "", post.vote == "dislike")
+        }
+        Action("Share", tone = Tone.PLAIN, icon = Glyph.SHARE, small = true) { desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
+    }
+    Divider()
 }
 
 /** One answer of a poll. Its share fills the box from the start edge. */
