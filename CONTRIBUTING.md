@@ -22,6 +22,6 @@ For a docs change, check the links and commands you touched. Review `git diff --
 
 ## Share the result
 
-Use one focused commit per change, for example `docs/(setup): explain the local check`. Push the task branch and open a pull request against `develop`. Describe what changed, how to reproduce it and what you verified. Put deferred work in [TODO.md](TODO.md) with an observable completion condition.
+Follow the [applet commit guidance](AGENTS.md) for each focused change. Explain the previous behavior, the reason for the change and how it works now in the commit body. When sharing a task branch, open a pull request against `develop`. Describe what changed, how to reproduce it and what you verified. Put deferred work in [TODO.md](TODO.md) with an observable completion condition.
 
 Leave `main` to the maintainers. A direct change on `develop` needs a specific maintainer request and a clean, current checkout. If a push is refused, stop and report it. Never force-push.
