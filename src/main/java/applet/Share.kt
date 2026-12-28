@@ -27,6 +27,8 @@ internal fun shareTime(value: String, duration: Long): Long? {
     return seconds.takeIf { it in 0 until duration }
 }
 
+internal data class Clip(val id: String, val title: String, val start: Long, val end: Long)
+
 internal fun passage(id: String, title: String, start: Long, length: Long, duration: Long): String? {
     if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank() || title.length > 100 ||
         title.any(Char::isISOControl) || length !in 1..60 || start < 0 || duration <= start || length > duration - start) return null
@@ -65,6 +67,14 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
         Label("Enter seconds, m:ss or h:mm:ss before ${clock(sheet.duration.toDouble())}.",
             Modifier.padding(horizontal = Gutter), 14, colors.error)
     }
+    desk.player.clip?.takeIf { it.id == id && it.end <= sheet.duration }?.let { clip ->
+        Line(Glyph.CLOCK, "Last preview · ${clip.title}", "Load the name and times for this video") {
+            time = clock(clip.start.toDouble())
+            length = (clip.end - clip.start).toString()
+            title = clip.title
+            named = true
+        }
+    }
     Line(Glyph.CLOCK, "Name a passage", on = named) { named = !named }
     if (named) {
         ShareField("Name", title, 100) { title = it }
@@ -77,7 +87,14 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
             text == null -> "Give this passage a name"
             else -> "The link starts at ${clock(start.toDouble())}. The message includes the end time. Playback continues past it."
         }
-        Line(Glyph.SHARE, "Share passage", detail, enabled = text != null) { if (text != null) share(text, title.trim()) }
+        Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Play this range without publishing. Reopen Share to use it again.",
+            enabled = text != null) {
+            if (start != null && text != null && current()) {
+                desk.sheet = null
+                desk.player.preview(Clip(id, title.trim(), start, start + seconds))
+            }
+        }
+        Line(Glyph.SHARE, "Share passage", if (text == null) "" else detail, enabled = text != null) { if (text != null) share(text, title.trim()) }
         if (!desk.live.guest && !desk.live.person.privateViewing) {
             Line(Glyph.WEB, "Open video on YouTube", "To publish a clip, use Clip there if available. Enter the name and times again.", enabled = start != null) {
                 if (current() && start != null) {

@@ -192,6 +192,9 @@ function report(soon = true) {
   if (wanted && !wanted.id && arrived && isShort() && current()) want({ ...wanted, id: current()!, path: `/shorts/${current()}` });
   persist();
   const now = snapshot();
+  if (previewMedia && (previewMedia.media !== video() || previewMedia.id !== now.id || now.ad || now.live))
+    cancelPreview?.();
+  if (previewMedia && now.state === 'ended') now.previewEnded = true;
   if (now.state === 'playing') warm = true;
   // Without a tap in its own page YouTube starts a video without sound. The tap was in the app, however long ago.
   if (now.id && now.id !== heard) {
@@ -296,7 +299,57 @@ const press = (label: string) => {
   return { done: true };
 };
 
+// A preview belongs to the current media element. Use its playback position, not
+// elapsed wall time, so a stall or a different playback speed cannot shorten it.
+let previewMedia: { media: HTMLVideoElement; id: string } | undefined;
+let cancelPreview: (() => void) | undefined;
+
+function preview({ id, start, end }: { id: string; start: number; end: number }) {
+  const player = site(), media = video();
+  if (!isPlayer() || !player || !media || !isVideo(id) || current() !== id || isShort() ||
+      !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
+      end - start > 60 || !Number.isFinite(media.duration) || end > media.duration) return { done: false };
+  function matches() {
+    const data = ask(() => player!.getVideoData(), null);
+    return site() === player && video() === media && current() === id && data?.video_id === id &&
+      data.isLive !== true && !player!.classList.contains('ad-showing');
+  }
+  if (!matches() || ![1, 2, 0].includes(player.getPlayerState())) return { done: false };
+  cancelPreview?.();
+  want(null);
+  function stop() {
+    if (cancelPreview !== stop) return;
+    cancelPreview = undefined;
+    previewMedia = undefined;
+    media!.removeEventListener('timeupdate', check);
+    media!.removeEventListener('ended', stop);
+    media!.removeEventListener('emptied', stop);
+  }
+  function check() {
+    if (cancelPreview !== stop) return;
+    if (!matches()) return stop();
+    if (!media!.seeking && media!.currentTime >= end && !media!.ended) {
+      stop();
+      player!.pauseVideo();
+    }
+  }
+  try {
+    player.seekTo(start, true);
+    cancelPreview = stop;
+    previewMedia = { media, id };
+    media.addEventListener('timeupdate', check);
+    media.addEventListener('ended', stop);
+    media.addEventListener('emptied', stop);
+    player.playVideo();
+    return done;
+  } catch {
+    stop();
+    return { done: false };
+  }
+}
+
 export const playerControls = {
+  preview,
   /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice.
    *  With `again` the page is loaded anew, for a video that did not come. */
   open: ({ path, again }: { path: string; again?: boolean }) => {
@@ -304,6 +357,7 @@ export const playerControls = {
     const to = new URL(path, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
+    cancelPreview?.();
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
     arrived = false;
@@ -316,9 +370,9 @@ export const playerControls = {
     report();
     return done;
   },
-  play: withPlayer(player => player.playVideo()),
-  pause: args => { want(null); return withPlayer(player => player.pauseVideo())(args, document); },
-  seek: withPlayer((player, { to }) => player.seekTo(Number(to), true)),
+  play: withPlayer(player => { cancelPreview?.(); player.playVideo(); }),
+  pause: args => { cancelPreview?.(); want(null); return withPlayer(player => player.pauseVideo())(args, document); },
+  seek: withPlayer((player, { to }) => { cancelPreview?.(); player.seekTo(Number(to), true); }),
   head: withPlayer(player => player.seekToLiveHead()),
   rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
@@ -358,6 +412,7 @@ export const playerControls = {
   previousShort: () => press('Previous video'),
   /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
   leave: () => {
+    cancelPreview?.();
     want(null);
     ask(() => site()?.pauseVideo(), null);
     if (current()) go('/feed/library');
@@ -367,6 +422,7 @@ export const playerControls = {
   /** Without `on` the website looks as YouTube made it. `part` is the picture's share of the window's height, `up` lifts the captions,
    *  `zoom` enlarges the picture alone. */
   dress: ({ on, part: share, up, zoom: by }: { on: boolean; part: number; up?: boolean; zoom?: number }) => {
+    if (on === false) cancelPreview?.();
     dressed = on !== false;
     raised = up === true;
     zoom = by && by >= 1 && by < 4 ? by : 1;

@@ -193,3 +193,49 @@ test('a moderation delete option alone does not identify a comment as mine', () 
   assert.ok(!row('DELETE').data.mine);
   assert.equal(row('REPORT').key, 'parent.reply');
 });
+
+test('previews pause on media time and cannot control another item', t => {
+  const id = 'AAAAAAAAAAA', calls = [];
+  const media = Object.assign(new EventTarget(), { duration: 100, currentTime: 1, seeking: false });
+  let playing = id, live = false, ad = false;
+  const player = {
+    getPlayerState: () => 1,
+    getVideoData: () => ({ video_id: playing, isLive: live }),
+    classList: { contains: () => ad },
+    seekTo: at => { media.currentTime = at; calls.push(at); },
+    playVideo: () => calls.push('play'),
+    pauseVideo: () => calls.push('pause'),
+  };
+  globalThis.location = new URL('https://example.invalid/watch?v=' + id + '#player');
+  globalThis.document = { querySelector: selector => selector === '#movie_player' ? player : media };
+  t.after(() => { delete globalThis.location; delete globalThis.document; });
+  const preview = (start = 15, end = 25) => playerControls.preview({ id, start, end }).done;
+  const tick = at => { media.currentTime = at; media.dispatchEvent(new Event('timeupdate')); };
+  for (const [a, b] of [[-1, 2], [4, 4], [8, 69], [99, 101], [8, NaN], [2.5, 4]]) assert.equal(preview(a, b), false);
+  ad = true;
+  assert.equal(preview(), false);
+  ad = false;
+  live = true;
+  assert.equal(preview(), false);
+  live = false;
+  assert.equal(preview(), true);
+  tick(24.95);
+  assert.deepEqual(calls, [15, 'play']);
+  tick(25);
+  tick(30);
+  assert.deepEqual(calls, [15, 'play', 'pause']);
+  calls.length = 0;
+  assert.equal(preview(), true);
+  assert.equal(preview(3, 63), true);
+  tick(25);
+  playing = 'BBBBBBBBBBB';
+  tick(63);
+  assert.equal(preview(), false);
+  playing = id;
+  tick(64);
+  assert.deepEqual(calls, [15, 'play', 3, 'play']);
+  assert.equal(preview(), true);
+  ad = true;
+  tick(26);
+  assert.equal(calls.at(-1), 'play');
+});

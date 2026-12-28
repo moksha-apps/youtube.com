@@ -306,7 +306,7 @@ class Player(private val desk: Desk) {
         // The clock of a page that is gone has stopped.
         val at = if (next == id && now.id == next && !now.live && !now.ad && now.state != "ended" && !path.startsWith("/shorts/")) if (cut) now.time else now.time() else 0.0
         if (anew && at > 5) resume = next to at else if (resume?.first != next) resume = null
-        if (next != id) repeatVideo = false
+        if (next != id) { repeatVideo = false; clip = null }
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
@@ -374,6 +374,32 @@ class Player(private val desk: Desk) {
         now = now.copy(time = at, at = SystemClock.elapsedRealtime())
         tell("seek", "to" to at)
     }
+
+    internal var clip by mutableStateOf<Clip?>(null)
+        private set
+
+    internal fun preview(selection: Clip) {
+        if (!desk.app.foreground || asleep || away || live.website || desk.app.desk !== desk || stage != Stage.WATCH ||
+            now.ad || now.live || now.id != selection.id || id != selection.id || starting?.isActive == true) {
+            desk.app.tell("Wait for this video to be ready")
+            return
+        }
+        counting?.cancel()
+        countdown = null
+        pausing?.cancel()
+        resume = null
+        desk.scope.launch {
+            if (id != selection.id || asleep || away || live.website || stage != Stage.WATCH ||
+                !desk.app.foreground || desk.app.desk !== desk) return@launch
+            val result = desk.around.tell("preview", args("id" to selection.id, "start" to selection.start, "end" to selection.end))
+            if (desk.app.desk !== desk || id != selection.id || stage == Stage.HIDDEN) return@launch
+            if (result?.optBoolean("done") == true) {
+                clip = selection
+                desk.app.tell("Preview requested · ${selection.title}")
+            } else desk.app.tell("Couldn’t start this preview")
+        }
+    }
+
     fun step(seconds: Int) = seek(now.time() + seconds)
     fun edge() = tell("head")
     fun rate(to: Double, keep: Boolean = true) { tell("rate", "to" to to); if (keep) desk.prefs.rate = "$to" }
@@ -456,7 +482,7 @@ class Player(private val desk: Desk) {
         if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) {
             if (now.live) { panel = Panel.NONE; problem = "This live stream has ended" }
-            else ended()
+            else if (!it.optBoolean("previewEnded")) ended()
         }
     }
 
@@ -468,6 +494,7 @@ class Player(private val desk: Desk) {
         counting?.cancel()
         countdown = null
         val list = Regex("[?&]list=([\\w-]+)").find(path)?.value?.drop(1)
+        clip = null
         id = now.id
         path = "/watch?v=$id" + if (list != null) "&$list" else ""
         seed = null; thread = null; problem = ""; dressedFor = ""; resume = null
@@ -600,6 +627,7 @@ class Player(private val desk: Desk) {
         starting?.cancel(); counting?.cancel(); sleeping?.cancel(); pausing?.cancel()
         countdown = null; sleep = 0; full = false
         stage = Stage.HIDDEN
+        clip = null
         id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null
         queue.clear()
         previous.clear()
