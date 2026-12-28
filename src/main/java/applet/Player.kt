@@ -204,8 +204,8 @@ class Player(private val desk: Desk) {
     var gone by mutableStateOf("")
         private set
 
-    /** Leaving the app keeps the video in a small window. YouTube pauses any other video there, which would leave a still picture. */
-    val floats by derivedStateOf { desk.prefs.picture && stage == Stage.WATCH && now.id == id && now.playing && !now.live && now.floats }
+    /** Leaving the app keeps the video in a small window. The website in front needs none, and YouTube pauses any other video there, which would leave a still picture. */
+    val floats by derivedStateOf { desk.prefs.picture && !away && !live.website && stage == Stage.WATCH && now.id == id && now.playing && !now.live && now.floats }
 
     /** Each swipe waits anew, since it takes the last one's message away. */
     private var swipes by mutableIntStateOf(0)
