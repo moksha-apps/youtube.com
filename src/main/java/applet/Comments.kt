@@ -1,0 +1,247 @@
+package applet
+
+import androidx.compose.animation.*
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.*
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+// What people wrote under the open video. The same list serves the watch page and the sheet over a Short.
+
+/** The name of what covers the page under the picture, and the way out of it. */
+@Composable
+internal fun PanelHead(title: String, back: (() -> Unit)? = null, more: @Composable RowScope.() -> Unit = {}, close: () -> Unit) = Column {
+    Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(start = if (back == null) Gutter else 4.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (back != null) IconButton(Glyph.BACK, "Back", action = back)
+        Label(title, Modifier.weight(1f).semantics { heading() }, 18, colors.title, FontWeight.Bold, 1)
+        more()
+        IconButton(Glyph.CLOSE, "Close", action = close)
+    }
+    Divider()
+}
+
+/** The comments, and the replies to one of them, which slide over the list and leave it where it was. */
+@Composable
+internal fun Comments(desk: Desk, modifier: Modifier, close: () -> Unit) {
+    val player = desk.player
+    val id = player.id
+    val list = remember(id) { desk.around.list("comments:$id") }
+    val state = remember(id) { LazyListState() }
+    val still = LocalReducedMotion.current
+    AnimatedContent(player.thread, modifier, transitionSpec = {
+        val deeper = targetState != null
+        if (still) EnterTransition.None togetherWith ExitTransition.None using null
+        else (slideInHorizontally(if (deeper) Motion.page() else Motion.pageOut()) { if (deeper) it / 4 else -it / 12 } + fadeIn(Motion.quick()) togetherWith
+            slideOutHorizontally(if (deeper) Motion.page() else Motion.pageOut()) { if (deeper) -it / 12 else it / 4 } + fadeOut(Motion.quickOut())) using null
+    }, contentKey = { it?.key }, label = "thread") { thread ->
+        Column(Modifier.fillMaxSize()) {
+            if (thread != null) Replies(desk, thread, close) else Everything(desk, id, list, state, close)
+        }
+    }
+}
+
+@Composable
+private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state: LazyListState, close: () -> Unit) {
+    val player = desk.player
+    val closed = player.about.value?.optString("closed").orEmpty()
+    val header = remember(id) { desk.around.info("comments:$id") }.value
+    val sorts = remember(header) { header?.optJSONArray("sorts").objects().map { it.optString("title") to it.optBoolean("on") }.filter { it.first.isNotBlank() } }
+    val held by desk.live.playing.held.collectAsState()
+    LaunchedEffect(id, held) { if (closed.isEmpty() && !list.known) desk.around.ask(list, "comments", args("id" to id)) }
+    LaunchedEffect(id) {
+        snapshotFlow { state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 } && list.known && list.more && !list.loading && list.problem.isEmpty() }
+            .collect { if (it) desk.around.ask(list, "moreComments", args("id" to id)) }
+    }
+    PanelHead("Comments", more = {
+        if (closed.isEmpty() && sorts.size > 1) IconButton(Glyph.SORT, "Sort by") {
+            val over = desk.sheet
+            desk.sheet = Sheets.Option("Sort by", sorts.map { it.first to it.first }, sorts.find { it.second }?.first.orEmpty(), SORTS) { title ->
+                desk.sheet = over
+                desk.scope.launch {
+                    state.scrollToItem(0)
+                    val response = desk.around.tell("sortComments", args("id" to id, "title" to title))
+                    if (response?.optBoolean("done") != true && player.id == id)
+                        desk.app.tell("YouTube did not change the order", "Open page") { if (player.id == id) desk.app.website(player.path, "Comments") }
+                }
+            }
+        }
+    }, close = close)
+    if (closed.isNotEmpty()) return Blank("Comments are turned off", closed.takeUnless { it.startsWith("Comments are turned off", true) } ?: "The channel has closed comments on this video.", Art.STILL)
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, PaddingValues(vertical = 4.dp)) {
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
+        if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
+        else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }
+        else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+    }
+    WriteBar(desk, id, null)
+}
+
+private val SORTS = mapOf("Top comments" to "Popular and featured", "Top" to "Popular and featured", "Timed" to "Follows the moment you are watching")
+
+@Composable
+private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) {
+    val video = desk.player.id
+    val list = remember(video, thread.key) { desk.around.list("replies:$video:${thread.key}") }
+    fun load() {
+        if (desk.player.id == video && desk.player.thread?.key == thread.key) desk.around.ask(list, "replies", args("id" to thread.key, "video" to video))
+    }
+    LaunchedEffect(video, thread.key) { if (!list.known) load() }
+    PanelHead("Replies", { desk.player.thread = null }) { desk.player.thread = null; close() }
+    LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
+        item("thread") { CommentRow(desk, thread, video = video, whole = true); Divider(Modifier.padding(top = 4.dp)) }
+        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = video) }
+        if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false) { load() } }
+        else if (list.rows.isEmpty() && !list.more) item("empty") { Label("No replies yet.", Modifier.padding(horizontal = 56.dp, vertical = 16.dp), color = muted) }
+        else if (list.more) item("more") { if (list.loading) Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } else Action("Show more replies", Modifier.padding(start = 48.dp), Tone.PLAIN, icon = Glyph.DOWN) { load() } }
+    }
+    WriteBar(desk, video, thread)
+}
+
+/** The place to write rests at the bottom. What is written is posted on YouTube's own page. */
+@Composable
+private fun WriteBar(desk: Desk, video: String, to: Comment?) {
+    if (desk.live.person.privateViewing || commentPath(video) == null) return Spacer(Modifier.height(px(LocalFrame.current.bottom)))
+    val guest = desk.live.guest
+    Column(Modifier.fillMaxWidth().background(card)) {
+        Divider()
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 9.dp, bottom = 9.dp + if (desk.player.stage == Stage.SHORTS) 0.dp else px(LocalFrame.current.bottom)), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Face(desk.live.person, size = 30.dp)
+            Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(Corner).background(paper).border(1.dp, colors.edge, Corner).clickable(role = Role.Button) {
+                when { guest -> desk.app.add(); to == null -> desk.sheet = Sheets.Draft(video); else -> desk.sheet = Sheets.Draft(video, to.key, to.by.name) }
+            }.padding(horizontal = 12.dp, vertical = 8.dp), Alignment.CenterStart) { Label(if (guest) "Sign in to comment" else if (to == null) "Add a comment" else "Add a reply", color = muted, lines = 1) }
+        }
+    }
+}
+
+@Composable
+internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", whole: Boolean = child, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 56.dp else Gutter, end = 4.dp, top = 8.dp)) {
+    val comment = it
+    val reachable = comment.key.isNotEmpty() && commentPath(video, comment.key) != null
+    Avatar(it.by.avatar, it.by.name, if (child) 26.dp else 34.dp, Modifier.padding(top = 3.dp).clip(if (it.owner) Corner else CircleShape).clickable(role = Role.Button) { desk.follow(it.by.path, it.by.name) }, people = !it.owner, label = "Open ${it.by.name}")
+    Column(Modifier.weight(1f).padding(start = 12.dp)) {
+        if (it.pinned.isNotEmpty()) Row(Modifier.padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 5.dp), 12, muted, lines = 1) }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(accent, Corner).padding(horizontal = 6.dp, vertical = 1.dp) else Modifier), 13, if (it.owner) onAccent else colors.title, FontWeight.Bold, 1)
+            if (it.by.verified) Icon(Glyph.CHECK, Modifier.padding(start = 4.dp).semantics { contentDescription = "Verified" }, muted, 13.dp)
+            Label(it.age, Modifier.padding(start = 5.dp), 12.5f, muted, lines = 1)
+        }
+        var all by remember { mutableStateOf(whole) }
+        Linked(desk, it.body, Modifier.fillMaxWidth().clickable(enabled = !all, onClickLabel = "Read all") { all = true }.animateContentSize(Motion.quick()).padding(top = 3.dp), 15, if (all) Int.MAX_VALUE else 5)
+        Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
+            val liked = it.vote == "like"
+            Row(Modifier.widthIn(min = 62.dp).semantics(mergeDescendants = true) { contentDescription = "${it.likes.ifEmpty { "0" }} likes" }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
+                Label(it.likes, Modifier.padding(start = 6.dp), 13, muted)
+            }
+            if (reachable && !desk.live.person.privateViewing) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) {
+                if (desk.live.guest) desk.app.add() else if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
+            }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }
+            if (it.hearted) Icon(Glyph.HEART, Modifier.padding(start = 8.dp).semantics { contentDescription = "The channel liked this" }, colors.error, 16.dp, colors.error)
+        }
+        if (it.replies > 0 && open != null) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.DOWN, color = link, size = 16.dp)
+            Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", Modifier.padding(start = 6.dp), 14, link, FontWeight.Bold)
+        }
+    }
+    if (reachable) IconButton(Glyph.MORE, "More about this comment", color = muted, size = 20.dp) { if (desk.player.id == video) desk.sheet = Sheets.CommentOptions(video, comment) }
+}
+
+@Composable
+private fun CommentBones() = Loading { repeat(6) { Row(Modifier.padding(horizontal = Gutter, vertical = 12.dp)) { BoneShape(34.dp, 34.dp, shape = CircleShape); Column(Modifier.padding(start = 12.dp)) { Bone(.35f, size = 12); Bone(.95f, size = 15); Bone(.6f, size = 15) } } } }
+
+@Composable
+internal fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
+    val comment = options.comment
+    val video = options.video
+    val path = commentPath(video, comment.key)
+    val main by desk.live.main.held.collectAsState()
+    val playing by desk.live.playing.held.collectAsState()
+    fun current() = desk.app.desk === desk && !desk.app.checking && video == desk.player.id &&
+        desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner
+    if (path == null || comment.key.isEmpty() || main?.owner != desk.owner || playing?.owner != desk.owner || !current()) {
+        SheetTitle("This comment is not available", "Return to this video to try again.")
+        return
+    }
+    fun act(what: () -> Unit) { if (current()) { desk.sheet = null; what() } }
+    SheetTitle("Comment by ${comment.by.name}")
+    if (comment.body.text.isNotEmpty()) Line(Glyph.COPY, "Copy text") { act { desk.copy("Comment", comment.body.text, "Copied") } }
+    if (comment.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { act { desk.follow(comment.by.path, comment.by.name) } }
+    Line(Glyph.LINK, "Share link") { act { desk.send("https://www.youtube.com$path", "YouTube comment") } }
+    if (desk.live.person.privateViewing) return
+    Line(Glyph.WEB, "Like, dislike or translate", "Opens the original page") { act { desk.app.website(path, "Comment") } }
+    if (comment.mine && !desk.live.guest) Line(Glyph.EDIT, "Edit or delete", "Opens the original page") { act { desk.app.website(path, "Comment") } }
+    else Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { act { desk.app.website(path, "Comment") } }
+}
+
+/** An encrypted draft stays on this profile until edited or explicitly discarded.
+ * The person chooses when to copy it and posts on YouTube's visible page. */
+@Composable
+internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
+    val primary by desk.live.main.held.collectAsState()
+    val playing by desk.live.playing.held.collectAsState()
+    val path = commentPath(draft.video, draft.parent)
+    if (desk.live.guest || path == null || primary?.owner != desk.owner || playing?.owner != desk.owner ||
+        desk.app.checking || desk.player.id != draft.video || desk.app.desk !== desk) {
+        SheetTitle("Draft unavailable", "Return to this video with the same account.")
+        return
+    }
+    val key = remember(draft) { draftKey(draft.video, draft.parent) }
+    var text by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
+    var dirty by remember(key) { mutableStateOf(false) }
+    var failed by remember(key) { mutableStateOf(false) }
+    var discard by remember(key) { mutableStateOf(false) }
+    fun save() {
+        if (dirty && desk.app.desk === desk) {
+            failed = !desk.prefs.saveDraft(key, text)
+            dirty = failed
+        }
+    }
+    LaunchedEffect(key, text) { delay(350); save() }
+    DisposableEffect(key) { onDispose { save() } }
+    val reply = draft.parent.isNotEmpty()
+    fun post() {
+        if (desk.live.main.held.value?.owner != desk.owner || desk.live.playing.held.value?.owner != desk.owner ||
+            desk.player.id != draft.video || desk.app.desk !== desk || desk.app.checking) return
+        save()
+        if (failed || !desk.copy("Draft", text, "")) return
+        desk.sheet = null
+        desk.app.website(path, if (reply) "Reply" else "Comment")
+    }
+    Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        Face(desk.live.person, size = 28.dp)
+        Label(if (reply) "Replying to ${draft.author}" else "Commenting as ${desk.live.person.name}", Modifier.padding(start = 10.dp), 14, muted, lines = 1)
+    }
+    Column(Modifier.padding(horizontal = Gutter)) {
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+        Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
+        Field(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } }, if (reply) "Write a reply" else "Write a comment",
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", lines = 9, high = 88.dp)
+        Label(if (failed) "This draft could not be saved." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
+            Modifier.padding(vertical = 8.dp), 13, if (failed) colors.error else muted)
+        if (discard) {
+            Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Keep") { discard = false }
+                Action("Discard", tone = Tone.DANGER) { text = ""; dirty = true; save(); if (!failed) desk.sheet = null }
+            }
+        } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
+            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { text = (text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " "; dirty = true }
+            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty()) { discard = true }
+            Spacer(Modifier.weight(1f))
+            Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank(), action = ::post)
+        }
+    }
+}

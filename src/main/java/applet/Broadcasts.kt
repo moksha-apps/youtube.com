@@ -1,0 +1,118 @@
+package applet
+
+import android.content.Intent
+import android.provider.CalendarContract
+import androidx.compose.foundation.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+
+// What is known about a live stream or a premiere before, while and after it is on.
+
+internal fun broadcastLabel(event: Broadcast, seconds: Long): String = when {
+    event.status == "ended" -> "Live stream ended"
+    event.status == "live" -> "Live on YouTube"
+    event.status == "unknown" -> "Broadcast status unavailable"
+    event.startsAt <= 0 -> "Waiting for the broadcast"
+    event.startsAt <= seconds -> "Scheduled start time passed · Waiting for an update"
+    else -> "Starts in " + clock((event.startsAt - seconds).toDouble())
+}
+
+internal fun broadcastFor(id: String, now: Now, seed: Video?): Broadcast? {
+    if (id.isEmpty() || now.ad || now.playing || now.short || now.id.isNotEmpty() && now.id != id) return null
+    val listed = seed?.takeIf { it.id == id }
+    val evidence = now.broadcast?.takeIf { now.id == id }
+    return when {
+        evidence?.status == "ended" -> evidence
+        now.state == "ended" && (now.live || evidence?.status == "live") -> Broadcast("unknown")
+        evidence?.status == "waiting" && evidence.startsAt == 0L && listed?.upcoming == true -> Broadcast("waiting", listed.startsAt)
+        evidence != null -> evidence
+        now.live && now.id == id -> Broadcast("live")
+        listed?.upcoming == true -> Broadcast("waiting", listed.startsAt)
+        listed?.live == true -> Broadcast("unknown")
+        else -> null
+    }
+}
+
+@Composable
+internal fun BroadcastStatus(desk: Desk) {
+    val player = desk.player
+    val id = player.id
+    if (player.stage != Stage.WATCH) return
+    val seed = player.seed?.takeIf { it.id == id }
+    val observed = broadcastFor(id, player.now, seed) ?: return
+    val held by desk.live.playing.held.collectAsState()
+    var checked by remember(held, observed) { mutableStateOf<Broadcast?>(null) }
+    var refreshing by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+    val event = checked ?: observed
+    val seconds by produceState(System.currentTimeMillis() / 1000, event, desk.app.foreground) {
+        while (true) {
+            value = System.currentTimeMillis() / 1000
+            if (!desk.app.foreground || event.startsAt <= value) break
+            delay(1000)
+        }
+    }
+    val proof = held
+    fun valid() = desk.app.desk === desk && desk.app.foreground && !desk.app.checking && !desk.live.website &&
+        !player.away && player.stage == Stage.WATCH && player.id == id && player.now.id == id &&
+        player.now.state != "buffering" && proof?.owner == desk.owner &&
+        desk.live.playing.held.value === proof && broadcastFor(id, player.now, player.seed) == observed
+    fun refresh() {
+        if (!valid() || refreshing) return
+        refreshing = true
+        scope.launch {
+            try {
+                val reply = withTimeoutOrNull(12_000) { desk.around.tell("refreshBroadcast", args("id" to id)) }
+                if (!valid()) return@launch
+                val result = reply?.takeIf { it.optString("id") == id }?.broadcast()
+                if (result != null) checked = result
+                desk.app.tell(if (result == null) "Could not confirm the broadcast status" else "Broadcast status updated")
+            } finally { refreshing = false }
+        }
+    }
+    val start = if (event.status == "waiting" && seed != null && !desk.live.person.privateViewing) scheduledMillis(id, event.startsAt, seconds * 1000) else null
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+        Divider()
+        Row(Modifier.fillMaxWidth().background(colors.cream).heightIn(min = 52.dp).padding(start = Gutter, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Label(broadcastLabel(event, seconds), Modifier.weight(1f).padding(vertical = 8.dp), 14, onSurfaceAccent, FontWeight.Medium)
+            Action(if (refreshing) "Checking…" else "Refresh", tone = Tone.PLAIN, small = true,
+                enabled = !refreshing && held?.owner == desk.owner && player.now.id == id && player.now.state != "buffering", action = ::refresh)
+        }
+        Divider()
+        if (start != null && seed != null) {
+            val local = remember(start) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(start)) }
+            Line(Glyph.BELL, "Notify me", "$local · Adds it to your calendar, where you choose a reminder") {
+                if (player.id == id) desk.calendar(seed.copy(upcoming = true, startsAt = event.startsAt))
+            }
+        }
+    }
+}
+
+internal fun scheduledMillis(id: String, seconds: Long, now: Long = System.currentTimeMillis()): Long? {
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{11}")) || seconds !in 1..253402300799L) return null
+    return (seconds * 1000L).takeIf { it > now }
+}
+
+/** Only the calendar editor can save an event. No permission to read or write calendars is needed. */
+internal fun Desk.calendar(video: Video) {
+    if (app.desk !== this || live.person.privateViewing || !video.upcoming) return
+    val start = scheduledMillis(video.id, video.startsAt) ?: return app.tell("Check the start time on YouTube")
+    val editor = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+        .putExtra(CalendarContract.Events.TITLE, video.title.take(300).ifBlank { "YouTube" })
+        .putExtra(CalendarContract.Events.DESCRIPTION, "https://www.youtube.com/watch?v=" + video.id)
+    try {
+        app.activity.startActivity(editor)
+    } catch (_: android.content.ActivityNotFoundException) {
+        app.tell("No calendar app is available")
+    } catch (_: SecurityException) {
+        app.tell("This device could not open the calendar")
+    }
+}

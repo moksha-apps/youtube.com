@@ -66,7 +66,7 @@ internal fun TopBar(desk: Desk, place: Place) {
         when (place) {
             is Place.Page -> if (root) PageBar(if (night) "Incognito" else place.title.ifEmpty { "YouTube" }, night = night) { RootActions(desk, night, place) } else InnerBar(desk, place)
             is Place.Arrange -> PageBar("Arrange playback", back = back)
-            is Place.Settings -> PageBar("Settings", back = back)
+            is Place.Settings -> PageBar(place.part.title, back = back)
             is Place.People -> PageBar("Accounts", back = back)
             is Place.Search -> Unit
         }

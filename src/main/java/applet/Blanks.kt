@@ -58,7 +58,9 @@ private fun DrawScope.draw(art: Art, tones: List<Color>) {
             drawCircle(tones[3], 18f, Offset(148f, 124f))
         }
         Art.DUNES -> {
-            drawCircle(tones[0], 24f, Offset(128f, 62f), .9f)
+            // A wide field stretches everything, and the sun has to stay round.
+            val wide = size.width / size.height
+            drawOval(tones[0], Offset(128 - 24 / wide, 38f), Size(48 / wide, 48f), .9f)
             for ((i, y) in listOf(100f, 124f, 148f, 170f).withIndex()) {
                 val lift = if (i % 2 == 0) 22f else -18f
                 drawPath(Path().apply {
@@ -87,7 +89,7 @@ fun Blank(title: String, detail: String = "", art: Art? = Art.ARCH, actions: @Co
         if (art != null) Artwork(art, Modifier.padding(bottom = 20.dp).size(120.dp))
         Label(title, Modifier.semantics { heading() }, 23, colors.title, FontWeight.Bold)
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), color = muted)
-        FlowRow(Modifier.padding(top = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
+        FlowRow(Modifier.padding(top = 18.dp), Arrangement.spacedBy(10.dp), Arrangement.spacedBy(10.dp)) { actions() }
     }
 }
 

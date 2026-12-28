@@ -1,6 +1,5 @@
 package applet
 
-import computer.nirvana.moksha.runtime.MokshaSettings
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -109,106 +108,6 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
 }
 
 @Composable
-private fun Paper(room: PaddingValues, content: @Composable ColumnScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.TopCenter) {
-    Column(Modifier.widthIn(max = 640.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(room), content = content)
-}
-
-@Composable
-fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settings, room: PaddingValues) = Paper(room) {
-    val app = desk.app
-    val prefs = desk.prefs
-    Group("Appearance") {
-        for (theme in Theme.entries) Pick(theme.title, app.theme == theme) { app.theme = theme }
-    }
-    Group("Playback") {
-        if (android.os.Build.VERSION.SDK_INT >= 28) ChoiceLine(desk, "Muted Home previews", prefs.previews, listOf("Off", "Wi-Fi only", "Always"), "") { prefs.previews = it }
-        ChoiceLine(desk, "Double-tap to seek", prefs.skip, listOf("5", "10", "15", "20", "30", "60"), " seconds") { prefs.skip = it }
-        ChoiceLine(desk, "Hold speed", prefs.holdSpeed, listOf("0", "1.5", "2"), "×") { prefs.holdSpeed = it }
-        ChoiceLine(desk, "Hide controls after", prefs.timeout, listOf("0", "3", "5", "10", "30"), " seconds") { prefs.timeout = it }
-        Line(null, "Mini player", "Keep playing when you leave the watch page", prefs.mini) { prefs.mini = !prefs.mini }
-        Line(null, "Play the next video", "Starts it five seconds after the end", prefs.autoplay) { prefs.autoplay = !prefs.autoplay }
-        Line(null, "Picture in picture", "Keeps a video in a small window when you leave, if YouTube allows that for your account", prefs.picture) { prefs.picture = !prefs.picture }
-        Line(null, "Captions", "Turns them on when a video has them", prefs.captions) { prefs.captions = !prefs.captions }
-        CaptionStyle(desk)
-        Line(null, "Quality on Wi-Fi", QUALITIES.find { it.first == prefs.quality }?.second ?: "Automatic") {
-            desk.sheet = Sheets.Option("Quality on Wi-Fi", QUALITIES, prefs.quality) { prefs.quality = it }
-        }
-        Line(null, "Quality on mobile data", QUALITIES.find { it.first == prefs.mobileQuality }?.second ?: "Automatic", enabled = !prefs.dataSaver) {
-            desk.sheet = Sheets.Option("Quality on mobile data", QUALITIES, prefs.mobileQuality) { prefs.mobileQuality = it }
-        }
-        Line(null, "Data saver", "Request 240p on mobile data when a video starts", prefs.dataSaver) { prefs.dataSaver = !prefs.dataSaver }
-    }
-    Group("Time management") {
-        Label("Today on this profile · ${clock(prefs.todaySeconds.toDouble())} watched, including ${clock(prefs.shortsSeconds.toDouble())} of Shorts",
-            Modifier.padding(Gutter, 12.dp), 14, muted)
-        Line(Glyph.CLOCK, "Bedtime reminder", prefs.bedtime.ifEmpty { "Off" }) {
-            val start = runCatching { java.time.LocalTime.parse(prefs.bedtime) }.getOrNull() ?: java.time.LocalTime.of(22, 0)
-            android.app.TimePickerDialog(app.activity, { _, hour, minute ->
-                if (app.desk === desk) prefs.bedtime = java.time.LocalTime.of(hour, minute).toString()
-            }, start.hour, start.minute, android.text.format.DateFormat.is24HourFormat(app.activity)).show()
-        }
-        if (prefs.bedtime.isNotEmpty()) Line(null, "Turn off bedtime reminder") { prefs.bedtime = "" }
-        ChoiceLine(desk, "Daily Shorts limit", prefs.limitMinutes, listOf("0", "5", "10", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.limitMinutes = it }
-        ChoiceLine(desk, "Remind me to take a break", prefs.breakMinutes, listOf("0", "15", "30", "45", "60", "90", "120"), " minutes") { prefs.breakMinutes = it }
-    }
-    Group("Accessibility") {
-        Line(null, "Reduce motion", "Skip page, sheet and player transitions", prefs.reducedMotion) { prefs.reducedMotion = !prefs.reducedMotion }
-        Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(app.activity) }
-    }
-    Group("Shorts") {
-        Line(null, "Show Shorts", "Off takes away the Shorts tab and every row of Shorts", prefs.shorts) { prefs.shorts = !prefs.shorts }
-    }
-    Group("Account") {
-        Line(Glyph.PERSON, "Accounts on this phone") { desk.open(Place.People()) }
-        if (!desk.live.guest) {
-            DestinationLine(desk, Destination.HISTORY, Glyph.CLOCK)
-            DestinationLine(desk, Destination.COMMENT_HISTORY, Glyph.COMMENT)
-            DestinationLine(desk, Destination.SETTINGS, Glyph.SETTINGS)
-            DestinationLine(desk, Destination.CONNECTED)
-            DestinationLine(desk, Destination.REPORTS)
-            DestinationLine(desk, Destination.BILLING)
-            DestinationLine(desk, Destination.DATA)
-            DestinationLine(desk, Destination.EXPORT)
-            DestinationLine(desk, Destination.FAMILY)
-        }
-        Line(Glyph.DELETE, "Forget searches on this phone") { desk.sheet = Sheets.ClearSearches }
-    }
-    Group("Help") {
-        if (!desk.live.guest) DestinationLine(desk, Destination.FEEDBACK)
-        Line(Glyph.SETTINGS, "App info", "View version and permissions in Android settings") { app.showAppInfo() }
-        Line(Glyph.WEB, "YouTube Help", "Open the Help Center separately") { app.browse("https://support.google.com/youtube/") }
-    }
-    Label("An independent applet for Moksha. It is not made by YouTube or Google.", Modifier.padding(Gutter, 20.dp), 12, muted)
-}
-
-@Composable
-private fun CaptionStyle(desk: Desk) {
-    val prefs = desk.prefs
-    ChoiceLine(desk, "Caption size", prefs.captionSize, listOf("Small", "Default", "Large", "Extra large"), "") {
-        prefs.captionSize = it
-        if (desk.player.id.isNotEmpty()) desk.player.styleCaptions()
-    }
-    Line(null, "High contrast captions", "White text on black", prefs.contrast) {
-        prefs.contrast = !prefs.contrast
-        if (desk.player.id.isNotEmpty()) desk.player.styleCaptions()
-    }
-}
-
-@Composable
-private fun ChoiceLine(desk: Desk, title: String, selected: String, options: List<String>, unit: String, choose: (String) -> Unit) {
-    fun label(value: String) = if (value == "0") "Off" else value + unit
-    Line(null, title, label(selected)) { desk.sheet = Sheets.Option(title, options.map { it to label(it) }, selected, choose) }
-}
-
-internal val QUALITIES = listOf("" to "Automatic", "hd2160" to "2160p", "hd1440" to "1440p", "hd1080" to "1080p", "hd720" to "720p", "large" to "480p", "medium" to "360p", "small" to "240p", "tiny" to "144p")
-
-@Composable
-internal fun Pick(text: String, on: Boolean, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.RadioButton, onClick = press).semantics { selected = on }.heightIn(min = 50.dp).padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-    Column(Modifier.weight(1f)) { Label(text, color = if (enabled) ink else colors.onDisabled, weight = if (on) FontWeight.Bold else FontWeight.Normal); if (detail.isNotEmpty()) Label(detail, size = 13, color = muted) }
-    if (on) Icon(Glyph.CHECK, color = onSurfaceAccent, size = 22.dp)
-}
-
-@Composable
 fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, room: PaddingValues) = Paper(room) {
     Everyone(desk, true)
     Label("Each account has its own browser profile, lists, settings and pictures on this phone. Removing one does not change anything at Google.", Modifier.padding(horizontal = 4.dp), 13, muted)
@@ -246,7 +145,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
     when (sheet) {
         is Sheets.Option -> {
             SheetTitle(sheet.title)
-            for ((value, label) in sheet.options) Pick(label, value == sheet.selected) { sheet.choose(value); close() }
+            for ((value, label) in sheet.options) Pick(label, value == sheet.selected, sheet.details[value].orEmpty()) { close(); sheet.choose(value) }
         }
         is Sheets.Share -> ShareOptions(desk, sheet)
         Sheets.ShortDetails -> {
@@ -279,7 +178,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
         Sheets.Limit -> {
             SheetTitle("That's ${desk.prefs.limitMinutes} minutes of Shorts today", "Come back tomorrow, or change the limit in Settings.")
             Line(Glyph.HOME, "Leave Shorts") { close(); player.close(); desk.show(Tab.HOME) }
-            Line(Glyph.SETTINGS, "Time management") { close(); desk.open(Place.Settings()) }
+            Line(Glyph.SETTINGS, "Time management") { desk.settings(Part.TIME) }
         }
         is Sheets.VideoMenu -> VideoMenu(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
@@ -288,40 +187,15 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
         is Sheets.Subscription -> SubscriptionMenu(desk, sheet)
         is Sheets.PlaylistMenu -> PlaylistMenu(desk, sheet)
         Sheets.History -> HistoryMenu(desk)
-        Sheets.More -> {
-            SheetTitle("Playback")
-            Line(Glyph.SETTINGS, "Quality", player.choices.qualities.find { it.id == player.choices.quality }?.label.let { now -> if (player.selectedQuality.isNotEmpty()) now ?: "Automatic" else if (now == null || now == "Automatic") "Automatic" else "Automatic, now $now" }) { desk.sheet = Sheets.Quality }
-            Line(Glyph.PLAY, "Speed", if (player.now.rate == 1.0) "Normal" else "${player.now.rate}×", enabled = !player.now.live) { desk.sheet = Sheets.Speed }
-            Line(Glyph.CAPTIONS, "Captions", player.choices.tracks.find { it.id == player.choices.track }?.label ?: "Off", enabled = player.choices.tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
-            val choices = player.choices
-            if (choices.id == player.id && choices.audio.size > 1) Line(Glyph.PLAY, "Audio track", choices.audio.find { it.id == choices.active }?.label.orEmpty()) {
-                desk.sheet = Sheets.Option("Audio track", choices.audio.map { it.id to it.label }, choices.active) { if (player.id == choices.id) player.audio(it) }
-            }
-            if (!player.now.live) Line(Glyph.REFRESH, "Loop this video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
-            Line(Glyph.CLOCK, "Sleep timer", when { player.sleep == 0L -> "Off"; player.sleep < 0 -> "At the end of the video"; else -> "On" }) { desk.sheet = Sheets.Sleep }
-            Line(Glyph.PLAY, "Play the next video", on = desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
-        }
-        Sheets.Quality -> {
-            SheetTitle("Quality", "For this video only. Set defaults for each network in Settings.")
-            Pick("Automatic", player.selectedQuality.isEmpty()) { close(); player.quality("") }
-            for (one in player.choices.qualities) Pick(one.label, player.selectedQuality == one.id, enabled = one.playable) { close(); player.quality(one.id) }
-        }
-        Sheets.Speed -> {
-            SheetTitle("Speed")
-            for (rate in player.choices.rates.ifEmpty { listOf(1.0) }) Pick(if (rate == 1.0) "Normal" else "$rate×", player.now.rate == rate) { close(); player.rate(rate) }
-        }
-        Sheets.Captions -> {
-            SheetTitle("Captions")
-            CaptionStyle(desk)
-            Pick("Off", player.choices.track.isEmpty()) { close(); player.captions("") }
-            for (track in player.captions) Pick(track.label, player.choices.track == track.id) { close(); player.captions(track.id) }
-        }
-        Sheets.Sleep -> {
-            SheetTitle("Sleep timer")
-            Pick("Off", player.sleep == 0L) { close(); player.sleepIn(0) }
-            for (minutes in listOf(10, 20, 30, 45, 60)) Pick("$minutes minutes", false) { close(); player.sleepIn(minutes); desk.app.tell("The video pauses in $minutes minutes") }
-            Pick("At the end of the video", player.sleep < 0) { close(); player.sleepIn(-1) }
-        }
+        Sheets.About -> AboutSheet(desk)
+        Sheets.Chapters -> ChaptersSheet(desk)
+        Sheets.Queue -> QueueSheet(desk)
+        Sheets.More -> PlayerSettings(desk)
+        Sheets.Quality -> QualitySheet(desk)
+        Sheets.Speed -> SpeedSheet(desk)
+        Sheets.Captions -> CaptionsSheet(desk)
+        Sheets.Audio -> AudioSheet(desk)
+        Sheets.Sleep -> SleepSheet(desk)
         Sheets.Create -> CreatorOptions(desk, create = true)
         Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {
@@ -329,6 +203,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
             Line(Glyph.PERSON, "Start Incognito") { close(); desk.app.privateViewing() }
             Line(null, "Cancel") { close() }
         }
+        is Sheets.Licence -> LicenceSheet(desk, sheet)
         Sheets.Accounts -> {
             SheetTitle("Accounts")
             Column(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(12.dp)) {
@@ -336,7 +211,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
                 Group {
                     Line(Glyph.PERSON, "Turn on Incognito") { desk.sheet = Sheets.Private }
                     if (!desk.live.guest) DestinationLine(desk, Destination.SWITCH, Glyph.PERSON)
-                    Line(Glyph.SETTINGS, "Settings") { close(); desk.open(Place.Settings()) }
+                    Line(Glyph.SETTINGS, "Settings") { desk.settings() }
                 }
             }
         }
@@ -346,129 +221,12 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
         // Asked in the middle of the window, in [AskOf].
-        is Sheets.Leave, is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime -> Unit
+        is Sheets.Leave, is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile -> Unit
         is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {
-            DisposableEffect(Unit) { onDispose { player.thread = null } }
-            if (player.thread == null) SheetTitle("Comments", player.about.value?.optString("commentCount").orEmpty())
-            else Row(Modifier.fillMaxWidth().padding(start = 4.dp), verticalAlignment = Alignment.CenterVertically) { IconButton(Glyph.BACK, "Back to the comments") { player.thread = null }; Label("Replies", Modifier.semantics { heading() }, 17, weight = FontWeight.Bold) }
-            Box(Modifier.fillMaxWidth().height(520.dp)) { Comments(desk, player.about.value) }
+            DisposableEffect(Unit) { onDispose { if (player.stage == Stage.SHORTS) player.thread = null } }
+            Comments(desk, Modifier.fillMaxWidth().height(540.dp), close)
         }
     }
-}
-
-@Composable
-private fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
-    val comment = options.comment
-    val video = options.video
-    val path = commentPath(video, comment.key)
-    val main by desk.live.main.held.collectAsState()
-    val playing by desk.live.playing.held.collectAsState()
-    fun current() = desk.app.desk === desk && !desk.app.checking && !desk.live.person.privateViewing &&
-        video == desk.player.id && desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner
-    if (path == null || comment.key.isEmpty() || main?.owner != desk.owner || playing?.owner != desk.owner || !current()) {
-        SheetTitle("Comment unavailable", "Return to this video to try again.")
-        return
-    }
-    SheetTitle("Comment", comment.by.name)
-    Line(Glyph.COMMENT, if (desk.live.guest) "Sign in to reply" else "Reply") {
-        if (current()) {
-            if (desk.live.guest) { desk.sheet = null; desk.app.add() }
-            else desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
-        }
-    }
-    val manage = comment.mine && !desk.live.guest
-    Line(Glyph.WEB, if (manage) "Manage your comment on YouTube" else "Open comment on YouTube",
-        if (manage) "Review edit and delete options there" else "See available rating and reporting options") {
-        if (current()) { desk.sheet = null; desk.app.website(path, "Comment") }
-    }
-    Line(Glyph.SHARE, "Share comment link") {
-        if (current()) { desk.sheet = null; desk.send("https://www.youtube.com$path", "YouTube comment") }
-    }
-}
-
-/** An encrypted draft stays on this profile until edited or explicitly discarded.
- * The person chooses when to copy it and posts on YouTube's visible page. */
-@Composable
-private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
-    val primary by desk.live.main.held.collectAsState()
-    val playing by desk.live.playing.held.collectAsState()
-    val path = commentPath(draft.video, draft.parent)
-    if (desk.live.guest || path == null || primary?.owner != desk.owner || playing?.owner != desk.owner ||
-        desk.app.checking || desk.player.id != draft.video || desk.app.desk !== desk) {
-        SheetTitle("Draft unavailable", "Return to this video with the same account.")
-        return
-    }
-    val key = remember(draft) { draftKey(draft.video, draft.parent) }
-    var text by remember(key) { mutableStateOf(desk.prefs.draft(key)) }
-    var dirty by remember(key) { mutableStateOf(false) }
-    var failed by remember(key) { mutableStateOf(false) }
-    var discard by remember(key) { mutableStateOf(false) }
-    fun save() {
-        if (dirty && desk.app.desk === desk) {
-            failed = !desk.prefs.saveDraft(key, text)
-            dirty = failed
-        }
-    }
-    LaunchedEffect(key, text) { delay(350); save() }
-    DisposableEffect(key) { onDispose { save() } }
-    val reply = draft.parent.isNotEmpty()
-    SheetTitle(if (reply) "Reply to ${draft.author}" else "Write a comment", desk.player.title)
-    Column(Modifier.padding(horizontal = Gutter)) {
-        BasicTextField(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } },
-            Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, Corner)
-                .padding(12.dp).semantics { contentDescription = if (reply) "Reply draft" else "Comment draft" },
-            textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent))
-        Label(if (failed) "Could not save this draft" else "Draft kept on this phone. Paste it on YouTube and review it before posting.",
-            Modifier.padding(vertical = 10.dp), 13, if (failed) colors.error else muted)
-        if (discard) {
-            Label("Discard this draft?", weight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Keep") { discard = false }
-                Action("Discard", tone = Tone.MAIN) { text = ""; dirty = true; save(); if (!failed) desk.sheet = null }
-            }
-        } else {
-            Action("Copy draft and open YouTube", enabled = text.isNotBlank(), tone = Tone.MAIN) {
-                if (desk.live.main.held.value?.owner != desk.owner || desk.live.playing.held.value?.owner != desk.owner ||
-                    desk.player.id != draft.video || desk.app.desk !== desk || desk.app.checking) return@Action
-                save()
-                if (failed) return@Action
-                val clipboard = desk.app.activity.getSystemService(android.content.ClipboardManager::class.java)
-                val clip = android.content.ClipData.newPlainText("Draft", text)
-                clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
-                if (clipboard == null || runCatching { clipboard.setPrimaryClip(clip) }.isFailure) {
-                    desk.app.tell("Could not copy this draft")
-                    return@Action
-                }
-                desk.sheet = null
-                desk.app.website(path, if (reply) "Reply on YouTube" else "Comment on YouTube")
-            }
-            if (text.isNotEmpty()) Action("Discard draft", tone = Tone.PLAIN) { discard = true }
-        }
-    }
-}
-
-/** The person's playlists, as the website lists them for the open video. */
-@Composable
-private fun SaveSheet(desk: Desk, id: String) {
-    val known = remember(id) { desk.around.info("saves:$id") }
-    var late by remember { mutableStateOf(false) }
-    var tries by remember { mutableIntStateOf(0) }
-    var offered by remember { mutableStateOf(true) }
-    LaunchedEffect(id, tries) { late = false; when (desk.actions.playlists(id)) { null -> late = true; false -> offered = false; true -> {} } }
-    DisposableEffect(id) { onDispose { desk.scope.launch { desk.around.tell("savesDone") } } }
-    SheetTitle("Save", desk.player.title)
-    val lists = known.value?.optJSONArray("items").objects()
-    for (one in lists) {
-        val list = one.optString("id")
-        val told = one.optBoolean("on")
-        val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
-        // The website takes a video out of such a list only on the page of that list.
-        if (on && told && one.optBoolean("fixed")) { Line(Glyph.CHECK, one.optString("title"), "Saved. Open the playlist to take it out") { desk.sheet = null; desk.follow("/playlist?list=$list", one.optString("title")) }; continue }
-        Line(Glyph.LIST, one.optString("title"), when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }, on) { desk.actions.save(id, list, told, !on) }
-    }
-    if (!offered) return Label("YouTube does not let this video be saved to a playlist. That is so for videos made for children, for example.", Modifier.padding(horizontal = Gutter, vertical = 12.dp), 14, muted)
-    if (lists.isEmpty()) if (late) Line(Glyph.LIST, "Your playlists did not open", "Try again") { tries++ } else Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
-    Line(Glyph.WEB, "Make a playlist", "On YouTube's own page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
 }

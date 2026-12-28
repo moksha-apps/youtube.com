@@ -1,6 +1,7 @@
 package applet
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.*
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -17,6 +18,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -209,8 +211,49 @@ fun Line(glyph: Glyph?, text: String, detail: String = "", on: Boolean? = null, 
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, muted)
         }
         if (value.isNotEmpty()) Label(value, Modifier.widthIn(max = 150.dp), 13.5f, muted, align = TextAlign.End)
-        if (on != null) Switch(on)
+        if (on != null) Switch(on, Modifier.alpha(if (enabled) 1f else .45f))
         if (chevron) Icon(Glyph.FORWARD, color = muted, size = 18.dp)
     }
     Divider()
+}
+
+/** One of several choices, of which one holds. */
+@Composable
+internal fun Pick(text: String, on: Boolean, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Marked(text, on, detail, enabled, Role.RadioButton, press) { RadioMark(on) }
+
+/** One of several choices that hold together. */
+@Composable
+internal fun Tick(text: String, on: Boolean, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Marked(text, on, detail, enabled, Role.Checkbox, press) { CheckMark(on) }
+
+@Composable
+private fun Marked(text: String, on: Boolean, detail: String, enabled: Boolean, role: Role, press: () -> Unit, mark: @Composable () -> Unit) = Column(Modifier.fillMaxWidth()) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = role, onClick = press).semantics { if (role == Role.Checkbox) toggleableState = ToggleableState(on) else selected = on }
+        .heightIn(min = 52.dp).padding(horizontal = Gutter, vertical = 10.dp), Arrangement.spacedBy(14.dp), Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Label(text, size = 15, color = if (enabled) ink else colors.onDisabled, weight = FontWeight.Medium)
+            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13, muted)
+        }
+        mark()
+    }
+    Divider()
+}
+
+/** A small spring when something is turned on by hand. */
+@Composable
+internal fun Modifier.pop(on: Boolean): Modifier {
+    val scale = remember { Animatable(1f) }
+    var before by remember { mutableStateOf(on) }
+    val still = LocalReducedMotion.current
+    LaunchedEffect(on) { if (before != on) { before = on; if (on && !still) { scale.snapTo(.7f); scale.animateTo(1f, Motion.pop()) } } }
+    return graphicsLayer { scaleX = scale.value; scaleY = scale.value }
+}
+
+/** A number or a word that rolls to its next value. */
+@Composable
+internal fun Rolling(text: String, modifier: Modifier = Modifier, size: Float = 14f, color: Color = ink, weight: FontWeight = FontWeight.Medium) {
+    val still = LocalReducedMotion.current
+    AnimatedContent(text, modifier, transitionSpec = {
+        if (still) EnterTransition.None togetherWith ExitTransition.None using null
+        else (slideInVertically(Motion.quick()) { it / 2 } + fadeIn(Motion.quick()) togetherWith slideOutVertically(Motion.quickOut()) { -it / 2 } + fadeOut(Motion.quickOut())) using SizeTransform(false)
+    }, label = "rolling") { Label(it, size = size, color = color, weight = weight, lines = 1) }
 }

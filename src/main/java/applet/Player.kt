@@ -28,7 +28,7 @@ internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValue
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
-enum class Panel { NONE, ABOUT, COMMENTS, CHAPTERS, TRANSCRIPT, QUEUE, CHAT }
+enum class Panel { NONE, COMMENTS, TRANSCRIPT, CHAT }
 
 @Immutable data class Broadcast(val status: String, val startsAt: Long = 0)
 
@@ -152,8 +152,11 @@ class Player(private val desk: Desk) {
     /** Seconds until the next video starts by itself, or null. */
     var countdown by mutableStateOf<Int?>(null)
         private set
-    /** When the sleep timer pauses the video, by this phone's clock. 0 is never and -1 is at the end of the video. */
+    /** When the sleep timer pauses the video, by this phone's clock. 0 is never, -1 the end of the video and -2 the end of the list. */
     var sleep by mutableLongStateOf(0)
+        private set
+    /** The minutes that were chosen for it. */
+    var sleepFor by mutableIntStateOf(0)
         private set
     private var sleeping: Job? = null
     private var counting: Job? = null
@@ -292,6 +295,7 @@ class Player(private val desk: Desk) {
     fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
         val next = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1) ?: return
+        if (next != id && asksFirst { open(path, video, from, tapped) }) return
         if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
         begin(next, path, video)
         val before = stage
@@ -333,7 +337,7 @@ class Player(private val desk: Desk) {
         id = next
         over = ""
         thread = null
-        if (panel != Panel.QUEUE) panel = Panel.NONE
+        panel = Panel.NONE
         dressedFor = ""
         starting?.cancel()
         if (anew) now = Now()
@@ -425,19 +429,44 @@ class Player(private val desk: Desk) {
     var selectedQuality by mutableStateOf("")
         private set
 
+    private var sizing: Job? = null
+
+    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. */
     fun quality(to: String) {
         selectedQuality = to
-        tell("quality", "to" to to)
+        sizing?.cancel()
+        if (to != "high" && to != "low") return tell("quality", "to" to to)
+        val video = id
+        sizing = desk.scope.launch {
+            withTimeoutOrNull(6_000) { while (choices.id != video || choices.qualities.isEmpty()) delay(300) }
+            if (id == video) tell("quality", "to" to planned(to, choices.qualities.filter { it.playable }.map { it.id }))
+        }
     }
 
-    private fun preferredQuality(): String {
+    /** The website names its sizes from the best to the least. */
+    private fun planned(plan: String, offered: List<String>): String {
+        val order = QUALITIES.map { it.first }.filter(String::isNotEmpty)
+        val sizes = order.filter { it in offered }
+        val most = if (plan == "high") "hd1080" else "medium"
+        return sizes.firstOrNull { order.indexOf(it) >= order.indexOf(most) } ?: sizes.lastOrNull() ?: if (plan == "low") "small" else ""
+    }
+
+    private fun mobile(): Boolean {
         val manager = desk.app.activity.getSystemService(android.net.ConnectivityManager::class.java)
-        val mobile = manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
-        return when {
-            !mobile -> desk.prefs.quality
-            desk.prefs.dataSaver -> "small"
-            else -> desk.prefs.mobileQuality
-        }
+        return manager?.getNetworkCapabilities(manager.activeNetwork)?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_CELLULAR) == true
+    }
+    private fun preferredQuality() = when {
+        !mobile() -> desk.prefs.quality
+        desk.prefs.dataSaver && desk.prefs.saverQuality -> "low"
+        else -> desk.prefs.mobileQuality
+    }
+
+    private var mobileAllowed = false
+    /** True when the person is asked first. Their yes runs [play] and holds until the applet closes. */
+    private fun asksFirst(play: () -> Unit): Boolean {
+        if (mobileAllowed || !desk.prefs.dataSaver || !desk.prefs.saverAsks || !mobile()) return false
+        desk.sheet = Sheets.Mobile { mobileAllowed = true; play() }
+        return true
     }
     fun audio(track: String) {
         val video = id
@@ -449,7 +478,7 @@ class Player(private val desk: Desk) {
             if (id == video && (choices.id != video || choices.active != track)) desk.app.tell("YouTube did not select that audio track")
         }
     }
-    fun styleCaptions() = tell("captionStyle", "size" to desk.prefs.captionSize, "contrast" to desk.prefs.contrast)
+    fun styleCaptions() = tell("captionStyle", "size" to desk.prefs.captionSize, "color" to desk.prefs.captionColour, "back" to desk.prefs.captionBack, "font" to desk.prefs.captionFont, "edge" to desk.prefs.captionEdge)
     fun captions(id: String) {
         desk.prefs.captions = id.isNotEmpty()
         if (id.isNotEmpty()) desk.prefs.tongue = tongue(id)
@@ -470,8 +499,14 @@ class Player(private val desk: Desk) {
 
     fun sleepIn(minutes: Int) {
         sleeping?.cancel()
+        sleepFor = minutes
         sleep = if (minutes > 0) SystemClock.elapsedRealtime() + minutes * 60_000L else minutes.toLong()
-        if (minutes > 0) sleeping = desk.scope.launch { delay(minutes * 60_000L); pause(); sleep = 0; desk.app.tell("The sleep timer paused the video") }
+        if (minutes > 0) sleeping = desk.scope.launch {
+            delay(minutes * 60_000L)
+            pause()
+            sleep = 0; sleepFor = 0
+            desk.app.tell("Paused by the sleep timer", "30 more min") { if (stage != Stage.HIDDEN) { play(); sleepIn(30) } }
+        }
     }
 
     private suspend fun heard(it: JSONObject) {
@@ -544,7 +579,8 @@ class Player(private val desk: Desk) {
     private fun ended() {
         // This can be news from before the video was paused, or from before the app went out of sight.
         if (asleep || halted) return
-        if (sleep == -1L) { sleep = 0; over = id; return }
+        val last = queue.isEmpty() && ofList()?.let { (items, at) -> at < 0 || at >= items.lastIndex } != false
+        if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return }
         if (stage == Stage.SHORTS) return
         if (repeatVideo && !now.live) { play(); return }
         if (!desk.prefs.autoplay && queue.isEmpty() || next() == null) return
@@ -560,7 +596,7 @@ class Player(private val desk: Desk) {
     fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
         ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
-    private fun ofList() = playlist
+    internal fun ofList() = playlist
     // One video may belong to several playlists. Ignore cached details from the previous list.
     val activeList by derivedStateOf {
         val requested = playlistId(path)
@@ -615,6 +651,7 @@ class Player(private val desk: Desk) {
 
     fun shorts(start: String? = null) {
         if (desk.prefs.shortsFull()) return limitReached()
+        if (stage != Stage.SHORTS && asksFirst { shorts(start) }) return
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
         full = false
         stage = Stage.SHORTS
@@ -669,7 +706,7 @@ class Player(private val desk: Desk) {
     fun close() {
         if (stage == Stage.HIDDEN) return
         starting?.cancel(); counting?.cancel(); sleeping?.cancel(); pausing?.cancel()
-        countdown = null; sleep = 0; full = false
+        countdown = null; sleep = 0; sleepFor = 0; full = false
         stage = Stage.HIDDEN
         origin = null
         clip = null

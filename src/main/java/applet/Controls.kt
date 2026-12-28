@@ -10,10 +10,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.semantics.*
@@ -24,7 +26,8 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Shade = Color(0x73000000)
+private val Shade = Night.page.copy(alpha = .55f)
+private val Deep = Night.page.copy(alpha = .86f)
 
 /** What lies over the picture. Where nothing is drawn, touches go to the view below. */
 @Composable
@@ -95,10 +98,11 @@ private fun WatchControls(desk: Desk, frame: Frame) {
         if (open && now.playing && aim == null && timeout > 0) { delay(timeout * 1_000); open = false }
     }
     val still = now.id == player.id && now.state == "paused"
-    val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null
+    val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null && !(now.id == player.id && now.state == "ended")
     LaunchedEffect(shown) { player.raised = shown }
     DisposableEffect(Unit) { onDispose { player.raised = false } }
     LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
+    val finished = now.id == player.id && now.state == "ended" && !now.live && !waits && !ad && player.countdown == null
 
     Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.size(px(rest.width), px(rest.height))) {
         // During an ad every touch belongs to YouTube's own player.
@@ -164,18 +168,22 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 val used = { touched = SystemClock.elapsedRealtime() }
                 if (aim == null) {
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", color = Color.White) { if (full && player.full) player.full = false else player.fold() }
+                        Spacer(Modifier.width(48.dp))
                         Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
                         if (player.choices.tracks.isNotEmpty()) {
                             val on = player.choices.track.isNotEmpty()
-                            IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) colors.highlight else Color.White) { used(); player.captions(if (on) "" else player.captions.first().id) }
+                            IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) Night.mark else Night.ink) { used(); player.captions(if (on) "" else player.captions.first().id) }
                         }
                         IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
                     }
-                    Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(28.dp), Alignment.CenterVertically) {
-                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious) "Previous video" else "Back to the start", color = Color.White, size = 30.dp, room = 52.dp) { used(); player.previous() }
-                        IconButton(if (now.state == "ended") Glyph.REFRESH else if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", color = Color.White, size = 42.dp, room = 64.dp, back = Color(0x66000000)) { used(); player.toggle() }
-                        IconButton(Glyph.NEXT, "Next video", color = Color.White, size = 30.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
+                    Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); player.previous() }
+                        val runs = now.playing || now.busy
+                        Box(Modifier.size(56.dp).clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
+                            .clickable(role = Role.Button) { used(); player.toggle() }.semantics { contentDescription = if (runs) "Pause" else "Play" }, Alignment.Center) {
+                            AnimatedContent(runs, transitionSpec = { fadeIn(Motion.press()) togetherWith fadeOut(Motion.press()) }, label = "play") { Icon(if (it) Glyph.PAUSE else Glyph.PLAY, color = Night.ink, size = 26.dp) }
+                        }
+                        IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = player.next() != null) { used(); player.skip() }
                     }
                 }
                 Bar(player, aim, { aim = it; used() }, Modifier.align(Alignment.BottomStart)) {
@@ -184,16 +192,101 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 }
             }
         }
-        jump?.let { (ahead, _) -> Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).padding(horizontal = 36.dp).background(Shade, Corner).padding(horizontal = 16.dp, vertical = 10.dp)) { Label(if (ahead) "+$skip s" else "−$skip s", color = Color.White, weight = FontWeight.Bold) } }
-        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Color.White, FontWeight.Bold)
+        if (!shown && !ad && !waits && !finished && player.shown && !now.live) Watched(player, Modifier.align(Alignment.BottomStart).then(fade))
+        jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
+        if (finished) Finished(desk, Modifier.then(fade))
         player.countdown?.let { left -> Countdown(player, left) }
-        if (waits) Column(Modifier.fillMaxSize().background(Color(0xD9000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-            Label(player.problem.ifEmpty { now.error.ifEmpty { "This video cannot be played" } }, size = 15, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
-            Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp)) {
-                Action("Try again") { player.again() }
-                Action("Open the website") { desk.app.website(player.path, player.title) }
+        if (waits) Trouble(desk, Modifier.then(fade))
+        if (shown || finished || waits || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
+            .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
+    }
+}
+
+/** The part that was watched, on the lower edge of the picture while the controls are away. */
+@Composable
+private fun Watched(player: Player, modifier: Modifier) {
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(player.now.playing) { while (player.now.playing) { tick = SystemClock.elapsedRealtime(); delay(250) } }
+    Canvas(modifier.fillMaxWidth().height(3.dp)) {
+        val now = player.now
+        if (now.duration <= 0 || now.id != player.id) return@Canvas
+        drawRect(Night.ink.copy(alpha = .3f))
+        drawRect(Night.mark, size = Size((now.time(maxOf(tick, now.at)) / now.duration).toFloat().coerceIn(0f, 1f) * size.width, size.height))
+    }
+}
+
+/** What a double tap did, in a half circle on the side that was tapped. */
+@Composable
+private fun BoxScope.Jumped(ahead: Boolean, seconds: Int, at: Long) {
+    val seen = remember(at) { androidx.compose.animation.core.Animatable(.4f) }
+    val still = LocalReducedMotion.current
+    LaunchedEffect(at) { if (still) seen.snapTo(1f) else seen.animateTo(1f, Motion.press()) }
+    Box(Modifier.align(if (ahead) Alignment.CenterEnd else Alignment.CenterStart).fillMaxHeight().fillMaxWidth(.38f).graphicsLayer { alpha = seen.value }.drawBehind {
+        val round = size.height * .62f
+        clipRect { drawCircle(Shade, round, Offset(if (ahead) round else size.width - round, size.height / 2)) }
+    }, Alignment.Center) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Icon(if (ahead) Glyph.NEXT else Glyph.PREVIOUS, color = Night.ink, size = 24.dp)
+            Label("$seconds seconds", Modifier.padding(top = 6.dp), 13, Night.ink, FontWeight.Bold)
+        }
+    }
+}
+
+/** Why there is no picture, said on the left as the page does, and what can be done about it. */
+@Composable
+private fun Trouble(desk: Desk, modifier: Modifier) {
+    val player = desk.player
+    val now = player.now
+    val said = player.problem.ifEmpty { now.error }
+    val site = { desk.app.website(player.path, player.title) }
+    val ended = now.broadcast?.status == "ended"
+    // Only the words of the website tell these apart.
+    val age = said.contains("age", true) && (said.contains("confirm", true) || said.contains("restrict", true)) || said.contains("inappropriate", true)
+    val members = said.contains("member", true) && player.problem.isEmpty()
+    val (title, detail) = when {
+        ended -> "This stream has ended" to "A replay may appear on the channel later."
+        age -> "This video may not suit some viewers" to "YouTube asks for proof of age on its own page."
+        members -> "For members of ${player.by.ifEmpty { "this channel" }}" to "Join the channel to watch this video."
+        player.problem.isNotEmpty() -> said to ""
+        else -> "This video cannot be played" to said
+    }
+    Over(title, detail, modifier) {
+        when {
+            ended -> Unit
+            age -> Action("Continue on YouTube", tone = Tone.NIGHT, action = site)
+            members -> Action("See membership", tone = Tone.GOLD, action = site)
+            else -> {
+                Action("Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
+                // Without a page below, that says what is wrong and leads to the website by itself.
+                if (player.about.value != null || player.problem.isNotEmpty()) Action("Original page", tone = Tone.NIGHT, action = site)
             }
         }
+    }
+}
+
+@Composable
+private fun Over(title: String, detail: String, modifier: Modifier = Modifier, eyebrow: String = "", actions: @Composable RowScope.() -> Unit) =
+    Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = 20.dp, end = 20.dp, top = 28.dp), Arrangement.Center) {
+        if (eyebrow.isNotEmpty()) Label(eyebrow, Modifier.padding(bottom = 6.dp), 13, Night.mark, FontWeight.Bold)
+        Label(title, size = 17, color = Night.ink, weight = FontWeight.Bold, lines = 2)
+        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 4.dp), 13.5f, Night.muted, lines = 2)
+        Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), content = actions)
+    }
+
+/** The video is over and nothing follows by itself. */
+@Composable
+private fun Finished(desk: Desk, modifier: Modifier) {
+    val player = desk.player
+    val more = desk.around.list("related:${player.id}").rows.asSequence().filterIsInstance<Video>().filter { !it.unavailable && !it.live && !it.upcoming }.take(2).toList()
+    Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
+        Row(Modifier.weight(1f, false).padding(horizontal = 36.dp), Arrangement.spacedBy(10.dp)) {
+            for (video in more) Column(Modifier.weight(1f, false).widthIn(max = 260.dp).clip(Corner).clickable(role = Role.Button) { player.play(video) }) {
+                Thumb(video, Modifier.weight(1f, false), width = 320)
+                Label(video.title, Modifier.padding(top = 4.dp), 12.5f, Night.ink, FontWeight.Bold, 1)
+            }
+        }
+        Action("Watch again", Modifier.fillMaxWidth(), Tone.NIGHT, icon = Glyph.REFRESH) { player.play() }
     }
 }
 
@@ -202,10 +295,12 @@ private fun WatchControls(desk: Desk, frame: Frame) {
 private fun Slow(content: @Composable () -> Unit) { var late by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(300); late = true }; if (late) content() }
 
 @Composable
-private fun BoxScope.Countdown(player: Player, left: Int) = Column(Modifier.fillMaxSize().background(Color(0xCC000000)).padding(horizontal = 24.dp), Arrangement.Center, Alignment.CenterHorizontally) {
-    Label("Next in $left", size = 13, color = Color(0xCCFFFFFF))
-    Label(player.next()?.title.orEmpty(), Modifier.padding(top = 4.dp), 15, Color.White, FontWeight.Medium, 2, androidx.compose.ui.text.style.TextAlign.Center)
-    Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(10.dp)) { Action("Stay here") { player.stay() }; Action("Play now", tone = Tone.MAIN) { player.stay(); player.skip() } }
+private fun Countdown(player: Player, left: Int) {
+    val next = player.next()
+    Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
+        Action("Cancel", tone = Tone.NIGHT) { player.stay() }
+        Action("Play now", tone = Tone.GOLD) { player.stay(); player.skip() }
+    }
 }
 
 /** The time line. It moves between the player's words only while somebody can see it. */
@@ -220,11 +315,11 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
     val shown by remember(now, aim) { derivedStateOf { clock(aim ?: now.time(maxOf(tick, now.at))) } }
     val chapters = player.about.value?.optJSONArray("chapters").objects()
     val chapter by remember(now, aim, chapters) { derivedStateOf { chapters.lastOrNull { it.optDouble("at") <= (aim ?: now.time(maxOf(tick, now.at))) }?.optString("title").orEmpty() } }
-    val tint = colors.highlight
+    val tint = Night.mark
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 14.dp).heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
             if (now.live) Row(Modifier.clip(Corner).clickable(role = Role.Button) { player.edge() }.padding(horizontal = 8.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Spacer(Modifier.size(8.dp).background(if (now.head) Color(0xFFFF4E45) else Color.Gray, CircleShape)); Label(if (now.head) "Live" else "Go to live", Modifier.padding(start = 6.dp), 13, Color.White, FontWeight.Medium)
+                Spacer(Modifier.size(8.dp).background(if (now.head) Night.mark else Night.muted, CircleShape)); Label(if (now.head) "Live" else "Go to live", Modifier.padding(start = 6.dp), 13, Color.White, FontWeight.Medium)
             } else Label("$shown / ${clock(last)}", size = 13, color = Color.White, weight = FontWeight.Medium)
             Label(if (chapter.isEmpty()) "" else " · $chapter", Modifier.weight(1f), 13, Color.White, lines = 1)
             end()
@@ -247,10 +342,11 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
             val middle = size.height / 2
             val thick = if (aim != null) 6.dp.toPx() else 4.dp.toPx()
             fun part(seconds: Double) = ((seconds - first) / (last - first)).toFloat().coerceIn(0f, 1f) * size.width
-            fun strip(to: Float, color: Color) = drawRoundRect(color, Offset(0f, middle - thick / 2), Size(to, thick), CornerRadius(thick / 2))
-            strip(size.width, Color(0x59FFFFFF)); strip(part(now.buffered), Color(0x80FFFFFF)); strip(part(at()), tint)
+            fun strip(to: Float, color: Color) = drawRoundRect(color, Offset(0f, middle - thick / 2), Size(to, thick), CornerRadius(1.dp.toPx()))
+            strip(size.width, Night.ink.copy(alpha = .3f)); strip(part(now.buffered), Night.ink.copy(alpha = .35f)); strip(part(at()), tint)
             for (one in chapters.drop(1)) drawRect(Color(0xCC000000), Offset(part(one.optDouble("at")) - 1.dp.toPx(), middle - thick / 2), Size(2.dp.toPx(), thick))
-            drawCircle(tint, if (aim != null) 9.dp.toPx() else 6.dp.toPx(), Offset(part(at()), middle))
+            val thumb = if (aim != null) 16.dp.toPx() else 12.dp.toPx()
+            drawRoundRect(Night.ink, Offset((part(at()) - thumb / 2).coerceIn(0f, size.width - thumb), middle - thumb / 2), Size(thumb, thumb), CornerRadius(2.dp.toPx()))
         }
     }
 }

@@ -20,6 +20,12 @@ import org.json.JSONObject
 enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), SHORTS("Shorts", Glyph.SHORTS), FOLLOWING("Subscriptions", Glyph.FOLLOWING), YOU("You", Glyph.PERSON) }
 
 /** A screen in a tab's history. It keeps its own scroll position, so going back finds the list as it was left. */
+/** The pages of the settings. */
+enum class Part(val title: String) {
+    MAIN("Settings"), ACCOUNT("Account"), TIME("Time management"), PLAYBACK("Playback"), QUALITY("Video quality"), DATA("Data saver"),
+    ACCESS("Accessibility"), CAPTIONS("Caption style"), HELP("Help and feedback"), ABOUT("About"),
+}
+
 @Stable sealed class Place {
     val list = LazyGridState()
     /** A list of the website, by its address. */
@@ -59,7 +65,7 @@ enum class Tab(val title: String, val glyph: Glyph) { HOME("Home", Glyph.HOME), 
             if (from >= 0 && to in picked.indices) picked.add(to, picked.removeAt(from))
         }
     }
-    class Settings : Place()
+    class Settings(val part: Part = Part.MAIN) : Place()
     class People : Place()
 }
 
@@ -107,7 +113,10 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var previews by word("previews", "Wi-Fi only")
     var reducedMotion by flag("reducedMotion", false)
     var captionSize by word("captionSize", "Default")
-    var contrast by flag("contrast", false)
+    var captionColour by word("captionColour", "Default")
+    var captionBack by word("captionBack", if (store.getBoolean("contrast", false)) "Black" else "Default")
+    var captionFont by word("captionFont", "Default")
+    var captionEdge by word("captionEdge", "Default")
     var captions by flag("captions", false)
     /** The language of the captions the person chose last. */
     var tongue by word("tongue", "")
@@ -126,9 +135,23 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     private var watched by mutableIntStateOf(store.getInt("shortsSeconds", 0))
     private fun rollDay() {
         val today = java.time.LocalDate.now().toString()
-        if (day != today) { day = today; watched = 0; total = 0; saveTime() }
+        if (day == today) return
+        store.edit().putString("days", days().entries.joinToString(",") { "${it.key}=${it.value}" }).apply()
+        day = today; watched = 0; total = 0
+        saveTime()
     }
     fun saveTime() { store.edit().putString("day", day).putInt("shortsSeconds", watched).putInt("watchedSeconds", total).apply() }
+
+    /** The seconds watched on each of the last fourteen days, as far as this phone knows them. */
+    fun days(): Map<java.time.LocalDate, Int> {
+        val first = java.time.LocalDate.now().minusDays(13)
+        val past = store.getString("days", "").orEmpty().split(',') + "$day=$total"
+        return past.mapNotNull { one ->
+            val date = runCatching { java.time.LocalDate.parse(one.substringBefore('=')) }.getOrNull()
+            val seconds = one.substringAfter('=').toIntOrNull()
+            if (date == null || seconds == null || date < first) null else date to seconds
+        }.toMap()
+    }
 
     fun viewed(short: Boolean) {
         rollDay()
@@ -150,6 +173,9 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var quality by word("quality", "")
     var mobileQuality by word("mobileQuality", quality)
     var dataSaver by flag("dataSaver", false)
+    var saverQuality by flag("saverQuality", true)
+    var saverPreviews by flag("saverPreviews", true)
+    var saverAsks by flag("saverAsks", false)
     var rate by word("rate", "1")
     var searches by mutableStateOf(recentQueries(vault.unlock(store.getString("past", null)).orEmpty().split('\n')))
         private set
@@ -273,7 +299,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun enqueue(video: Video, next: Boolean = false) {
         player.editQueue { if (next) add(0, video) else add(video) }
         if (player.stage == Stage.HIDDEN) app.tell(if (next) "Plays next" else "Added to queue", "Play") { player.queue.removeFirstOrNull()?.let { play(it) } }
-        else app.tell(if (next) "Plays next" else "Added to queue", "View") { player.panel = Panel.QUEUE; player.unfold() }
+        else app.tell(if (next) "Plays next" else "Added to queue", "View") { player.unfold(); sheet = Sheets.Queue }
     }
 
     /** Lists that something done here has changed since they were read. */
@@ -354,6 +380,23 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 }
 
+/** Opens a page of the settings and keeps what plays in the small bar. */
+internal fun Desk.settings(part: Part = Part.MAIN) {
+    sheet = null
+    if (player.stage == Stage.SHORTS) { player.leaveShorts(); show(Tab.HOME) } else player.fold()
+    open(Place.Settings(part))
+}
+
+/** Puts [text] on the clipboard, hidden from the preview that Android shows of it. An empty [message] says nothing. */
+internal fun Desk.copy(label: String, text: String, message: String): Boolean {
+    val clipboard = app.activity.getSystemService(android.content.ClipboardManager::class.java)
+    val clip = android.content.ClipData.newPlainText(label, text)
+    clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
+    val done = clipboard != null && runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
+    if (!done) app.tell("Could not copy that") else if (message.isNotEmpty()) app.tell(message)
+    return done
+}
+
 /** The list that a video was found in: the page of the website that holds it, and that page's address. */
 data class From(val context: String, val path: String)
 val LocalFrom = staticCompositionLocalOf<From?> { null }
@@ -366,7 +409,11 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     /** [head] is what the website says about the channel, and [path] the page that is open. */
     data class ChannelMenu(val head: JSONObject, val path: String) : Sheets
     data class ChannelAbout(val head: JSONObject) : Sheets
+    data object About : Sheets
+    data object Chapters : Sheets
+    data object Queue : Sheets
     data object Quality : Sheets
+    data object Audio : Sheets
     data object Speed : Sheets
     data object Captions : Sheets
     data object More : Sheets
@@ -374,7 +421,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object ShortDetails : Sheets
     data object ShortMenu : Sheets
     data class Share(val videoId: String, val title: String, val seconds: Long, val duration: Long) : Sheets
-    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val choose: (String) -> Unit) : Sheets
+    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets
     data object Limit : Sheets
@@ -395,4 +442,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Subscription(val channel: String, val now: Boolean, val page: String, val video: String, val name: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val path: String) : Sheets
     data class Forget(val person: Person) : Sheets
+    data class Licence(val title: String, val file: String) : Sheets
+    /** Asked before a video uses mobile data. */
+    data class Mobile(val play: () -> Unit) : Sheets
 }

@@ -57,6 +57,14 @@ let part = 0;
  * Lets the picture fill the part of the window that the app shows, and hides the rest of the page. During an ad the
  * website's own controls stay, because skipping or opening an ad is between the person and YouTube.
  */
+const CAPTION_STYLES = {
+  size: new Map([['Small', '14px'], ['Large', '22px'], ['Extra large', '28px']]),
+  color: new Map([['Cream', '#f7f1e6'], ['Yellow', '#ffe66b'], ['Cyan', '#8cf0ff']]),
+  back: new Map([['Dark', 'rgba(35,26,29,.85)'], ['Black', '#000'], ['None', 'transparent']]),
+  font: new Map([['Serif', 'serif'], ['Monospace', 'monospace']]),
+  edge: new Map([['Shadow', '2px 2px 3px #000'], ['Outline', '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000']]),
+};
+
 function dress() {
   const root = document.documentElement;
   if (!root) return;
@@ -72,7 +80,10 @@ function dress() {
       html.moksha-watch #movie_player{width:100%!important;height:100%!important}
       html.moksha-fill:not(.moksha-ad) #player-control-container,html.moksha-fill #player-cinematics-container{display:none!important}
       html.moksha-fill[data-caption-size] #movie_player .ytp-caption-segment {font-size:var(--caption-size)!important}
-      html.moksha-fill[data-caption-contrast] #movie_player .ytp-caption-segment {background:#000!important;color:#fff!important}
+      html.moksha-fill[data-caption-color] #movie_player .ytp-caption-segment {color:var(--caption-color)!important}
+      html.moksha-fill[data-caption-back] #movie_player .ytp-caption-segment {background:var(--caption-back)!important}
+      html.moksha-fill[data-caption-font] #movie_player .ytp-caption-segment {font-family:var(--caption-font)!important}
+      html.moksha-fill[data-caption-edge] #movie_player .ytp-caption-segment {text-shadow:var(--caption-edge)!important}
       html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-40px)!important}
       @media (orientation:landscape){html.moksha-raised #movie_player .ytp-caption-window-bottom{transform:translateY(-68px)!important}}
       html.moksha-fill:not(.moksha-watch) #movie_player .ytp-caption-window-top{transform:translateY(60px)!important}
@@ -438,12 +449,14 @@ export const playerControls = {
     setTimeout(report, 250);
     return done;
   },
-  captionStyle: ({ size, contrast }: { size: string; contrast: boolean }) => {
+  captionStyle: (asked: Record<string, string>) => {
     const root = document.documentElement;
-    const sizes = new Map([['Small', '14px'], ['Large', '22px'], ['Extra large', '28px']]);
-    root.toggleAttribute('data-caption-size', sizes.has(size));
-    root.style.setProperty('--caption-size', sizes.get(size) ?? '');
-    root.toggleAttribute('data-caption-contrast', contrast === true);
+    // Any other name leaves that part as YouTube draws it.
+    for (const [part, styles] of Object.entries(CAPTION_STYLES)) {
+      const style = styles.get(asked[part] ?? '');
+      root.toggleAttribute(`data-caption-${part}`, style !== undefined);
+      root.style.setProperty(`--caption-${part}`, style ?? '');
+    }
     return done;
   },
   mute: withPlayer((player, { on }) => on ? player.mute() : player.unMute()),

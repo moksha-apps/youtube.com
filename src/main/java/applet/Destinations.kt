@@ -1,7 +1,5 @@
 package applet
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
@@ -20,6 +18,8 @@ internal enum class Destination(val title: String, val address: String, val deta
     CONNECTED("Connected apps", "/account_sharing", "Review connections on YouTube"),
     REPORTS("Report history", "/reporthistory", "Open YouTube"),
     DATA("Your data in YouTube", "https://myaccount.google.com/yourdata/youtube", "Open Google Account separately"),
+    GOOGLE("Google Account", "https://myaccount.google.com/", "Open Google Account separately"),
+    ADVANCED("Advanced account settings", "https://www.youtube.com/account_advanced"),
     EXPORT("Export your data", "https://takeout.google.com/", "Choose YouTube in Google Takeout"),
     FAMILY("Family Center help", "https://support.google.com/youtube/answer/15252891", "See where family supervision is available"),
     FEEDBACK("Send feedback to YouTube", "/feed/you", "Look for Send feedback in the account menu"),
@@ -49,9 +49,9 @@ private fun Desk.canVisit(): Boolean {
 }
 
 /** Opens one of YouTube's own pages for this account. */
-internal fun Desk.visit(target: Destination) {
+internal fun Desk.visit(target: Destination, title: String = target.title) {
     if (!canVisit()) return
-    if (target.separate) app.browse(target.address) else app.website(target.address, target.title)
+    if (target.separate) app.browse(target.address) else app.website(target.address, title)
 }
 
 @Composable
@@ -62,12 +62,7 @@ internal fun CreatorOptions(desk: Desk, create: Boolean) {
     if (create) {
         SheetTitle("Create", "Studio opens separately. To select a video or Short, copy the link and paste it in a full browser.")
         Line(Glyph.ADD, "Copy upload link", Destination.UPLOAD.address.removePrefix("https://")) {
-            if (!desk.canVisit()) return@Line
-            val clipboard = desk.app.activity.getSystemService(ClipboardManager::class.java)
-            val link = ClipData.newPlainText("YouTube upload", Destination.UPLOAD.address)
-            if (clipboard == null || runCatching { clipboard.setPrimaryClip(link) }.isFailure)
-                desk.app.tell("Could not copy the upload link")
-            else desk.app.tell("Upload link copied")
+            if (desk.canVisit()) desk.copy("YouTube upload", Destination.UPLOAD.address, "Upload link copied")
         }
         DestinationLine(desk, Destination.UPLOAD)
         DestinationLine(desk, Destination.LIVE)
