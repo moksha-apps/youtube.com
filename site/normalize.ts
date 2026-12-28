@@ -349,6 +349,21 @@ export function readPage(data: Json): Page {
   return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs, searchFilters: searchFilters(data.header) };
 }
 
+/** Keep only a single sound destination explicitly offered on this Short. */
+function shortSound(overlay: Json): string {
+  const found = new Set<string>();
+  for (const item of all(overlay, 'webCommandMetadata')) {
+    if (typeof item?.url !== 'string' || !item.url.includes('/source/')) continue;
+    try {
+      const url = new URL(item.url, 'https://m.youtube.com');
+      if (!['https://m.youtube.com', 'https://www.youtube.com', 'https://youtube.com'].includes(url.origin)
+          || url.username || url.password || !/^\/source\/[\w-]{11}\/shorts\/?$/.test(url.pathname)) continue;
+      found.add(url.pathname.replace(/\/$/, ''));
+    } catch { /* No usable link. */ }
+  }
+  return found.size === 1 ? [...found][0]! : '';
+}
+
 /** What the website shows over a Short. */
 export function readShort(data: Json): Json | null {
   const over = data?.overlay?.reelPlayerOverlayRenderer;
@@ -360,7 +375,7 @@ export function readShort(data: Json): Json | null {
   const said = all(over, 'buttonViewModel').find(one => one.accessibilityId === 'id.reel_comment_button') ?? {};
   const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
   return {
-    id, title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
+    id, sound: shortSound(over), title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
     owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), ...follows(data, follow) }),
     comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
   };

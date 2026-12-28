@@ -4,6 +4,17 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun scheduleRequiresAFutureTimeInSecondsAndAnExactVideo() {
+        val id = "AAAAAAAAAAA"
+        val now = 1_800_000_000_000L
+        assertEquals(now + 1000L, scheduledMillis(id, now / 1000 + 1, now))
+        assertNull(scheduledMillis(id, now / 1000, now))
+        assertNull(scheduledMillis(id, now / 1000 - 10, now))
+        assertNull(scheduledMillis(id, now, now))
+        assertNull(scheduledMillis(id, Long.MAX_VALUE, now))
+        assertNull(scheduledMillis("$id&another", now / 1000 + 1, now))
+    }
+
     @Test fun filteredPlaylistsUseTheVisibleOrderUntilReset() {
         val page = Place.Page("/playlist?list=PL-one")
         assertEquals("PL-one", page.playbackList("PL-one"))

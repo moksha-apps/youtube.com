@@ -260,6 +260,18 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
             Line(Glyph.LIST, "Description") { desk.sheet = Sheets.ShortDetails }
             Line(Glyph.PLAY, "Speed") { desk.sheet = Sheets.Speed }
             if (player.choices.tracks.isNotEmpty()) Line(Glyph.CAPTIONS, "Captions") { desk.sheet = Sheets.Captions }
+            val current = player.id
+            val sound = player.about.value?.takeIf { it.optString("id") == current }?.optString("sound").orEmpty()
+            if (sound.matches(Regex("/source/[a-zA-Z0-9_-]{11}/shorts"))) {
+                if (!desk.live.person.privateViewing) Line(Glyph.WEB, "Explore this sound", "View Shorts using it on YouTube") {
+                    close()
+                    if (player.id == current) desk.app.website(sound, "Sound")
+                }
+                Line(Glyph.SHARE, "Share sound") {
+                    close()
+                    if (player.id == current) desk.send("https://www.youtube.com$sound", "YouTube sound")
+                }
+            }
             Line(Glyph.WEB, "Open on YouTube", "Check sound, remix and reporting options") { close(); desk.app.website(player.path, "Short") }
         }
         Sheets.Break, Sheets.Limit, Sheets.Bedtime -> {
@@ -296,6 +308,12 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
                 }
             }
             if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to ${video.by.name.ifEmpty { "the channel" }}") { close(); desk.follow(video.by.path, video.by.name) }
+            if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null) {
+                Line(Glyph.CLOCK, "Add to calendar", "Review the time and choose a reminder in your calendar") {
+                    close()
+                    desk.calendar(video)
+                }
+            }
             Line(Glyph.SHARE, "Share") { close(); desk.share(video.id, video.title) }
             if (!desk.live.guest) Line(Glyph.WEB, "Report options", "Review the video on YouTube") { close(); desk.app.website(video.path, "Report options") }
             Line(Glyph.WEB, "Open on the website") { close(); desk.app.website(video.path, video.title) }

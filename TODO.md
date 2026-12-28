@@ -51,7 +51,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Save a video to playlists.
 - [ ] Create a playlist.
 - [ ] Check sharing a video from the start or the current second, and sharing a channel or public playlist.
-- [ ] Share a sound.
+- [ ] Share the sound from a Short with a single source link and verify unrelated or ambiguous links offer no share action.
 - [ ] Make a clip.
 - [ ] Download a video.
 - [ ] Report something.
@@ -71,7 +71,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Change the chat view.
 - [ ] Send a Super Chat.
 - [ ] Verify the countdown for an upcoming video.
-- [ ] Get told when a premiere starts.
+- [ ] Open the calendar editor for an upcoming video, verify local time and cancel. Check the missing calendar, expired start and Incognito cases.
+- [ ] Verify YouTube premiere alerts separately from calendar reminders.
 
 ## 8. Comments and replies
 
@@ -87,7 +88,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Watch and react to shorts.
 - [ ] Open the description and playback menu for a Short and verify the content follows the current video.
 - [ ] Skip shorts you don't like.
-- [ ] Explore and use a sound.
+- [ ] Open a Short's sound page, check which reuse options YouTube offers and return to the same Short.
 - [ ] Remix a short.
 - [ ] Reach the daily Shorts limit, leave and reopen Shorts, then check that the limit resets the next day.
 

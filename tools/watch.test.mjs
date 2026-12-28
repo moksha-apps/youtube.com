@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, opened, playerControls } from '../site/player.ts';
-import { readWatch, searchFilters, previewFor } from '../site/normalize.ts';
+import { readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -154,4 +154,18 @@ test('the same video in a different playlist requires a new player page', t => {
   globalThis.location = new URL('https://example.invalid' + path);
   assert.equal(opened(path, id), true);
   assert.equal(opened('/shorts/' + id, id), false);
+});
+
+test('Short sound links come from a single YouTube source and omit tracking parameters', () => {
+  const read = (...urls) => readShort({ overlay: { reelPlayerOverlayRenderer: {
+    likeButton: { likeButtonRenderer: { target: { videoId: 'AAAAAAAAAAA' } } },
+    links: urls.map(url => ({ webCommandMetadata: { url } })),
+  } } });
+  const sound = '/source/BBBBBBBBBBB/shorts';
+  assert.equal(read(sound + '?example=1', sound).sound, sound);
+  assert.equal(read('https://www.youtube.com' + sound).sound, sound);
+  assert.equal(read('https://example.invalid' + sound).sound, '');
+  assert.equal(read(sound, '/source/CCCCCCCCCCC/shorts').sound, '');
+  assert.equal(read('/watch?v=BBBBBBBBBBB', '/source/other/shorts').sound, '');
+  assert.equal(readShort({ overlay: { reelPlayerOverlayRenderer: {} } }), null);
 });

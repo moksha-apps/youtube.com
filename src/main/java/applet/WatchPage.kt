@@ -1,6 +1,7 @@
 package applet
 
 import android.content.Intent
+import android.provider.CalendarContract
 import androidx.compose.animation.*
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -103,13 +104,22 @@ private fun Head(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth(
     val title = value?.optString("title").orEmpty().ifEmpty { player.title }
     if (title.isEmpty()) Loading { Bone(.95f, size = 18); Bone(.6f, size = 18) } else Label(title, Modifier.semantics { heading() }, 18, weight = FontWeight.Bold, lines = 3)
     player.seed?.takeIf { it.upcoming && it.startsAt > 0 && !player.now.playing }?.let { video ->
-        val remaining by produceState(0L, video.startsAt) {
+        val remaining by produceState(video.startsAt - System.currentTimeMillis() / 1000, video.startsAt) {
             do {
                 this.value = video.startsAt - System.currentTimeMillis() / 1000
                 if (this.value > 0) delay(1_000)
             } while (this.value > 0)
         }
         Label(if (remaining > 0) "Starts in " + clock(remaining.toDouble()) else "Scheduled start time reached", color = accent)
+        if (remaining > 0 && !desk.live.person.privateViewing) {
+            val start = scheduledMillis(video.id, video.startsAt)
+            if (start != null) {
+                val local = remember(start) { java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT).format(java.util.Date(start)) }
+                Line(Glyph.CLOCK, "Add to calendar", "$local · Choose a reminder in your calendar") {
+                    if (player.id == video.id) desk.calendar(video)
+                }
+            }
+        }
     }
     val facts = if (value == null) player.seed?.facts.orEmpty() else listOf(value.optString("views"), value.optString("age")).filter(String::isNotEmpty).joinToString(" · ")
     Row(Modifier.padding(top = 4.dp)) { Label(facts.ifEmpty { " " }, size = 13, color = muted, lines = 1); if (value != null) Label("  more", size = 13, weight = FontWeight.Bold) }
@@ -396,6 +406,28 @@ private fun Replies(desk: Desk, thread: Comment) {
 
 @Composable
 private fun CommentBones() = Loading { repeat(6) { Row(Modifier.padding(horizontal = Gutter, vertical = 10.dp)) { BoneShape(36.dp, 36.dp, shape = CircleShape); Column(Modifier.padding(start = 12.dp)) { Bone(.35f, size = 12); Bone(.95f, size = 14); Bone(.6f, size = 14) } } } }
+
+internal fun scheduledMillis(id: String, seconds: Long, now: Long = System.currentTimeMillis()): Long? {
+    if (!id.matches(Regex("[a-zA-Z0-9_-]{11}")) || seconds !in 1..253402300799L) return null
+    return (seconds * 1000L).takeIf { it > now }
+}
+
+/** Only the calendar editor can save an event. No permission to read or write calendars is needed. */
+internal fun Desk.calendar(video: Video) {
+    if (app.desk !== this || live.person.privateViewing || !video.upcoming) return
+    val start = scheduledMillis(video.id, video.startsAt) ?: return app.tell("Check the start time on YouTube")
+    val editor = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
+        .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
+        .putExtra(CalendarContract.Events.TITLE, video.title.take(300).ifBlank { "YouTube" })
+        .putExtra(CalendarContract.Events.DESCRIPTION, "https://www.youtube.com/watch?v=" + video.id)
+    try {
+        app.activity.startActivity(editor)
+    } catch (_: android.content.ActivityNotFoundException) {
+        app.tell("No calendar app is available")
+    } catch (_: SecurityException) {
+        app.tell("This device could not open the calendar")
+    }
+}
 
 /** Offers the address of a video to other apps. */
 fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
