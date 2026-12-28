@@ -1,6 +1,6 @@
 # YouTube tasks
 
-The numbered sections follow the [product specification](SPEC.md). Each describes what the source implements and where the viewer continues on another screen or website. Items beginning with "On Android" still need a device. The [host checks](#host-checks) cover only the cases named there.
+The numbered sections follow the [product specification](SPEC.md). Each describes what the source implements and where the viewer continues on another screen or website. Checkmarks apply only to the cases described. Open items beginning with "On Android" need a device. The [host checks](#host-checks) use synthetic data or inspect the Dev APK.
 
 ## 1. Accounts and private viewing
 
@@ -25,7 +25,7 @@ Home draws video details, channel links, Shorts shelves, live and upcoming items
 
 The feed starts in YouTube order. The channel strip includes named creators with a channel path in loaded rows and shelves. Last 24 hours uses explicit publication times or estimates from recognized age labels in the page language. A previous calendar date alone cannot establish whether an upload falls inside the window. Filters include Last 24 hours, Videos, Shorts, Live, Posts and Continue watching. Choose **All your channels** for a searchable list. Open a channel for subscription controls and YouTube alert options.
 
-- [ ] On Android, check channel filtering, paging, empty results and the complete channel list. Verify newest-first ordering and the unsubscribe confirmation.
+- [ ] On Android, sign in and check channel filtering, paging, empty results and the complete channel list. Verify newest-first ordering and the unsubscribe confirmation.
 - [ ] On Android, compare the filter against live localized labels. Leave it open across the cutoff and resume after backgrounding. Select a creator found only inside a shelf and check paging and reset.
 - [ ] Add per-channel alert controls to the subscription list when supported.
 
@@ -76,7 +76,7 @@ Comments and replies open alongside playback. The applet shows available sort ch
 - [ ] On Android, compare closed, empty and unavailable discussions. Check top, newest and video-time sorts where offered, the website fallback, nested replies and late results after changing videos.
 - [ ] On Android, edit, dismiss and recover drafts after restart, change profiles and confirm discard. Check that YouTube opens the intended thread and the draft survives an interrupted post.
 - [ ] On Android, share a reply, open Comment history, and check rating, reporting, edit and delete availability on a disposable thread. Check that moderation alone never marks a comment as yours.
-- [ ] On Android, compare a verified comment and reply with an unverified channel owner. Check TalkBack, long author names and large type. Confirm which badge formats appear in live discussions.
+- [ ] On Android, compare comments and replies by verified authors with those by an unverified channel owner. Check which badges YouTube supplies and how TalkBack announces them. Try long author names and large type.
 - [ ] Add native submission only with reliable confirmation and recovery after an uncertain result.
 
 ## 9. Shorts
@@ -144,13 +144,19 @@ Time management shows today's local viewing and Shorts totals, break reminders, 
 
 The applet bundles Zen Maru Gothic for text and IBM Plex Mono for labels such as Recent. Navigation and player controls use outlined icons. Classic Dark uses a brighter red for text and icons than for button fills.
 
+- [x] ✅ After an in-place update to the signed Dev v1 build at `f9f18c7` on a Samsung phone, the guest screen showed the Search and Sign in labels.
 - [ ] On Android, check loading, guest, empty, offline, retry and expired session states. Distinguish buffering, ads, age limits, membership restrictions, unavailable videos and closed comments. Verify that private content stays hidden while the account is uncertain.
 - [ ] On Android, verify the default Moksha theme, then Classic Light and Classic Dark after restarting each profile. Check text scaling, icon contrast and the Welcome layout in all three themes. Check Reduce motion on the watch page, panels, menus and mini player.
 - [ ] On Android, open Moksha Settings on Welcome, guest Home, during loading, at sign-in and after failure. With TalkBack, open it under Accessibility in Settings and check labels, focus order and return.
 - [ ] On Android, open Licenses in Moksha Settings while offline and read both bundled font notices to the end. Verify that the shared viewer works in this applet.
 - [ ] On Android, check browser availability without a companion. With a matching companion already present, switch to GeckoView, check separate sign-ins and return to WebView. Try Reader on an outside article, restore the original and return to the same list position.
 - [ ] On Android, make a diagnostic recording with sample data. Check the timer and Stop across screens, preview and remove the test report, then confirm its actions disappear.
-- [ ] On Android, inspect the launcher icon for centering and recognition. Repeat guest search, first playback and Back under comparable conditions before reporting performance changes.
+- [ ] On Android, inspect the launcher icon for centering and recognition.
+
+### Startup and playback performance
+
+- [x] ✅ On the same Samsung phone at `f9f18c7`, one cold launch with `am start -W` took 2,527 ms to first display. Android reported 26 janky frames out of 34 over 10 seconds. The Dev build was debuggable and network conditions varied. This run did not measure time to live content.
+- [ ] On Android, repeat cold launch, guest search, first playback and Back on the same phone and network for the baseline and candidate builds. Record first display, first live content and frame counts separately.
 
 ## Host checks
 
