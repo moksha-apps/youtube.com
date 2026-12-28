@@ -65,12 +65,15 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
-        Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
+        val hidden = !desk.proven && desk.personal(page, info.value?.optJSONObject("head"))
+        Veil(hidden && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
+            Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
+        }
         if (page.isPost && list.known && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
             Divider()
             Action("Add a comment", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) { if (desk.live.guest) desk.app.add() else desk.app.website(page.path, "Add a comment") }
         }
-        if (page.path == "/" && !desk.live.guest) FreshPill(desk, page, list, room)
+        if (page.path == "/" && !desk.live.guest && desk.proven) FreshPill(desk, page, list, room)
     } }
 }
 
@@ -134,7 +137,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.part == "playlists") item("sort", whole) { Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { ListSort(desk, page) } }
             if (page.part == "search" && list.known && !list.more && rows.isNotEmpty()) item("count", whole) { Heading(if (rows.size == 1) "1 result" else "${rows.size} results") }
-            item("signed out", whole) { Notice(signedOut != null, (if (desk.app.people.all.size > 1) "Google signed ${signedOut?.name?.ifEmpty { null } ?: "this account"} out." else "Google signed this account out.") + " You can still watch.", Glyph.WARN) {
+            item("signed out", whole) { Notice(signedOut != null, (if (desk.proven && desk.app.people.all.size > 1) "Google signed ${signedOut?.name?.ifEmpty { null } ?: "this account"} out." else "Google signed this account out.") + " You can still watch.", Glyph.WARN) {
                 Action("Sign in", tone = Tone.PLAIN, small = true) { signedOut?.let(desk.app::renew) }
             } }
             item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }

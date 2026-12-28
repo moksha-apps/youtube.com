@@ -14,7 +14,7 @@ import org.json.JSONObject
 /** Whose library this is, and the ways to be someone else. */
 @Composable
 internal fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidth()) {
-    val person = desk.app.people.all.find { it.handle == desk.live.person.handle } ?: desk.live.person
+    val person = desk.face
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (person.detail.startsWith("@")) desk.open(Place.Page("/${person.detail}", person.name)) else desk.visit(Destination.CHANNEL) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(person, size = 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
@@ -107,7 +107,7 @@ private fun PlayAll(desk: Desk, page: Place.Page, head: JSONObject, videos: List
 }
 
 /** Whether this is the channel of the account in use. */
-private fun Desk.owns(head: JSONObject) = !live.guest && live.person.detail.startsWith("@") && head.optString("handle").equals(live.person.detail, true)
+private fun Desk.owns(head: JSONObject) = !live.guest && proven && face.detail.startsWith("@") && head.optString("handle").equals(face.detail, true)
 
 @Composable
 private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column(Modifier.fillMaxWidth()) {
@@ -137,14 +137,15 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
         Action("Manage videos", Modifier.weight(1f)) { desk.visit(Destination.VIDEOS) }
         Action("Edit channel", Modifier.weight(1f)) { desk.visit(Destination.CUSTOMIZE) }
     } else if (follows || head.optBoolean("join")) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-        if (follows) Follow(desk, channel, head.optBoolean("subscribed"), Modifier.weight(1f), page.path, name)
+        if (follows) Follow(desk, channel, desk.follows(head, desk.proven), Modifier.weight(1f), page.path, name)
         if (head.optBoolean("join")) Action("Join", Modifier.weight(1f)) { desk.app.website(page.path, "Membership") }
     }
 }
 
-/** Subscribe, or what can be changed once subscribed. [page] is the channel's page, when that is what is open. */
+/** Subscribe, or what can be changed once subscribed. It waits while [now] is not known. [page] is the channel's page, when that is what is open. */
 @Composable
-fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modifier, page: String = "", name: String = "") {
+fun Follow(desk: Desk, channel: String, now: Boolean?, modifier: Modifier = Modifier, page: String = "", name: String = "") {
+    if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
     val on = desk.actions.chosen["subscribed $channel"]?.let { it == "true" } ?: now
     Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN, icon = if (on) Glyph.BELL else null) {
         if (on) desk.sheet = Sheets.Subscription(channel, now, page, desk.player.id, name) else desk.actions.subscribe(channel, now, true, page)

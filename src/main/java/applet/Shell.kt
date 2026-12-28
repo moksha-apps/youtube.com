@@ -15,6 +15,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 
@@ -28,10 +29,14 @@ fun Shell(app: App) {
     Box(Modifier.fillMaxSize()) {
         if (desk != null) {
             key(desk) {
-                Screens(desk)
-                // Each of these is a window above the cover, so it goes at once and without a movement. It is only
-                // there again when the same account is proven.
-                if (!app.checking) { SheetOf(desk); AskOf(desk) }
+                CompositionLocalProvider(LocalProven provides desk.proven) {
+                    Screens(desk)
+                    // Each of these is a window above the pages, so it goes at once and without a movement. It is only
+                    // there again when the same account is proven.
+                    val last = remember { arrayOfNulls<Sheets>(1) }
+                    desk.sheet?.let { last[0] = it }
+                    if (last[0].let { it == null || desk.shows(it) }) { SheetOf(desk); AskOf(desk) }
+                }
             }
             if (desk.sheet.let { it == null || desk.asks(it) } && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }
@@ -58,15 +63,15 @@ private fun BoxScope.Screens(desk: Desk) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)) {
         Travel(desk, low + if (small) frame.mini else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) WatchPage(desk, Modifier.graphicsLayer {
+    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere) { WatchPage(desk, Modifier.graphicsLayer {
         // The page stays under the picture on every way it takes.
         translationY = Stand.move(player, frame).let { it.y - it.rest.y }
         alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
-    })
+    }) }
     // The Create square rests above the bars and rises with the small player.
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
         val lift = animateFloatAsState(if (small) frame.mini.toFloat() else 0f, Motion.quick(), label = "lift")
-        CreateButton(Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
+        CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }) { desk.sheet = Sheets.Create }
     }
     if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
@@ -131,12 +136,36 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
     val room = PaddingValues(bottom = px(low) + clear)
     Column(Modifier.fillMaxSize().background(paper)) {
         TopBar(desk, at)
+        Stuck(desk)
         when (at) {
             is Place.Page -> PageScreen(desk, at, room)
-            is Place.Arrange -> ArrangeScreen(desk, at, room)
+            is Place.Arrange -> Veil(!desk.proven, lines = true) { ArrangeScreen(desk, at, room) }
             is Place.Search -> SearchScreen(desk, at, room)
             is Place.Settings -> SettingsScreen(desk, at, room)
-            is Place.People -> PeopleScreen(desk, at, room)
+            is Place.People -> Veil(!desk.proven, lines = true) { PeopleScreen(desk, at, room) }
         }
+    }
+}
+
+/** How long the account may stay unproven before that is explained, and how long without a connection. */
+private const val SLOW = 12_000L
+private const val SLOW_OFFLINE = 2_000L
+
+/** What belongs to the account is hidden while it is not proven. When that lasts, this says so and what can be done. */
+@Composable
+private fun Stuck(desk: Desk) {
+    val app = desk.app
+    val offline = app.reach.offline
+    val waits = !desk.proven && app.foreground && !app.checking && !desk.live.website
+    var tries by remember(desk) { mutableIntStateOf(0) }
+    var stuck by remember(desk) { mutableStateOf(false) }
+    LaunchedEffect(desk, waits, tries, offline) { stuck = false; if (waits) { delay(if (offline) SLOW_OFFLINE else SLOW); stuck = true } }
+    Notice(stuck && waits, when {
+        offline -> "You're offline. What belongs to your account is hidden until the connection is back."
+        desk.live.guest -> "YouTube is taking a while to answer."
+        else -> "YouTube has not said whose page this is, so what belongs to your account is hidden."
+    }, if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
+        Action("Try again", tone = Tone.PLAIN, small = true) { tries++; app.prove() }
+        Others(app, desk.live.person)
     }
 }

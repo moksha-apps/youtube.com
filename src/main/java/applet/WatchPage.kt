@@ -42,6 +42,8 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
     }
+    // What plays next and what YouTube suggests are picked for the account. The video and what is said about it are everybody's.
+    val hidden = !desk.live.guest && !desk.provenHere
     val lost = value == null && player.now.id == player.id && player.now.state == "failed"
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Night.page))
@@ -58,14 +60,14 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 item("owner") { Owner(desk, value) }
                 item("buttons") { Buttons(desk, value) }
                 item("talk") { Talk(desk, value) }
-                if (player.queue.isNotEmpty()) item("queue") { QueueCard(desk) }
-                if (player.activeList != null) item("list") { PlaylistBlock(desk) }
+                if (player.queue.isNotEmpty()) item("queue") { Veil(hidden) { QueueCard(desk) } }
+                if (player.activeList != null) item("list") { Veil(hidden) { PlaylistBlock(desk) } }
                 if (channel.isNotBlank() && related.known) item("source") {
                     val name = value?.optJSONObject("owner")?.let(Read::owner)?.name.orEmpty()
                     Chips(listOf("All" to !channelOnly, "From ${name.ifEmpty { "this channel" }}" to channelOnly)) { channelOnly = it == 1 }
                 }
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }
-                items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, true) } }
+                items(rows, { it.key }, { it::class }) { Veil(hidden) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, true) } } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { related.problem = "" } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
@@ -82,11 +84,6 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (panel != Panel.NONE) Column(Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
                     when (panel) {
                         Panel.TRANSCRIPT -> Transcript(desk)
-                        // The website's own chat lies over this. See Stand.
-                        Panel.CHAT -> {
-                            PanelHead("Live chat") { player.panel = Panel.NONE }
-                            Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
-                        }
                         else -> Comments(desk, Modifier.fillMaxSize()) { player.thread = null; player.panel = Panel.NONE }
                     }
                 }
@@ -121,7 +118,7 @@ private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().
             if (count.isNotEmpty()) Label(count, size = 12.5f, color = muted, lines = roomy(1))
         }
     }
-    if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, told.optBoolean("subscribed"), name = who.name)
+    if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, desk.follows(told, desk.provenHere), name = who.name)
 }
 
 @Composable
@@ -131,8 +128,8 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         item("votes") { Votes(desk, value) }
         item("share") { Pill(Glyph.SHARE, "Share") { if (player.id == id) desk.shareHere() } }
-        item("save") { Pill(Glyph.SAVE, "Save", value != null) {
-            if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() }
+        item("save") { Pill(Glyph.SAVE, "Save", value != null && (desk.live.guest || desk.provenHere)) {
+            if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() }
             else desk.sheet = Sheets.Save(id)
         } }
         item("site") { Pill(Glyph.WEB, "Original page") { desk.app.website(player.path, player.title) } }
@@ -158,14 +155,14 @@ private fun Votes(desk: Desk, value: JSONObject?) {
     Row(Modifier.height(44.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner), verticalAlignment = Alignment.CenterVertically) {
         val liked = vote == "like"
         val tint = if (liked) onSurfaceAccent else quiet
-        Row(Modifier.fillMaxHeight().clickable(enabled = value != null, role = Role.Button) { desk.actions.like(id, told, if (liked) "none" else "like") }
+        Row(Modifier.fillMaxHeight().clickable(enabled = told != null, role = Role.Button) { if (told != null) desk.actions.like(id, told, if (liked) "none" else "like") }
             .semantics(true) { contentDescription = "Like"; selected = liked }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.LIKE, Modifier.pop(liked), tint, 19.dp, if (liked) tint else Color.Transparent)
             Rolling(value?.optString("likes").orEmpty().ifEmpty { "Like" }, Modifier.padding(start = 8.dp), 14f, tint, FontWeight.Bold)
         }
         Spacer(Modifier.width(1.dp).height(24.dp).background(line))
         val disliked = vote == "dislike"
-        Box(Modifier.fillMaxHeight().width(48.dp).clickable(enabled = value != null, role = Role.Button) { desk.actions.like(id, told, if (disliked) "none" else "dislike") }
+        Box(Modifier.fillMaxHeight().width(48.dp).clickable(enabled = told != null, role = Role.Button) { if (told != null) desk.actions.like(id, told, if (disliked) "none" else "dislike") }
             .semantics { contentDescription = "Dislike"; selected = disliked }, Alignment.Center) { Icon(Glyph.DISLIKE, Modifier.pop(disliked), if (disliked) onSurfaceAccent else quiet, 19.dp, if (disliked) onSurfaceAccent else Color.Transparent) }
     }
 }
@@ -180,7 +177,7 @@ private fun Pill(glyph: Glyph, text: String, enabled: Boolean = true, press: () 
 
 @Composable
 private fun Talk(desk: Desk, value: JSONObject?) = Column {
-    if (desk.player.now.live && value?.optBoolean("chat") == true) TalkCard("Live chat", "", "Read along and take part") { desk.player.panel = Panel.CHAT }
+    if (desk.player.now.live && value?.optBoolean("chat") == true) TalkCard("Live chat", "", "Opens the original page") { desk.app.website(desk.player.path, "Live chat") }
     val closed = value?.optString("closed").orEmpty()
     if (closed.isNotEmpty()) Label(closed, Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted)
     else if (value?.optBoolean("comments") == true) TalkCard("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }

@@ -42,7 +42,7 @@ fun Cover(app: App) {
                 if (state.person == Person.GUEST) Action("Sign in") { app.add() }
                 Others(app, state.person)
             }
-            is State.Open -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
+            is State.Open -> Waiting(app, app.attempt.person)
         }
     }
 }
@@ -50,8 +50,9 @@ fun Cover(app: App) {
 /** The shape of the first page. A long wait says why, and the page opens by itself as soon as YouTube answers. */
 @Composable
 private fun ColumnScope.Waiting(app: App, person: Person) {
-    var slow by remember(person) { mutableStateOf(false) }
-    LaunchedEffect(person) { delay(SLOW); slow = true }
+    val attempt = app.attempt
+    var slow by remember(attempt) { mutableStateOf(false) }
+    LaunchedEffect(attempt) { delay(SLOW); slow = true }
     val offline = app.reach.offline
     Notice(offline || slow, if (offline) "You're offline. YouTube opens when the connection is back." else "YouTube is taking a while. It opens here as soon as it answers.",
         if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
@@ -69,8 +70,14 @@ private fun Middle(title: String, detail: String, art: Art = Art.ARCH, actions: 
     Box(Modifier.fillMaxSize(), Alignment.CenterStart) { Blank(title, detail, art, actions = actions) }
 
 @Composable
-private fun Others(app: App, person: Person) {
-    val next = app.people.all.firstOrNull { it.handle != person.handle } ?: Person.GUEST
-    if (person.privateViewing) Action("Leave Incognito") { app.switch(app.people.current) }
-    else if (!person.guest) Action(if (next.guest) "Use as guest" else "Use ${next.name}") { app.switch(next) }
+internal fun Others(app: App, person: Person) {
+    val before = app.before.takeIf { app.attempt.adding && app.attempt.person.handle == person.handle && it.handle != person.handle }
+    val account = app.people.all.firstOrNull()
+    // Nobody is proven here, so no account is named.
+    when {
+        person.privateViewing -> Action("Leave Incognito", small = true) { app.switch(app.people.current) }
+        before != null -> Action("Go back", small = true) { app.switch(before) }
+        !person.guest -> Action("Use as guest", small = true) { app.switch(Person.GUEST) }
+        account != null -> Action("Use your account", small = true) { app.switch(account) }
+    }
 }

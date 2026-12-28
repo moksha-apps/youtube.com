@@ -157,8 +157,8 @@ fun Desk.send(address: String, title: String) {
     try {
         app.activity.startActivity(android.content.Intent.createChooser(send, "Share"))
     } catch (_: android.content.ActivityNotFoundException) {
-        app.tell("No app is available to share this link")
+        app.tell("No app is available to share this link", open = true)
     } catch (_: SecurityException) {
-        app.tell("This phone did not allow sharing")
+        app.tell("This phone did not allow sharing", open = true)
     }
 }

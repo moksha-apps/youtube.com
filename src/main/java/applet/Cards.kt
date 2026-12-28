@@ -115,7 +115,7 @@ fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int =
     if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner))
     val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
     if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp))
-    if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(colors.error)) }
+    if (video.seen > 0 && LocalProven.current) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(colors.error)) }
 }
 
 @Composable

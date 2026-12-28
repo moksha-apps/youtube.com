@@ -1,5 +1,9 @@
 package applet
 
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
@@ -20,6 +24,9 @@ data class Held(val owner: String, val turn: Long)
 class Proof(private val session: Session, private val context: String, private val scope: CoroutineScope) {
     private val current = MutableStateFlow<Held?>(null)
     val held: StateFlow<Held?> = current.asStateFlow()
+    /** The same for the screens. It changes in the moment the proof does, so nothing is drawn once more without it. */
+    var now by mutableStateOf<Held?>(null)
+        internal set
     private val taking = Mutex()
     private var turns = 0L
     /** Rises whenever the proof ends. An answer to a question from before that says nothing about now. */
@@ -32,7 +39,8 @@ class Proof(private val session: Session, private val context: String, private v
     /** The host only proves a page that is on screen. Until then a question waits instead of asking again and again. */
     val seen = MutableStateFlow(true)
 
-    private fun end() { ends++; current.value = null }
+    private fun end() { ends++; put(null) }
+    private fun put(held: Held?) { now = held; current.value = held }
 
     private var asking: Job? = null
 
@@ -46,13 +54,17 @@ class Proof(private val session: Session, private val context: String, private v
     suspend fun take(within: Long = 20_000): Held? = withTimeoutOrNull(within) {
         taking.withLock {
             current.value?.let { return@withTimeoutOrNull it }
+            // A page that does not answer soon is asked less and less often, but never given up.
+            val since = SystemClock.elapsedRealtime()
+            var pause = 100L
             while (!resting) {
                 if (!seen.value) { seen.first { it }; continue }
                 val asked = ends
                 val owner = try { session.accountScope(context) } catch (_: ClientFailure) { null }
                 if (asked != ends) continue
-                if (owner != null) return@withTimeoutOrNull Held(owner, ++turns).also { current.value = it }
-                delay(100)
+                if (owner != null) return@withTimeoutOrNull Held(owner, ++turns).also(::put)
+                delay(pause)
+                pause = (pause * 3 / 2).coerceAtMost(if (SystemClock.elapsedRealtime() - since < 60_000) 1_000 else 4_000)
             }
             null
         }

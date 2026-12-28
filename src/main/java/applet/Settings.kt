@@ -66,15 +66,15 @@ private fun <T> ChoiceLine(desk: Desk, title: String, selected: T, options: List
 
 @Composable
 private fun AllSettings(desk: Desk) {
-    val person = desk.live.person
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.sheet = Sheets.Accounts }.padding(Gutter, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+    val person = desk.face
+    Veil(!desk.proven) { Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.sheet = Sheets.Accounts }.padding(Gutter, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Face(person, size = 40.dp)
         Column(Modifier.weight(1f)) {
-            Label(person.name.ifEmpty { if (person.guest) "Not signed in" else "Google account" }, size = 15, weight = FontWeight.Medium, lines = roomy(1))
+            Label(if (person.guest) "Not signed in" else person.title, size = 15, weight = FontWeight.Medium, lines = roomy(1))
             Label(if (person.guest) "Sign in or change account" else "Change account", size = 13, color = muted)
         }
         Icon(Glyph.FORWARD, color = muted, size = 20.dp)
-    }
+    } }
     Divider()
     Group("Account") {
         if (!desk.live.guest) PartLine(desk, Part.ACCOUNT, Glyph.PERSON)
@@ -108,8 +108,7 @@ private fun AllSettings(desk: Desk) {
 
 @Composable
 private fun AccountSettings(desk: Desk) {
-    val person = desk.live.person
-    Line(null, "Channel", ORIGINAL, value = person.name, chevron = true) { desk.visit(Destination.CHANNEL) }
+    Line(null, "Channel", ORIGINAL, value = if (desk.proven) desk.face.name else "", chevron = true) { desk.visit(Destination.CHANNEL) }
     Line(null, "Google Account", ORIGINAL, chevron = true) { desk.visit(Destination.GOOGLE) }
     Line(null, "Membership", ORIGINAL, chevron = true) { desk.visit(Destination.BILLING) }
     Line(null, "Add or manage channels", ORIGINAL, chevron = true) { desk.visit(Destination.SWITCH) }

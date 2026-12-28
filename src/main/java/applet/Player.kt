@@ -28,7 +28,7 @@ internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValue
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 /** What covers the list below the picture. */
-enum class Panel { NONE, COMMENTS, TRANSCRIPT, CHAT }
+enum class Panel { NONE, COMMENTS, TRANSCRIPT }
 
 @Immutable data class Broadcast(val status: String, val startsAt: Long = 0)
 
@@ -126,7 +126,6 @@ class Player(private val desk: Desk) {
             if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
             queue.add(0, it)
         }
-        follow(item)
     }
 
     fun startList(first: Video, rest: List<Video>) {
@@ -151,8 +150,6 @@ class Player(private val desk: Desk) {
             previous.add(current)
             if (previous.size > 50) previous.removeAt(0)
         }
-        queue.consumeThrough(at, current, repeatQueue)
-        follow(item)
     }
     /** Seconds until the next video starts by itself, or null. */
     var countdown by mutableStateOf<Int?>(null)
@@ -213,7 +210,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch {
             // A hidden or unmounted player can remain unproven indefinitely. Wait for a change without polling.
             val visible = snapshotFlow { mountedState && stage != Stage.HIDDEN && !away && desk.app.foreground && !live.website }
-            combine(live.playing.held, visible) { held, watching -> watching && held == null }.collectLatest { missing ->
+            combine(live.playing.held, visible) { held, watching -> watching && held?.owner != desk.owner }.collectLatest { missing ->
                 cut = false
                 var turns = 0
                 while (missing) {
@@ -237,30 +234,6 @@ class Player(private val desk: Desk) {
                     // A start that still runs gives its own message, or ends while the video still loads.
                     if (waited >= 60 && starting?.isActive != true && problem.isEmpty()) { problem = LATE; break }
                 }
-            }
-        }
-    }
-
-    /** Whether the website has drawn its chat. Before that its page is an empty white one. */
-    var talks by mutableStateOf(false)
-        private set
-
-    /** The website's chat is open only while someone reads it, since it never stops loading. */
-    init {
-        desk.scope.launch {
-            var held = false
-            snapshotFlow { if (panel == Panel.CHAT && stage == Stage.WATCH && id.isNotEmpty()) id to desk.app.palette.dark else null }.collectLatest { open ->
-                talks = false
-                try {
-                    if (open == null) { if (held) { live.session.place(CHAT, PagePlace.COVERED); live.session.loadPath(CHAT, "/robots.txt") }; return@collectLatest }
-                    if (!held) { held = true; desk.app.stand().holdChat(live) }
-                    live.session.loadPath(CHAT, "/live_chat?is_popout=1&v=${open.first}" + if (open.second) "&dark_theme=1" else "")
-                    live.session.place(CHAT, PagePlace.TOUCH)
-                    talks = withTimeoutOrNull(30_000) {
-                        while (try { live.session.control(CHAT, "drawn", args("id" to open.first), Json) { JSONObject(it) }.optBoolean("ready") } catch (_: ClientFailure) { false } != true) delay(200)
-                    } != null
-                    if (!talks) { desk.app.tell("The chat did not open"); panel = Panel.NONE }
-                } catch (_: ClientFailure) { desk.app.tell("The chat did not open"); panel = Panel.NONE }
             }
         }
     }
@@ -358,7 +331,7 @@ class Player(private val desk: Desk) {
                 if (asked > 0 && shown) return@launch
                 val clock = SystemClock.elapsedRealtime()
                 // A page that is gone hears nothing, so the app itself loads another one, and again until the connection is back.
-                val quiet = live.playing.held.value == null && clock - heardAt > 2_500
+                val quiet = live.playing.held.value?.owner != desk.owner && clock - heardAt > 2_500
                 if ((lost && asked == 0L || anew && quiet) && clock - loaded > 10_000) {
                     loaded = clock
                     load(path)
@@ -409,7 +382,7 @@ class Player(private val desk: Desk) {
     internal fun preview(selection: Clip) {
         if (!desk.app.foreground || asleep || away || live.website || desk.app.desk !== desk || stage != Stage.WATCH ||
             now.ad || now.live || now.id != selection.id || id != selection.id || starting?.isActive == true) {
-            desk.app.tell("Wait for this video to be ready")
+            desk.app.tell("Wait for this video to be ready", open = true)
             return
         }
         counting?.cancel()
@@ -424,7 +397,7 @@ class Player(private val desk: Desk) {
             if (result?.optBoolean("done") == true) {
                 clip = selection
                 desk.app.tell("Preview requested · ${selection.title}")
-            } else desk.app.tell("Couldn’t start this preview")
+            } else desk.app.tell("Couldn’t start this preview", open = true)
         }
     }
 
@@ -480,7 +453,7 @@ class Player(private val desk: Desk) {
             if (result?.optBoolean("done") == true) withTimeoutOrNull(5_000) {
                 while (id == video && (choices.id != video || choices.active != track)) delay(200)
             }
-            if (id == video && (choices.id != video || choices.active != track)) desk.app.tell("YouTube did not select that audio track")
+            if (id == video && (choices.id != video || choices.active != track)) desk.app.tell("YouTube did not select that audio track", open = true)
         }
     }
     fun styleCaptions() = tell("captionStyle", "size" to desk.prefs.captionSize, "color" to desk.prefs.captionColour, "back" to desk.prefs.captionBack, "font" to desk.prefs.captionFont, "edge" to desk.prefs.captionEdge)
@@ -510,7 +483,7 @@ class Player(private val desk: Desk) {
             delay(minutes * 60_000L)
             pause()
             sleep = 0; sleepFor = 0
-            desk.app.tell("Paused by the sleep timer", "30 more min") { if (stage != Stage.HIDDEN) { play(); sleepIn(30) } }
+            desk.app.tell("Paused by the sleep timer", "30 more min", open = true) { if (stage != Stage.HIDDEN) { play(); sleepIn(30) } }
         }
     }
 

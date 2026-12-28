@@ -62,8 +62,8 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     post.video?.let { VideoRow(desk, it) }
     // The post opens here with its comments. Reactions wait on YouTube's own page.
     FlowRow(Modifier.fillMaxWidth().then(if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post") { desk.open(Place.Page(discussion.path, "Post")) }).padding(horizontal = 6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
-        Fact(Glyph.LIKE, post.likes, "likes", post.vote == "like")
-        Fact(Glyph.DISLIKE, "", "", post.vote == "dislike")
+        Fact(Glyph.LIKE, post.likes, "likes", LocalProven.current && post.vote == "like")
+        Fact(Glyph.DISLIKE, "", "", LocalProven.current && post.vote == "dislike")
         if (post.comments.isNotEmpty()) Fact(Glyph.COMMENT, post.comments, "comments")
         if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 8.dp), 12.5f, muted)
     }
@@ -87,8 +87,8 @@ internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth())
     post.video?.let { VideoRow(desk, it) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Like or dislike on YouTube", onClick = original)) {
-            Fact(Glyph.LIKE, post.likes, "likes", post.vote == "like")
-            Fact(Glyph.DISLIKE, "", "", post.vote == "dislike")
+            Fact(Glyph.LIKE, post.likes, "likes", LocalProven.current && post.vote == "like")
+            Fact(Glyph.DISLIKE, "", "", LocalProven.current && post.vote == "dislike")
         }
         Action("Share", tone = Tone.PLAIN, icon = Glyph.SHARE, small = true) { desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
     }
@@ -100,12 +100,13 @@ internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth())
 private fun Answer(choice: Choice, open: (() -> Unit)?) {
     val share = choice.share.filter { it.isDigit() || it == '.' }.toFloatOrNull()?.div(100f)?.coerceIn(0f, 1f) ?: 0f
     val fill = surface
+    val chosen = choice.chosen && LocalProven.current
     Row(Modifier.fillMaxWidth().clip(Corner).background(paper).drawBehind { drawRect(fill, size = Size(size.width * share, size.height)) }
-        .border(1.dp, if (choice.chosen) accent else colors.edge, Corner).then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Vote on YouTube", onClick = open))
+        .border(1.dp, if (chosen) accent else colors.edge, Corner).then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Vote on YouTube", onClick = open))
         .heightIn(min = 44.dp).padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), Corner)
-        Label(choice.text, Modifier.weight(1f), 14, weight = if (choice.chosen) FontWeight.Bold else FontWeight.Normal)
-        if (choice.share.isNotEmpty()) Label(choice.share, Modifier.padding(start = 8.dp), 13, weight = if (choice.chosen) FontWeight.Bold else FontWeight.Normal)
+        Label(choice.text, Modifier.weight(1f), 14, weight = if (chosen) FontWeight.Bold else FontWeight.Normal)
+        if (choice.share.isNotEmpty()) Label(choice.share, Modifier.padding(start = 8.dp), 13, weight = if (chosen) FontWeight.Bold else FontWeight.Normal)
     }
 }
 

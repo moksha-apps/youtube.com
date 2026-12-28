@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.ui.draw.alpha
 import android.os.SystemClock
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animate
@@ -28,7 +29,6 @@ private val SOUND = Regex("/source/([a-zA-Z0-9_-]{11})/shorts")
 
 /** What the website said about the open Short, once it is about this one. */
 private val Player.told: JSONObject? get() = about.value?.takeIf { it.optString("id") == id }
-private val Player.vote get() = when (told?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
 /** The player names a Short a moment later than the page does. */
 private val Player.name get() = title.ifEmpty { told?.optString("title").orEmpty() }
 private val Player.sound get() = told?.optString("sound").orEmpty().takeIf(SOUND::matches).orEmpty()
@@ -100,7 +100,7 @@ private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit)
                 }
             },
             onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { held = true; fast(true); player.rate(hold, keep = false) } },
-            onDoubleTap = { val told = player.vote; if (told != "like") desk.actions.like(player.id, told, "like") },
+            onDoubleTap = { val told = desk.vote(player.told); if (told != null && told != "like") desk.actions.like(player.id, told, "like") },
             onTap = { player.toggle() })
     }.pointerInput(player, rest) {
         val speed = VelocityTracker()
@@ -150,9 +150,9 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
             Label(name, size = 14, color = Night.ink, weight = FontWeight.Bold, lines = roomy(1))
         }
         if (who != null && who.id.isNotEmpty()) {
-            val was = owner.optBoolean("subscribed")
-            val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
-            Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
+            val was = desk.follows(owner, desk.provenHere)
+            val on = was != null && desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
+            if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
                 if (on) desk.sheet = Sheets.Subscription(who.id, was, "", player.id, who.name) else desk.actions.subscribe(who.id, was, true)
             }.padding(horizontal = 6.dp), Alignment.Center) {
                 Label(if (on) "Subscribed" else "Subscribe", Modifier.clip(Corner).background(if (on) Night.ink.copy(alpha = .2f) else Night.ink).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on) Night.ink else Night.page, FontWeight.Bold, 1)
@@ -188,7 +188,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", value != null) { turn("dislike") }
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
     Side(Glyph.SAVE, "Save", "Save") {
-        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() } else desk.sheet = Sheets.Save(player.id)
+        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() } else desk.sheet = Sheets.Save(player.id)
     }
     Side(Glyph.SHARE, "Share", "Share") { desk.share(player.id, player.title) }
     if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
@@ -201,7 +201,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
 
 @Composable
 private fun Side(glyph: Glyph, text: String, name: String, on: Boolean = false, enabled: Boolean = true, press: () -> Unit) =
-    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics(true) { contentDescription = name; selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
+    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (enabled) 1f else .5f).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics(true) { contentDescription = name; selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
         val tint = if (on) Night.mark else Night.ink
         Icon(glyph, Modifier.pop(on), tint, 25.dp, if (on) tint else Color.Transparent)
         // Six buttons have to fit beside the picture, so their words grow only a little with the phone's text.

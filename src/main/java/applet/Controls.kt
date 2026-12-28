@@ -197,7 +197,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
         jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
         if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
         if (finished) Finished(desk, Modifier.then(fade))
-        player.countdown?.let { left -> Countdown(player, left) }
+        player.countdown?.let { left -> Countdown(desk, player, left) }
         if (waits) Trouble(desk, Modifier.then(fade))
         if (shown || finished || waits || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
             .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
@@ -296,8 +296,9 @@ private fun Finished(desk: Desk, modifier: Modifier) {
 internal fun Slow(content: @Composable () -> Unit) { var late by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(300); late = true }; if (late) content() }
 
 @Composable
-private fun Countdown(player: Player, left: Int) {
-    val next = player.next()
+private fun Countdown(desk: Desk, player: Player, left: Int) {
+    // Which video YouTube picked next is about the account.
+    val next = player.next().takeIf { desk.live.guest || desk.provenHere }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", tone = Tone.NIGHT) { player.stay() }
         Action("Play now", tone = Tone.GOLD) { player.stay(); player.skip() }

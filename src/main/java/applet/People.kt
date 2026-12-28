@@ -11,9 +11,12 @@ import org.json.JSONObject
 
 /**
  * A Google account that signed in on this phone, or a guest. [handle] names the browser profile that holds its
- * session. It is random, so it says nothing about the person, and it is never used for anybody else.
+ * session. It is random, so it says nothing about the person, and it is never used for anybody else. One account can
+ * have several channels, so [owner] says whose name and picture these are, by the opaque name the host proved.
  */
-@Immutable data class Person(val handle: String, val name: String = "", val detail: String = "", val avatar: String = "", val privateViewing: Boolean = false) {
+@Immutable data class Person(val handle: String, val name: String = "", val detail: String = "", val avatar: String = "", val privateViewing: Boolean = false, val owner: String = "") {
+    /** What a list calls it, also before YouTube has said its name. */
+    val title get() = name.ifEmpty { "New account" }
     val guest get() = handle.isEmpty() || privateViewing
     companion object { val GUEST = Person("", "Guest") }
 }
@@ -33,7 +36,7 @@ class People(context: Context) {
     /** Profiles that nobody uses any more. The browser lets go of one only before it is first used, so they wait for the next start. */
     val gone: Set<String> get() = store.getStringSet("gone", emptySet()).orEmpty()
 
-    fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, "New account")
+    fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) })
 
     fun privateGuest() = fresh().copy(name = "Incognito", privateViewing = true)
 

@@ -107,7 +107,7 @@ internal fun BroadcastStatus(desk: Desk) {
                 if (!valid()) return@launch
                 val result = reply?.takeIf { it.optString("id") == id }?.broadcast()
                 if (result != null) checked = result
-                desk.app.tell(if (result == null) "Could not confirm the broadcast status" else "Broadcast status updated")
+                desk.app.tell(if (result == null) "Could not confirm the broadcast status" else "Broadcast status updated", open = true)
             } finally { refreshing = false }
         }
     }
@@ -137,7 +137,7 @@ internal fun scheduledMillis(id: String, seconds: Long, now: Long = System.curre
 /** Only the calendar editor can save an event. No permission to read or write calendars is needed. */
 internal fun Desk.calendar(video: Video) {
     if (app.desk !== this || live.person.privateViewing || !video.upcoming) return
-    val start = scheduledMillis(video.id, video.startsAt) ?: return app.tell("Check the start time on YouTube")
+    val start = scheduledMillis(video.id, video.startsAt) ?: return app.tell("Check the start time on YouTube", open = true)
     val editor = Intent(Intent.ACTION_INSERT, CalendarContract.Events.CONTENT_URI)
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
         .putExtra(CalendarContract.Events.TITLE, video.title.take(300).ifBlank { "YouTube" })
@@ -145,8 +145,8 @@ internal fun Desk.calendar(video: Video) {
     try {
         app.activity.startActivity(editor)
     } catch (_: android.content.ActivityNotFoundException) {
-        app.tell("No calendar app is available")
+        app.tell("No calendar app is available", open = true)
     } catch (_: SecurityException) {
-        app.tell("This device could not open the calendar")
+        app.tell("This device could not open the calendar", open = true)
     }
 }

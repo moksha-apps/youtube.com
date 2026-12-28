@@ -46,7 +46,7 @@ class MainActivity : ComponentActivity() {
         if (app.desk?.place !== search) return@registerForActivityResult
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
         if (result.resultCode == RESULT_OK && !text.isNullOrBlank()) search.spoken = text
-        else app.tell("No speech received. Type your search instead.")
+        else app.tell("No speech received. Type your search instead.", open = true)
     }
 
     fun listen(search: Place.Search) {
@@ -57,7 +57,7 @@ class MainActivity : ComponentActivity() {
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube")
         runCatching { recognition.launch(intent) }.onFailure {
             voiceTarget = null
-            app.tell("Voice search is unavailable. Type your search instead.")
+            app.tell("Voice search is unavailable. Type your search instead.", open = true)
         }
     }
 

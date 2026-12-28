@@ -42,7 +42,6 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         private set
     private var clip: FrameLayout? = null
     private var page: FrameLayout? = null
-    private var chat: FrameLayout? = null
     private var over: View? = null
     private var base: View? = null
     private var pages: View? = null
@@ -107,24 +106,16 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         }
     }
 
-    /** The website's own chat, which goes in the place of the page under the picture. */
-    suspend fun holdChat(live: Live) {
-        val slot = FrameLayout(activity).apply { visibility = INVISIBLE }
-        chat = slot
-        addView(slot, 1, LayoutParams(frame.width.coerceAtLeast(1), (frame.height / 2).coerceAtLeast(1)))
-        live.session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
-    }
-
     fun clear() {
         bare = false
         (pages as? ComposeView)?.disposeComposition()
-        listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
-        base = null; chat = null; clip = null; over = null; page = null; pages = null
+        listOfNotNull(base, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
+        base = null; clip = null; over = null; page = null; pages = null
     }
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?, val talks: Boolean)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -135,15 +126,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
         val open = app.state is State.Open && !app.checking
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true,
-            if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null, player?.talks == true)
-    }
-
-    /** Under the picture and the title of the panel, and above the keyboard. */
-    private fun talk(picture: Box4): Box4 {
-        val top = picture.y + picture.height + (TopHeight.value + 1) * frame.density
-        val width = min(frame.width, (840 * frame.density).roundToInt())
-        return Box4((frame.width - width) / 2f, top, width, (frame.height - top - maxOf(frame.bottom, frame.keyboard)).roundToInt().coerceAtLeast(1))
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true)
     }
 
     private fun draw(it: Arranged) {
@@ -165,15 +148,6 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             scaleX = it.scale; scaleY = it.scale
             translationX = it.x; translationY = it.y
             alpha = it.alpha
-        }
-        chat?.apply {
-            // A page that is out of sight does not draw itself, so until it has it is only clear.
-            visibility = if (it.chat != null) VISIBLE else INVISIBLE
-            alpha = if (it.talks) 1f else 0f
-            it.chat?.let { at ->
-                if (layoutParams.width != at.width || layoutParams.height != at.height) layoutParams = LayoutParams(at.width, at.height)
-                translationX = at.x; translationY = at.y
-            }
         }
         fill(it.full, it.asked, it.tall)
     }

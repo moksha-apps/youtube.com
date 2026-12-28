@@ -117,7 +117,7 @@ private fun WriteBar(desk: Desk, video: String, to: Comment?) {
     Column(Modifier.fillMaxWidth().background(card)) {
         Divider()
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 9.dp, bottom = 9.dp + if (desk.player.stage == Stage.SHORTS) 0.dp else px(LocalFrame.current.bottom)), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Face(desk.live.person, size = 30.dp)
+            Face(desk.face, size = 30.dp)
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(Corner).background(paper).border(1.dp, colors.edge, Corner).clickable(role = Role.Button) {
                 when { guest -> desk.app.add(); to == null -> desk.sheet = Sheets.Draft(video); else -> desk.sheet = Sheets.Draft(video, to.key, to.by.name) }
             }.padding(horizontal = 12.dp, vertical = 8.dp), Alignment.CenterStart) { Label(if (guest) "Sign in to comment" else if (to == null) "Add a comment" else "Add a reply", color = muted, lines = 1) }
@@ -140,7 +140,7 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
         var all by remember { mutableStateOf(whole) }
         Linked(desk, it.body, Modifier.fillMaxWidth().clickable(enabled = !all, onClickLabel = "Read all") { all = true }.animateContentSize(Motion.quick()).padding(top = 3.dp), 15, if (all) Int.MAX_VALUE else 5)
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            val liked = it.vote == "like"
+            val liked = it.vote == "like" && LocalProven.current
             Row(Modifier.widthIn(min = 62.dp).semantics(mergeDescendants = true) { contentDescription = "${it.likes.ifEmpty { "0" }} likes" }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
                 Label(it.likes, Modifier.padding(start = 6.dp), 13, muted)
@@ -220,8 +220,8 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         desk.app.website(path, if (reply) "Reply" else "Comment")
     }
     Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Face(desk.live.person, size = 28.dp)
-        Label(if (reply) "Replying to ${draft.author}" else "Commenting as ${desk.live.person.name}", Modifier.padding(start = 10.dp), 14, muted, lines = 1)
+        Face(desk.face, size = 28.dp)
+        Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = 1)
     }
     Column(Modifier.padding(horizontal = Gutter)) {
         val focus = remember { FocusRequester() }

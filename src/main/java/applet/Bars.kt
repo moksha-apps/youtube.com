@@ -89,7 +89,7 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
     when {
         night -> IconButton(Glyph.MORE, "Incognito options", color = tint) { desk.sheet = Sheets.Private }
         guest -> Action("Sign in", Modifier.padding(horizontal = 6.dp), small = true) { desk.app.add() }
-        else -> Face(desk.live.person, Modifier.padding(horizontal = 4.dp)) { desk.sheet = Sheets.Accounts }
+        else -> Face(desk.face, Modifier.padding(horizontal = 4.dp)) { desk.sheet = Sheets.Accounts }
     }
 }
 
@@ -125,9 +125,10 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val top: () -> Unit = { scope.launch { if (still) place.list.scrollToItem(0) else place.list.animateScrollToItem(0) } }
     val listing = head?.takeIf { it.optString("kind") == "playlist" }
     val bare = listing != null && desk.feeds.list(place.path).let { it.known && it.rows.isEmpty() }
-    val title = when { listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
+    val hidden = !desk.proven && desk.personal(place, head)
+    val title = when { hidden && place.isList && !place.kept -> ""; listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
     if (place.path.startsWith("/results?") || place.part == "search") return ResultsBar(desk, place)
-    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> if (finding) FindBar(place) else PageBar(title, if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
+    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> if (finding) FindBar(place) else PageBar(title, if (hidden) "" else if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
             place.isPost -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
@@ -171,17 +172,17 @@ private fun FindBar(place: Place.Page) = Column(Modifier.fillMaxWidth().backgrou
 fun Face(person: Person, modifier: Modifier = Modifier, size: Dp = 32.dp, press: (() -> Unit)? = null) {
     val touch = if (press == null) Modifier else Modifier.clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Accounts" }
     Box(modifier.size(if (press == null) size else size.coerceAtLeast(44.dp)).clip(CircleShape).then(touch), Alignment.Center) {
-        if (person.avatar.isNotEmpty()) CompositionLocalProvider(LocalImages provides LocalAlbum.current(person)) { Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape) }
+        if (LocalProven.current && person.avatar.isNotEmpty()) CompositionLocalProvider(LocalImages provides LocalAlbum.current(person)) { Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape) }
         else Box(Modifier.size(size).background(surface, CircleShape), Alignment.Center) { Icon(Glyph.PERSON, color = muted, size = size * .6f) }
     }
 }
 
 /** A gold, gently raised square that opens the Create sheet. */
 @Composable
-internal fun CreateButton(modifier: Modifier, press: () -> Unit) {
+internal fun CreateButton(enabled: Boolean, modifier: Modifier, press: () -> Unit) {
     val shape = RoundedCornerShape(4.dp)
     Box(modifier.size(FabSize).shadow(6.dp, shape).background(Gold).border(1.dp, GoldEdge, shape)
-        .clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Create" }, Alignment.Center) {
+        .clickable(enabled = enabled, role = Role.Button, onClick = press).semantics { contentDescription = "Create" }, Alignment.Center) {
         Icon(Glyph.ADD, color = colors.onHighlight, size = 26.dp)
     }
 }
@@ -273,6 +274,8 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
     var last by remember { mutableStateOf(told) }
     if (told != null) last = told
     LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
+    // What it tells about the account goes with the account, even while it fades out.
+    if (last?.open == false && !desk.proven) return
     val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
     // Over a full screen it stays clear of the time and the bar to seek with.
     val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp

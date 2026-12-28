@@ -2,6 +2,7 @@ package applet
 
 import android.app.Activity
 import android.content.Context
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
@@ -12,9 +13,11 @@ import computer.nirvana.moksha.runtime.WebsiteSheet
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 
 enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark");
@@ -33,7 +36,11 @@ sealed interface State {
     data class Broken(val person: Person) : State
 }
 
-data class Told(val text: String, val action: String = "", val at: Long = System.nanoTime(), val run: () -> Unit = {})
+/** [open] says nothing about anybody, so it also shows while it is not proven whose page is there. */
+data class Told(val text: String, val action: String = "", val at: Long = System.nanoTime(), val open: Boolean = false, val run: () -> Unit = {})
+
+/** One try to open somebody's YouTube. Another try is for the same person and the same wish to sign in. */
+@Immutable class Attempt(val person: Person, val adding: Boolean)
 
 /** One open session with the website, in the browser profile of one person. */
 class Live(val session: Session, val person: Person, scope: CoroutineScope) {
@@ -50,6 +57,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope) {
     internal var admitted = false
     /** Counts how often the website came to the front, so that a check of an earlier visit does not end a later one. */
     internal var visits = 0
+    internal val since = SystemClock.elapsedRealtime()
     /** Its page has said who it is for, or is only slow, and the proof is still to come. */
     internal var waiting = false
     /** Another account or channel is there now, so this session is on its way out. */
@@ -76,6 +84,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     val desk: Desk? get() = (state as? State.Open)?.desk
     var live by mutableStateOf<Live?>(null)
         private set
+    var attempt by mutableStateOf(Attempt(people.current, false))
+        private set
     /** The website was in front, where the person may have changed the account. Nothing shows until it is proven again. */
     var checking by mutableStateOf(false)
         private set
@@ -90,12 +100,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private var opening: Job? = null
     private var leaving: Job? = null
     /** Who was in use before somebody started to add an account. */
-    private var before = people.current
+    var before = people.current
+        private set
+    /** Accounts that were removed since the start. Nothing that still waits may open one of them again. */
+    private val removed = HashSet<String>()
 
     /** Covers everything of the account until it is proven again. A notice about its things goes for good. */
     private fun hide() { checking = true; told = null }
 
-    fun tell(text: String, action: String = "", run: () -> Unit = {}) { told = Told(text, action, run = run) }
+    fun tell(text: String, action: String = "", open: Boolean = false, run: () -> Unit = {}) { told = Told(text, action, open = open, run = run) }
 
     fun begin() {
         if (state != State.Welcome) start(false)
@@ -125,14 +138,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun privateViewing() = leave {
         val guest = people.privateGuest()
         // Leave the regular profile selected. A killed process can never restore this one.
-        if (people.started(guest)) enter(guest) else tell("Could not create an isolated browser profile")
+        if (people.started(guest)) enter(guest) else tell("Could not create an isolated browser profile", open = true)
     }
     fun add() = leave {
-        if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave") { switch(people.current) }
+        if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { switch(people.current) }
         val fresh = people.fresh()
         if (!people.started(fresh)) {
-            if (live == null) state = State.Broken(people.current)
-            return@leave tell("This phone could not write down a new account")
+            if (live == null) { attempt = Attempt(people.current, false); state = State.Broken(people.current) }
+            return@leave tell("This phone could not write down a new account", open = true)
         }
         before = people.current
         enter(fresh, adding = true)
@@ -140,7 +153,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun switch(person: Person) {
         if (person.handle != live?.person?.handle || state !is State.Open) leave {
             // It may have been removed while the last change was finished.
-            if (person.guest || people.all.any { it.handle == person.handle }) { people.current = person; signedOut = null; enter(person) }
+            if (person.guest || known(person)) { people.current = person; signedOut = null; enter(person) }
         } else leaving?.cancel()
     }
 
@@ -149,29 +162,46 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         leaving?.cancel()
         val actions = desk?.actions
         if (actions?.busy != true) return go()
-        tell("Finishing your last change first")
+        tell("Finishing your last change first", open = true)
         leaving = scope.launch {
             val done = withTimeoutOrNull(10_000) { while (actions.busy) delay(50); true } == true
             go()
-            if (!done) tell("YouTube may not have got your last change")
+            if (!done) tell("YouTube may not have got your last change", open = true)
         }
     }
-    fun retry() = enter(live?.person ?: people.current)
+    private fun known(person: Person) = people.all.any { it.handle == person.handle }
+    fun retry() = attempt.let { enter(it.person, it.adding) }
+    /** Asks again whose page is there, without closing what is open. A page that failed to load can say nothing, so it is loaded again. */
+    fun prove() {
+        val now = live ?: return
+        now.scope.launch {
+            reload(now)
+            now.main.lost()
+            if (stand().playerHeld && now.playing.now == null) now.playing.lost()
+        }
+    }
     /** Watching goes on as a guest. Nothing of the account shows until it is proven again. */
-    private fun expired(person: Person) { enter(Person.GUEST); signedOut = person }
+    private fun expired(person: Person) { enter(Person.GUEST); signedOut = person.takeIf(::known) }
     /** Signs in again to an account that Google signed out. */
-    fun renew(person: Person) = leave { before = person; enter(person, adding = true) }
+    fun renew(person: Person) = leave {
+        // It may have been removed while the last change was finished.
+        if (!known(person)) return@leave
+        before = person; enter(person, adding = true)
+    }
     /** Google's page opens in a session that has shown nobody's things yet. */
     fun signInAgain() {
         val now = live
-        if (now == null || now.admitted || now.over) return enter(now?.person ?: people.current, adding = true)
+        if (now == null || now.admitted || now.over) return enter(now?.person ?: attempt.person, adding = true)
         state = State.SigningIn(now.person)
         now.scope.launch { signIn(now) }
     }
 
     /** Forgets an account on this phone. Nothing changes at Google. */
     fun remove(person: Person) {
-        if (!people.remove(person)) return tell("This phone could not remove the account")
+        if (!people.remove(person)) return tell("This phone could not remove the account", open = true)
+        removed += person.handle
+        if (signedOut?.handle == person.handle) signedOut = null
+        if (before.handle == person.handle) before = people.current
         val last = live?.takeIf { it.person.handle == person.handle }
         val pictures = listOfNotNull(desk?.images?.takeIf { last != null }, albums.remove(person.handle))
         if (last != null) { leaving?.cancel(); (people.all.firstOrNull() ?: Person.GUEST).let { people.current = it; enter(it) } }
@@ -181,7 +211,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             pictures.forEach { it.close() }
             erase(person.handle)
         }
-        tell("Removed. Its browser data goes when the app starts next")
+        tell("Removed. Its browser data goes when the app starts next", open = true)
     }
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
@@ -194,7 +224,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun owners(handle: String) = store.getStringSet("owners $handle", emptySet()).orEmpty()
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
-    private fun enter(person: Person, adding: Boolean = false) {
+    private fun enter(whom: Person, adding: Boolean = false) {
+        val person = if (whom.handle in removed) people.current else whom
+        val signs = adding && person === whom
+        attempt = Attempt(person, signs)
         opening?.cancel()
         desk?.close()
         state = State.Opening(person)
@@ -210,7 +243,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         last?.session?.close()
         opening = scope.launch {
             withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
-            try { connect(person, adding) }
+            try { connect(person, signs) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 Log.w("applet", "session did not open", failure)
@@ -219,12 +252,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
 
-    /** Opens a session and stays with it. A phone that is only slow to start its browser gets another try, for as long as the person waits. */
+    /** Opens a session and stays with it. A phone that is only slow to start its browser gets a few more tries before the person is asked. */
     private suspend fun connect(person: Person, adding: Boolean) {
         var pause = 500L
         while (true) {
             var opened: Session? = null
             try {
+        var tries = 0
                 opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
                 val session = opened
                 val now = Live(session, person, scope)
@@ -235,6 +269,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 now.scope.launch { settle(now, adding) }
                 now.scope.launch { combine(now.main.held, now.phase) { held, phase -> held to phase }.collect { (held, phase) -> judge(now, held, phase) } }
                 session.failure.collect {
+                now.scope.launch { now.playing.held.collect { if (it != null) match(now, it) } }
                     if (it != null) {
                         Log.w("applet", "session ended ${it.code}")
                         if (it.code in slow && !now.admitted && !now.asked && !now.over) throw it
@@ -247,7 +282,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 live = null
                 stand().clear()
                 opened?.close()
-                if (failure !is ClientFailure || failure.code !in slow) throw failure
+                if (failure !is ClientFailure || failure.code !in slow || ++tries >= TRIES) throw failure
                 Log.w("applet", "session opens again after ${failure.code}")
                 withTimeoutOrNull(5_000) { while (opened?.closed == false) delay(20) }
                 snapshotFlow { foreground }.first { it }
@@ -271,10 +306,18 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** An account that YouTube signed out is not shown as a guest under its own name. */
     private fun judge(now: Live, held: Held?, phase: String) {
         if (live !== now || now.over || phase == "pending") return
+    /** Both pages share one browser, so a player that belongs to somebody else means that this account is not there any more. */
+    private fun match(now: Live, held: Held) {
+        val owner = desk?.owner ?: return
+        if (live !== now || now.over || held.owner == owner) return
+        // A new session would be the same again when this happens at once.
+        if (SystemClock.elapsedRealtime() - now.since < 10_000) broken(now) else enter(now.person)
+    }
+
         if (now.person.privateViewing && phase == "ready") {
             now.over = true
             enter(people.current)
-            tell("Incognito closed because the browser signed in")
+            tell("Incognito closed because the browser signed in", open = true)
             return
         }
         if (phase == "guest" && !now.person.guest) { if (desk != null) expired(now.person) }
@@ -299,18 +342,26 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.waiting = false
     }
 
-    /** Waits for [ready]. The page is loaded again when the network returns, and after a minute without an answer, then after longer ones. */
+    /**
+     * Waits for [ready]. The page is loaded again after a while without an answer, a few times and each time later,
+     * and whenever the network or the person comes back. An answer counts however late it is.
+     */
     private suspend fun <T : Any> patient(now: Live, ready: suspend () -> T?): T? = coroutineScope {
-        val back = launch { snapshotFlow { reach.offline }.drop(1).filter { !it }.collect { reload(now) } }
-        var wait = 60_000L
+        var left = 3
+        val back = launch {
+            launch { snapshotFlow { reach.offline }.drop(1).filter { !it }.collect { reload(now) } }
+            snapshotFlow { foreground }.drop(1).filter { it && left == 0 }.collect { reload(now) }
+        }
+        var wait = 45_000L
         var found: T? = null
-        while (found == null) {
+        while (found == null && left > 0) {
             found = withTimeoutOrNull(wait) { ready() }
-            if (found == null) { reload(now); wait = (wait * 2).coerceAtMost(240_000) }
+            if (found == null) { reload(now); left--; wait *= 2 }
         }
         back.cancel()
         found
     }
+        if (found == null) found = ready()
 
     /** Loads the first page again, unless the person has the website in front or the applet is out of sight. */
     private suspend fun reload(now: Live) {
@@ -346,10 +397,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private suspend fun react(now: Live, signal: SessionSignal) {
         if (live !== now) return
         when (signal) {
-            is SessionSignal.Account -> if (!signal.verified && signal.context != CHAT) (if (signal.context == PLAYER) now.playing else now.main).lost()
+            is SessionSignal.Account -> if (!signal.verified) (if (signal.context == PLAYER) now.playing else now.main).lost()
             is SessionSignal.Website -> {
-                // A link in the chat left it. The rest of the applet goes on underneath.
-                if (signal.context == CHAT) return
                 // Both pages share one browser profile, so either can change the account of the other.
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
                 else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.pause(); it.sheet = null } }
@@ -362,28 +411,19 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
 
-    /** Back from the website. Nothing shows until each page is proven again to be the same account's. */
+    /**
+     * Back from the website. Nothing shows until the page is proven to be the same account's. When somebody else is
+     * there now, [judge] opens their things as soon as the page has said so, and [match] does for the player.
+     */
     private suspend fun again(now: Live) {
         val visit = now.visits
-        now.main.lost()
         if (stand().playerHeld) now.playing.lost()
-        val owner = owner(now.main)
-        // With nothing open the player's page is out of sight and shows nobody's things. It is proven when it is used again.
-        val plays = if (stand().playerHeld && desk?.player?.stage.let { it != null && it != Stage.HIDDEN }) owner(now.playing) else owner
-        if (live !== now || now.over || now.visits != visit) return
-        // Signed out there, which has its own answer.
-        if (desk == null) return
-        if (plays != owner) return enter(now.person)
-        if (desk?.owner == owner) { checking = false; return }
-        // Somebody else is there now, and [judge] opens their things as soon as the page has said so.
-        delay(20_000)
-        if (live === now && now.visits == visit && checking && desk != null) broken(now)
+        val owner = owner(now)
+        if (live === now && !now.over && now.visits == visit && desk?.owner == owner) checking = false
     }
 
-    /** Whose page it is, however long that takes. Nothing can be proven while the applet is hidden. */
-    private suspend fun owner(proof: Proof): String {
-        while (true) { proof.take()?.let { return it.owner }; delay(300) }
-    }
+    /** Whose page it is, however long that takes. Until then the cover offers another try and the other accounts. */
+    private suspend fun owner(now: Live): String { now.main.lost(); return now.main.held.filterNotNull().first().owner }
 
     /** Back from Google's pages. The person has signed in, or has changed their mind. */
     private suspend fun returned(now: Live) {
@@ -391,10 +431,17 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         delay(400)
         var phase = now.phase.first { it != "pending" }
         // The page that was there before still says nobody is signed in, until the new one has loaded.
+        if (live === now && !now.over && desk == null) state = State.Opening(now.person)
         for (turn in 1..12) { if (phase == "ready") break; delay(500); phase = now.phase.first { it != "pending" } }
-        if (live !== now) return
-        if (phase == "ready") { owner(now.main); now.session.flushProfile(); return }
-        if (people.all.none { it.handle == now.person.handle }) enter(before) else expired(now.person)
+        if (live !== now || now.over) return
+        if (phase == "ready") {
+            now.waiting = true
+            patient(now) { owner(now) }
+            now.waiting = false
+            now.session.flushProfile()
+            return
+        }
+        if (known(now.person)) expired(now.person) else enter(before)
     }
 
     /** Opens the things of the proven account. The same account keeps what it had open. */
@@ -416,20 +463,21 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.admitted = true
         val next = Desk(this, now, owner, activity)
         checking = false
+        attempt = Attempt(person, false)
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
-        if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it") { add() }
+        if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it", open = true) { add() }
         if (!now.guest) next.scope.launch {
             val page = next.feeds.info("page:/feed/library")
             launch {
                 snapshotFlow { page.value?.optJSONObject("head") }.collect { head ->
                     val name = head?.optString("title").orEmpty()
-                    if (name.isNotEmpty() && !person.guest) people.keep(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar")))
+                    if (name.isNotEmpty() && !person.guest) people.keep(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar"), owner = owner))
                 }
             }
-            // The name and picture of a new account are on this page. The first rows are not kept waiting for it.
-            if (person.guest || person.name.isNotEmpty()) return@launch
-            snapshotFlow { next.feeds.list("/").known }.first { it }
+            // The name and picture of a new account or another channel are on this page. The first rows are not kept waiting for it.
+            if (person.guest || next.face.owner == owner) return@launch
+            withTimeoutOrNull(20_000) { snapshotFlow { next.feeds.list("/").known }.first { it } }
             delay(1_500)
             next.load(Place.Page("/feed/library"))
         }
@@ -454,9 +502,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun website(path: String, title: String) {
         val source = desk ?: return
         val now = source.live
-        if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave") { switch(people.current) }
+        if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave", open = true) { switch(people.current) }
         if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
-        if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again")
+        if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again", open = true)
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
         source.player.pause()
@@ -472,7 +520,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             }
             if (!opened && current()) {
                 now.main.resting = !foreground
-                tell("YouTube could not open this page")
+                tell("YouTube could not open this page", open = true)
                 again(now)
             }
         }
@@ -493,8 +541,22 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             }
             finally { now.openingLink = false }
             if (!opened && desk === source) {
-                if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open")
-                else tell("Outside links need WebView and a separate sign-in", "Settings") { MokshaSettings.show(activity) }
+                if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
+                else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { MokshaSettings.show(activity) }
+            }
+        }
+    }
+
+    /** Whatever waited for the network goes on as soon as it is back. */
+    init {
+        scope.launch {
+            snapshotFlow { reach.offline }.drop(1).filter { !it }.collectLatest {
+                val now = live
+                if (state is State.Broken && foreground) return@collectLatest retry()
+                if (now == null || desk == null || now.main.resting || now.main.now != null) return@collectLatest
+                now.main.lost()
+                delay(5_000)
+                if (live === now && now.main.now == null) prove()
             }
         }
     }
@@ -509,4 +571,5 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         /** Once in each process. */
         private var first = true
     }
+        private const val TRIES = 5
 }

@@ -241,6 +241,18 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
     val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
     /** Whether this is the page a tab starts with. */
+    /**
+     * Whether it is proven at this moment that this account's own page is open. What belongs to the account shows and
+     * answers only then. Reading it in a screen draws that screen again as soon as it changes.
+     */
+    val proven get() = app.desk === this && !app.checking && live.main.now?.owner == owner
+    /** The same for what lies around the video, which comes from a page of its own. */
+    val provenHere get() = proven && live.playing.now?.owner == owner
+    /** Whether nothing should move, as the person or Android asks for. */
+    val still get() = prefs.reducedMotion || app.still
+    /** The name and picture of this very channel. Until YouTube has said them it has none, whatever the profile was called before. */
+    val face: Person get() = live.person.let { now -> if (now.guest) now else app.people.all.find { it.handle == now.handle && it.owner == owner } ?: Person(now.handle) }
+
     fun root(place: Place) = roots.values.any { it === place }
     /** The open page and where it lies. */
     val spot get() = Spot(place, tab, stacks.getValue(tab).size)
@@ -382,7 +394,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
         scope.launch {
             snapshotFlow { list.loading }.first { !it }
-            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"") }
+            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"", open = true) }
             else withTimeoutOrNull(1_500) { snapshotFlow { feeds.info("page:${page.path}").value }.first { info -> info?.optJSONArray("chips").objects().any { it.optString("text") == text && it.optBoolean("on") } } }
             list.wanted = ""
         }
@@ -422,7 +434,7 @@ internal fun Desk.copy(label: String, text: String, message: String): Boolean {
     val clip = android.content.ClipData.newPlainText(label, text)
     clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_SENSITIVE", true) }
     val done = clipboard != null && runCatching { clipboard.setPrimaryClip(clip) }.isSuccess
-    if (!done) app.tell("Could not copy that") else if (message.isNotEmpty()) app.tell(message)
+    if (!done) app.tell("Could not copy that", open = true) else if (message.isNotEmpty()) app.tell(message)
     return done
 }
 

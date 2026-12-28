@@ -72,7 +72,7 @@ class Actions(private val desk: Desk) {
 
     /** Takes a video out of a list. YouTube is told after a moment for Undo. Once it was sent, only YouTube can confirm the change. */
     fun remove(video: Video, from: From, act: String, text: String) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         val target = from.path to video.key
         if (target in desk.gone) return
         val visit = desk.live.visits
@@ -103,7 +103,7 @@ class Actions(private val desk: Desk) {
 
     /** What YouTube offers for a video in a list, done in the menu of the website's own list. */
     fun choose(video: Video, from: From, act: String, text: String) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         val target = "${video.key}.$act"
         val out = from.path to video.key
         if (wishes.containsKey(target)) return
@@ -152,7 +152,7 @@ class Actions(private val desk: Desk) {
 
     /** A second tap while the first is on its way only changes what is wanted. */
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in") { desk.app.add() }
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         // What was settled here before is newer than the list the person looks at.
         val known = chosen[key] ?: now
         chosen[key] = to
@@ -209,7 +209,7 @@ class Actions(private val desk: Desk) {
         desk.live.main.take()
     } != null
 
-    private fun tell(text: String, action: String = "", run: () -> Unit = {}) { if (desk.app.desk === desk) desk.app.tell(text, action, run) }
+    private fun tell(text: String, action: String = "", run: () -> Unit = {}) { if (desk.app.desk === desk) desk.app.tell(text, action, run = run) }
 
     /** Tells the host that a settled write is over, and forgets it only then. */
     private suspend fun review(write: Submission): Boolean = try {

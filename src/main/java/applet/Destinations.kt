@@ -44,9 +44,9 @@ internal fun accountReady(person: Person, phase: String, owner: String, held: He
 private fun Desk.canVisit(): Boolean {
     if (app.desk !== this || app.live !== live || app.checking || live.over || live.website || !app.foreground) return false
     if (accountReady(live.person, live.phase.value, owner, live.main.held.value)) return true
-    if (live.person.privateViewing) app.tell("Leave Incognito to use your account")
-    else if (live.person.guest) app.tell("Add an account to continue", "Sign in") { if (app.desk === this) app.add() }
-    else app.tell("Wait for YouTube to verify this account and try again")
+    if (live.person.privateViewing) app.tell("Leave Incognito to use your account", open = true)
+    else if (live.person.guest) app.tell("Add an account to continue", "Sign in", open = true) { if (app.desk === this) app.add() }
+    else app.tell("Wait for YouTube to verify this account and try again", open = true)
     return false
 }
 
@@ -86,8 +86,8 @@ internal fun App.showAppInfo() {
     try {
         activity.startActivity(details)
     } catch (_: android.content.ActivityNotFoundException) {
-        tell("App info is unavailable on this device")
+        tell("App info is unavailable on this device", open = true)
     } catch (_: SecurityException) {
-        tell("This device could not open App info")
+        tell("This device could not open App info", open = true)
     }
 }

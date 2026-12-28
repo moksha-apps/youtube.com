@@ -25,8 +25,9 @@ internal fun AccountsSheet(desk: Desk) {
     val app = desk.app
     fun leave() { desk.sheet = null }
     SheetTitle("Accounts")
-    for (person in app.people.all + Person.GUEST) {
-        val here = person.handle == desk.live.person.handle
+    for (one in app.people.all + Person.GUEST) {
+        val here = one.handle == desk.live.person.handle
+        val person = if (here) desk.face else one
         PersonRow(person, person.about(), Modifier.clickable(enabled = !here, role = Role.Button) { leave(); app.switch(person) }.semantics { selected = here }) {
             if (here) Icon(Glyph.CHECK, Modifier.padding(end = 12.dp), onSurfaceAccent, 22.dp)
         }
@@ -44,7 +45,7 @@ private fun PersonRow(person: Person, detail: String, modifier: Modifier, end: @
     Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(person, size = 40.dp)
         Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 11.dp)) {
-            Label(person.name.ifEmpty { "Google account" }, size = 15, weight = FontWeight.Medium, lines = roomy(1))
+            Label(person.title, size = 15, weight = FontWeight.Medium, lines = roomy(1))
             if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 1.dp), 13.5f, muted, lines = roomy(1))
         }
         end()
@@ -64,7 +65,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
     val haptics = LocalHapticFeedback.current
     fun move(person: Person, to: Int): Boolean {
         val by = to - app.people.all.indexOfFirst { it.handle == person.handle }
-        if (by != 0 && !app.people.move(person, by)) { order = app.people.all; app.tell("Could not save account order") }
+        if (by != 0 && !app.people.move(person, by)) { order = app.people.all; app.tell("Could not save account order", open = true) }
         return true
     }
     Heading("On this phone")
@@ -81,7 +82,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
             }.background(if (mine) surface else paper).clickable(role = Role.Button, onClickLabel = "Options") { desk.sheet = Sheets.PersonMenu(person) },
             end = {
                 if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
-                    contentDescription = "Move ${person.name}"
+                    contentDescription = "Move ${person.title}"
                     customActions = listOfNotNull(if (at > 0) CustomAccessibilityAction("Move up") { move(person, at - 1) } else null, if (at < order.lastIndex) CustomAccessibilityAction("Move down") { move(person, at + 1) } else null)
                 }.pointerInput(person.handle, all) {
                     detectDragGestures(
@@ -96,7 +97,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
                         if (to != now && high > 0) { order = order.toMutableList().apply { add(to, removeAt(now)) }; shift += (now - to) * high }
                     }
                 }, Alignment.Center) { Icon(Glyph.DRAG, color = muted, size = 20.dp) }
-                IconButton(Glyph.MORE, "Options for ${person.name}", color = muted, size = 20.dp) { desk.sheet = Sheets.PersonMenu(person) }
+                IconButton(Glyph.MORE, "Options for ${person.title}", color = muted, size = 20.dp) { desk.sheet = Sheets.PersonMenu(person) }
             })
     } }
     Line(Glyph.ADD, "Add another account") { app.add() }
@@ -109,7 +110,7 @@ internal fun PersonMenu(desk: Desk, person: Person) {
     val app = desk.app
     val here = person.handle == desk.live.person.handle
     fun leave() { desk.sheet = null }
-    SheetTitle(person.name.ifEmpty { "Google account" }, person.detail)
+    SheetTitle(person.title, person.detail)
     if (!here) Line(Glyph.CHECK, "Use this channel") { leave(); app.switch(person) }
     else {
         Line(Glyph.BELL, "Notifications") { leave(); desk.open(Place.Page(NOTICES, "Notifications")) }
