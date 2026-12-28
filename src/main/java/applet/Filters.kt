@@ -15,6 +15,7 @@ internal fun Place.Page.playbackList(id: String): String =
     if (filtering || order != "YouTube order") "" else id
 
 internal val Place.Page.filtering get() = filter != "All" || query.isNotBlank() || channel.isNotEmpty()
+internal const val UNWATCHED = "Unwatched"
 internal const val RECENT = "Last 24 hours"
 internal const val DAY_MS = 86_400_000L
 
@@ -52,6 +53,7 @@ internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTi
         (channel.isEmpty() || author?.path == channel) &&
             (it.label().contains(needle, true) || author?.name?.contains(needle, true) == true) && when (filter) {
                 "Videos" -> it is Video && !it.live && !it.upcoming
+                UNWATCHED -> it is Video && it.seen == 0 && !it.upcoming
                 "Live" -> it is Video && it.live
                 "Shorts" -> it is ShortVideo
                 "Posts" -> it is Post

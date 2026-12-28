@@ -88,7 +88,7 @@ private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room
 private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
     val head = info?.optJSONObject("head")
     if (head?.optString("kind") == "missingChannel") return MissingChannel(desk, page, list, room)
-    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.path.startsWith("/results?") || head?.optString("kind") == "channel"
+    val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || head?.optString("kind") == "channel"
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
     val all = remember(list.rows, shorts, desk.gone.toMap()) { desk.standing(page.path, if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)) }
@@ -115,7 +115,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             if (page.path == FOLLOWING && desk.root(page)) item("channels", whole) { Following(desk, all) }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             // A plain page has nothing to say but its title, and that is above it already.
-            else if (head != null && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
+            else if (head != null && !page.tagged && (rows.isNotEmpty() || head.optString("kind") != "search") && (head.optString("kind") != "page" || listOf("avatar", "banner", "handle", "text", "lines").any { head.optString(it).isNotEmpty() })) item("head", whole) { PageHead(desk, page, head, rows) }
             val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
             if (tabs.size > 1) item("tabs", whole) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
@@ -123,7 +123,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
-            if (page.hasTools && list.known) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
+            if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
+            else if (page.hasTools && list.known) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { _, row ->
                 // Rows make room and close up, but a page of new ones does not perform its arrival.
@@ -180,7 +181,9 @@ private fun Following(desk: Desk, rows: List<Entry>) {
     }
 }
 
-private val Place.Page.hasTools get() = path.startsWith("/results?") || searchable || path == FOLLOWING && channel.isEmpty()
+/** A page about one hashtag. Its bar says all there is to say. */
+internal val Place.Page.tagged get() = path.startsWith("/hashtag/")
+private val Place.Page.hasTools get() = searchable || path == FOLLOWING && channel.isEmpty()
 /** Lists that can be searched on the phone, for what is loaded of them. */
 internal val Place.Page.searchable get() = path.startsWith("/playlist?") || path in setOf("/feed/history", "/feed/channels", "/feed/playlists")
 internal val ORDERS = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
@@ -193,7 +196,6 @@ private fun CollectionTools(desk: Desk, page: Place.Page, info: JSONObject?, sho
     Column(Modifier.fillMaxWidth()) {
         val names = when {
             page.path == FOLLOWING -> listOf("All", RECENT, "Videos", "Shorts", "Live", "Posts", "Continue watching")
-            page.path.startsWith("/results?") -> listOf("All", "Videos", "Shorts", "Live", "Channels", "Playlists")
             page.path == "/feed/history" && info?.optJSONArray("chips").objects().size < 2 -> listOf("All", "Videos", "Shorts")
             else -> emptyList()
         }.filter { shorts || it != "Shorts" }
@@ -215,6 +217,15 @@ internal fun Place.Page.sorting() = Sheets.Option("Sort by", ORDERS.map { it to 
 /** A page with no rows says why, and what to do next. */
 @Composable
 private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
+    page.path.startsWith("/results?") && (!page.filtering || !list.more) -> {
+        val guess = desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("guess").orEmpty()
+        val narrowed = page.sift.picks.isNotEmpty() || page.filtering
+        Blank("Nothing found", if (narrowed) "Check the spelling, try fewer words or remove a filter." else "Check the spelling, or try fewer words.", Art.STILL) {
+            if (guess.isNotEmpty()) Action("Search “$guess”", tone = Tone.MAIN) { desk.open(Place.Page(searchPath(guess), guess)) }
+            else Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(page.title)) }
+            if (narrowed) Action("Clear filters") { page.filter = "All"; if (page.sift.picks.isNotEmpty()) desk.sift(page, Sift()) }
+        }
+    }
     page.path == "/" -> StartSearch(desk)
     page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else "Try another word or filter.", Art.STILL) {
         if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
@@ -224,7 +235,6 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path.startsWith("/playlist?") -> Blank("Nothing in this playlist", "Find a video and tap Save.", Art.STILL) { Action("Find videos", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
     page.path == "/feed/history" -> Blank("Nothing watched yet", "Videos you watch appear here.", Art.STILL)
     page.path == "/feed/playlists" -> Blank("No playlists yet", "Save a video to start one.", Art.STILL)
-    page.path.startsWith("/results?") -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STILL) { Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(page.title)) } }
     page.path == "/feed/library" -> Unit
     else -> Blank("Nothing here yet", art = Art.STILL)
 }

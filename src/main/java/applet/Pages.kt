@@ -23,12 +23,12 @@ import java.net.URLEncoder
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-internal fun searchPath(asked: String, channel: String = ""): String {
+internal fun searchPath(asked: String, channel: String = "", sift: Sift = Sift()): String {
     val encoded = URLEncoder.encode(asked, "UTF-8")
     return when {
         channel.isNotEmpty() -> "$channel/search?query=$encoded"
         asked.startsWith('#') && asked.length > 1 && asked.none(Char::isWhitespace) -> "/hashtag/${URLEncoder.encode(asked.drop(1), "UTF-8")}"
-        else -> "/results?search_query=$encoded"
+        else -> "/results?search_query=$encoded" + sift.code.let { if (it.isEmpty()) "" else "&sp=" + URLEncoder.encode(URLEncoder.encode(it, "UTF-8"), "UTF-8") }
     }
 }
 
@@ -59,7 +59,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
     Column(Modifier.fillMaxSize().imePadding()) {
         Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = 4.dp, end = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(Glyph.BACK, "Back") { manager.clearFocus(); desk.back() }
-            Row(Modifier.weight(1f).height(44.dp).background(surface, Corner)
+            Row(Modifier.weight(1f).height(44.dp).background(card, Corner)
                 .border(1.dp, if (focused) onSurfaceAccent else line, Corner).padding(start = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.SEARCH, color = muted, size = 20.dp)
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
@@ -69,8 +69,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 }
                 if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
-            IconButton(Glyph.MIC, "Voice search") { (desk.app.activity as MainActivity).listen(place) }
-            if (field.text.isNotBlank()) IconButton(Glyph.SEARCH, "Search") { go(field.text) }
+            if (field.text.isEmpty()) IconButton(Glyph.MIC, "Voice search") { (desk.app.activity as MainActivity).listen(place) }
         }
         Divider()
         val told = remember { desk.feeds.info("suggest") }
@@ -89,19 +88,33 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     if (i > 0) Divider()
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Glyph.CLOCK, color = muted, size = 20.dp)
-                        Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
+                        Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = 1)
                         IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.prefs.unsearched(one) }
                     }
+                }
+            }
+            val channel = told.value?.takeIf { place.channel.isEmpty() && typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONObject("channel")
+            if (channel != null) item("channel") {
+                val name = channel.optString("name")
+                Column {
+                    Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).clickable(role = Role.Button) { manager.clearFocus(); desk.follow(channel.optString("path"), name) }.padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
+                        Avatar(channel.optString("image"), name, 36.dp)
+                        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                            Label(name, size = 15, weight = FontWeight.Medium, lines = 1)
+                            Label(listOf("Channel", channel.optString("handle")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted, lines = 1)
+                        }
+                    }
+                    Divider()
                 }
             }
             // While the next answer is on its way, the last one still fits what is typed.
             val ideas = told.value?.takeIf { typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONArray("items")
             items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).distinct().filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
-                Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column { Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.SEARCH, color = muted, size = 20.dp)
-                    Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), lines = 1)
-                    IconButton(Glyph.BACK, "Type $one", Modifier.rotate(45f), muted, 18.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
-                }
+                    Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = 1)
+                    IconButton(Glyph.TO_TOP, "Put $one in the search box", color = muted, size = 19.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
+                }; Divider() }
             }
         }
     }
@@ -186,6 +199,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
             }
         }
         is Sheets.Save -> SaveSheet(desk, sheet.id)
+        is Sheets.Sifting -> SiftSheet(desk, sheet.page, close)
         is Sheets.Explore -> {
             SheetTitle("Explore")
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }

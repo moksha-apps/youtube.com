@@ -32,6 +32,8 @@ enum class Part(val title: String) {
     class Page(val path: String, val title: String = "") : Place() {
         var filter by mutableStateOf("All")
         var order by mutableStateOf("YouTube order")
+        /** What a search is narrowed to. It is part of [path] too. */
+        internal var sift = Sift()
         var channel by mutableStateOf("")
         var query by mutableStateOf("")
         /** Whether the field to search this list is open. */
@@ -347,6 +349,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         if (stack.isEmpty()) stack.add(place) else stack[stack.lastIndex] = place
     }
 
+    /** The same search, narrowed another way, in the place of the one before. */
+    internal fun sift(page: Place.Page, sift: Sift) {
+        val stack = stacks.getValue(tab)
+        val next = Place.Page(searchPath(page.title, sift = sift), page.title).apply { this.sift = sift }
+        if (stack.lastOrNull() === page) stack[stack.lastIndex] = next else stack.add(next)
+    }
+
     /** Uses one of the website's own filters. */
     fun choose(page: Place.Page, text: String) {
         val list = feeds.list(page.path)
@@ -437,6 +446,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
     data object Talk : Sheets
     data class Save(val id: String) : Sheets
+    data class Sifting(val page: Place.Page) : Sheets
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
     /** [video] is the open one, whose button is used when there is no [page]. */

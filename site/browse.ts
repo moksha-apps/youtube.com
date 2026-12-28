@@ -164,7 +164,10 @@ export const keeping = (path: string, list = listIn(path)) => {
 /** What people search for that begins with the typed text, as YouTube says. */
 export function suggested({ status, body }: Answer) {
   if (status !== 200 || !Array.isArray(body?.[1])) return;
-  info('suggest', { text: String(body[0]), items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
+  // A channel can stand among them, with its name, handle, picture and id under the site's own short names.
+  const known = body[1].map((one: Json) => one?.[3]).find((one: Json) => /^UC[\w-]{22}$/.test(one?.zav) && one.zao);
+  const channel = known && { name: String(known.zao), path: `/channel/${known.zav}`, handle: /^@/.test(known.zaf) ? String(known.zaf) : '', image: /^https:\/\/yt3\./.test(known.zai) ? String(known.zai) : '' };
+  info('suggest', { text: String(body[0]), channel, items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
 }
 
 const running = new Set<string>();

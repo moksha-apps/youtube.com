@@ -391,6 +391,15 @@ export function unavailableChannel(path: string, status: number, data?: Json): P
   return { head: { kind: 'missingChannel' }, rows: [], tabs: [], chips: [], searchFilters: [], more: false };
 }
 
+/** What a search was read as, when that is not what was typed. */
+function corrected(contents: Json): Json | null {
+  const shown = find(contents, 'showingResultsForRenderer') ?? find(contents, 'didYouMeanRenderer');
+  const guess = text(shown?.correctedQuery);
+  if (!guess) return null;
+  const typed = text(shown.originalQuery), path = target(shown.originalQueryEndpoint);
+  return trim({ kind: 'search', guess, ...typed && path && { typed, path } });
+}
+
 /** Reads a first page, or a reply that adds to one. */
 export function readPage(data: Json, path = ''): Page {
   const publications = path === '/feed/subscriptions'
@@ -409,7 +418,7 @@ export function readPage(data: Json, path = ''): Page {
       reader.walk(chosen?.tabRenderer?.content);
     } else reader.walk(data.contents ?? data.continuationContents);
   }
-  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs, searchFilters: searchFilters(data.header) };
+  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data) ?? corrected(data.contents), tabs, searchFilters: searchFilters(data.header) };
 }
 
 /** Keep only a single sound destination explicitly offered on this Short. */

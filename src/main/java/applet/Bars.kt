@@ -91,6 +91,23 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
     }
 }
 
+/** What was searched for, ready to be changed, and the way to narrow it. */
+@Composable
+private fun ResultsBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
+    val many = place.sift.picks.size
+    Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(Glyph.BACK, "Back") { desk.back() }
+        Row(Modifier.weight(1f).padding(vertical = 6.dp).heightIn(min = 44.dp).background(card, Corner).border(1.dp, colors.edge, Corner)
+            .clickable(role = Role.Button, onClickLabel = "Change the search") { desk.open(Place.Search(place.title)) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(Glyph.SEARCH, color = muted, size = 20.dp)
+            Label(place.title, Modifier.weight(1f).padding(start = 10.dp), 15, lines = 1)
+            IconButton(Glyph.CLOSE, "Start a new search", color = muted, size = 20.dp, room = 44.dp) { desk.open(Place.Search()) }
+        }
+        IconButton(Glyph.FILTER, if (many == 0) "Filters" else "Filters, $many on", color = if (many == 0) ink else colors.error) { desk.sheet = Sheets.Sifting(place) }
+    }
+    Divider()
+}
+
 /** A channel keeps its name for when its own header has scrolled away. */
 @Composable
 private fun InnerBar(desk: Desk, place: Place.Page) {
@@ -103,9 +120,11 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val still = LocalReducedMotion.current
     val top: () -> Unit = { scope.launch { if (still) place.list.scrollToItem(0) else place.list.animateScrollToItem(0) } }
     val title = when { head?.optString("kind") == "playlist" && !below -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
-    PageBar(title, if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
+    if (place.path.startsWith("/results?")) return ResultsBar(desk, place)
+    PageBar(title, if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
+            place.tagged -> IconButton(Glyph.SHARE, "Share hashtag") { desk.send("https://www.youtube.com${place.path}", place.title) }
             place.channel.isNotEmpty() -> IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }
             place.searchable -> {
                 if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }

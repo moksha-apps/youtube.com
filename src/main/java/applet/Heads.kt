@@ -58,6 +58,7 @@ internal val String.isChannel get() = matches(Regex("[a-zA-Z0-9_-]+"))
 
 @Composable
 internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = when (head.optString("kind")) {
+    "search" -> Corrected(desk, head)
     "playlist" -> PlaylistHead(desk, page, head, rows)
     "sound" -> SoundHead(desk, head)
     else -> ChannelHead(desk, page, head)
@@ -125,4 +126,15 @@ fun Follow(desk: Desk, channel: String, now: Boolean, modifier: Modifier = Modif
     Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN, icon = if (on) Glyph.BELL else null) {
         if (on) desk.sheet = Sheets.Subscription(channel, now, page, desk.player.id, name) else desk.actions.subscribe(channel, now, true, page)
     }
+}
+
+/** YouTube looked for something else than was typed, or thinks it should have. */
+@Composable
+private fun Corrected(desk: Desk, head: JSONObject) = Column(Modifier.fillMaxWidth()) {
+    val guess = head.optString("guess")
+    val typed = head.optString("typed")
+    if (typed.isNotEmpty()) {
+        Label("Showing results for “$guess”", Modifier.padding(start = Gutter, top = 10.dp), 15, weight = FontWeight.Medium)
+        Action("Search for “$typed” instead", tone = Tone.PLAIN, small = true) { desk.open(Place.Page(head.optString("path"), typed)) }
+    } else if (guess.isNotEmpty()) Action("Did you mean “$guess”?", tone = Tone.PLAIN, small = true) { desk.open(Place.Page(searchPath(guess), guess)) }
 }

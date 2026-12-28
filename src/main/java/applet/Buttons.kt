@@ -93,7 +93,7 @@ fun Chips(all: List<Pair<String, Boolean>>, choose: (Int) -> Unit) {
 fun Chip(text: String, on: Boolean, modifier: Modifier = Modifier, icon: Glyph? = null, trail: Glyph? = null, role: Role = Role.Tab, press: () -> Unit) {
     val fill by animateColorAsState(if (on) (if (colors.dark) colors.ink else accent) else card, Motion.quick(), label = "chip")
     val tint by animateColorAsState(if (on) (if (colors.dark) colors.paper else onAccent) else colors.body, Motion.quick(), label = "chip text")
-    Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = role, onClick = press).semantics { if (role == Role.Tab) selected = on }, Alignment.Center) {
+    Box(modifier.heightIn(min = 48.dp).clickable(remember { MutableInteractionSource() }, null, role = role, onClick = press).semantics { if (role == Role.Tab) selected = on else if (role == Role.Checkbox) toggleableState = ToggleableState(on) }, Alignment.Center) {
         Row(Modifier.heightIn(min = 36.dp).background(fill, Corner).border(1.dp, if (on) fill else colors.edge, Corner).padding(horizontal = 13.dp, vertical = 5.dp),
             Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
             if (icon != null) Icon(icon, color = tint, size = 17.dp)

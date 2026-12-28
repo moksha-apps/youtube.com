@@ -213,7 +213,8 @@ fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
             val facts = listOf(channel.handle, channel.subscribers).filter(String::isNotEmpty).joinToString(" · ")
             if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = 1)
         }
-        Icon(Glyph.FORWARD, color = muted, size = 18.dp)
+        if (LocalFrom.current?.path?.startsWith("/results?") == true && channel.who.id.isNotEmpty()) Follow(desk, channel.who.id, channel.subscribed, Modifier.padding(start = 12.dp), channel.who.path, channel.who.name)
+        else Icon(Glyph.FORWARD, color = muted, size = 18.dp)
     }
     Divider()
 }
