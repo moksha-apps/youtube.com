@@ -26,7 +26,7 @@ import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val Shade = Night.page.copy(alpha = .55f)
+internal val Shade = Night.page.copy(alpha = .55f)
 private val Deep = Night.page.copy(alpha = .86f)
 
 /** What lies over the picture. Where nothing is drawn, touches go to the view below. */
@@ -292,7 +292,7 @@ private fun Finished(desk: Desk, modifier: Modifier) {
 
 /** Shows something only when it is still needed after a moment. */
 @Composable
-private fun Slow(content: @Composable () -> Unit) { var late by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(300); late = true }; if (late) content() }
+internal fun Slow(content: @Composable () -> Unit) { var late by remember { mutableStateOf(false) }; LaunchedEffect(Unit) { delay(300); late = true }; if (late) content() }
 
 @Composable
 private fun Countdown(player: Player, left: Int) {
@@ -349,113 +349,4 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
             drawRoundRect(Night.ink, Offset((part(at()) - thumb / 2).coerceIn(0f, size.width - thumb), middle - thumb / 2), Size(thumb, thumb), CornerRadius(2.dp.toPx()))
         }
     }
-}
-
-// ---- Shorts ---------------------------------------------------------------
-
-@Composable
-private fun ShortsControls(desk: Desk, frame: Frame) {
-    val player = desk.player
-    val now = player.now
-    val rest = Stand.place(player, frame)
-    val scope = rememberCoroutineScope()
-    val ad = now.ad && now.id == player.id
-    var fast by remember(player.id) { mutableStateOf(false) }
-    val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
-    val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
-    Box(Modifier.size(px(rest.width), px(rest.height))) {
-        // Paused before its first moment, a Short has not drawn anything yet.
-        val blank = player.shown && now.state == "paused" && now.time < .05
-        AnimatedVisibility(!player.shown || waits || blank, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
-            Box(Modifier.fillMaxSize().background(Color.Black), Alignment.Center) {
-                if (!waits) { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Color.Black); if (!blank) Slow { Spinner(color = Color.White, size = 44.dp) } }
-            }
-        }
-        val trouble = @Composable {
-            if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Label(if (player.id.isEmpty()) "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, color = Color.White, align = androidx.compose.ui.text.style.TextAlign.Center, lines = 3)
-                Action("Try again", Modifier.padding(top = 12.dp)) { if (player.id.isEmpty()) player.shorts() else player.again() }
-            }
-        }
-        if (ad || player.id.isEmpty() || player.gone == player.id) { trouble(); return@Box }
-        Box(Modifier.fillMaxSize().semantics {
-            contentDescription = "Short"
-            onClick(if (now.playing) "Pause" else "Play") { player.toggle(); true }
-            customActions = listOf(CustomAccessibilityAction("Next Short") { player.nextShort(true); true }, CustomAccessibilityAction("Previous Short") { player.nextShort(false); true })
-        }.pointerInput(player.id, hold) {
-            val id = player.id
-            detectTapGestures(
-                onPress = {
-                    val before = player.now.rate
-                    try { tryAwaitRelease() } finally {
-                        if (fast && player.id == id) player.rate(before, keep = false)
-                        fast = false
-                    }
-                },
-                onLongPress = {
-                    if (hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) }
-                },
-                onDoubleTap = { val told = vote(player); if (told != "like") desk.actions.like(player.id, told, "like") },
-                onTap = { player.toggle() })
-        }
-            .pointerInput(player, rest) {
-                val speed = VelocityTracker()
-                var moved = 0f
-                detectVerticalDragGestures(onDragStart = { moved = 0f; speed.resetTracking() }, onDragCancel = { player.pull = 0f }, onDragEnd = {
-                    val y = speed.calculateVelocity().y
-                    val go = abs(moved) > size.height / 3 || abs(y) > 900 && y * moved > 0
-                    val from = moved
-                    scope.launch {
-                        val end = if (!go) 0f else if (from < 0) -size.height.toFloat() else size.height.toFloat()
-                        androidx.compose.animation.core.animate(from, end, animationSpec = Motion.quick()) { at, _ -> player.pull = at }
-                        if (go) player.swiped(from < 0)
-                        player.pull = 0f
-                    }
-                }) { change, by -> change.consume(); speed.addPosition(change.uptimeMillis, change.position); moved += by; player.pull = moved }
-            })
-        IconButton(Glyph.MORE, "Short options", Modifier.align(Alignment.TopEnd).padding(top = px(frame.top)), Color.White) { desk.sheet = Sheets.ShortMenu }
-        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 10.dp).background(Shade, Corner).padding(10.dp), 13, Color.White)
-        val value = player.about.value
-        val told = vote(player)
-        Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
-            if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Color.White, size = 40.dp) }
-            Row(Modifier.align(Alignment.BottomStart).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))).padding(start = Gutter, end = 6.dp, top = 40.dp, bottom = 14.dp), verticalAlignment = Alignment.Bottom) {
-                Column(Modifier.weight(1f).padding(end = 12.dp)) {
-                    val owner = value?.optJSONObject("owner")
-                    val who = owner?.let(Read::owner)
-                    if (player.by.isNotEmpty() || who != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!who?.avatar.isNullOrEmpty()) Picture(who.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), Corner)
-                        Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = !who?.path.isNullOrEmpty()) { who?.let { desk.follow(it.path, it.name) } }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
-                        if (who != null && who.id.isNotEmpty()) {
-                            val was = owner.optBoolean("subscribed")
-                            val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
-                            Label(if (on) "Subscribed" else "Subscribe", Modifier.padding(start = 12.dp).clip(Corner).background(if (on) Color(0x55FFFFFF) else Color.White)
-                                .clickable(role = Role.Button) { if (on) desk.sheet = Sheets.Leave(who.id, was, "", player.id, who.name) else desk.actions.subscribe(who.id, was, true) }.padding(horizontal = 14.dp, vertical = 8.dp), 13, if (on) Color.White else Color.Black, FontWeight.Bold, 1)
-                        }
-                    }
-                    Label(player.title, Modifier.clickable(role = Role.Button, onClickLabel = "Description") { desk.sheet = Sheets.ShortDetails }, size = 14, color = Color.White, lines = 2)
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    val vote = desk.actions.chosen["like ${player.id}"] ?: told
-                    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, vote == "like", "Like") { desk.actions.like(player.id, told, if (vote == "like") "none" else "like") }
-                    Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, false, "Comments") { desk.sheet = Sheets.Talk }
-                    Side(Glyph.SAVE, "Save", false, "Save") {
-                        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() }
-                        else desk.sheet = Sheets.Save(player.id)
-                    }
-                    Side(Glyph.SHARE, "Share", false, "Share") { desk.share(player.id, player.title) }
-                }
-            }
-        }
-        if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Color.White, size = 44.dp) } }
-        trouble()
-    }
-}
-
-private fun vote(player: Player) = when (player.about.value?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
-
-@Composable
-private fun Side(glyph: Glyph, text: String, on: Boolean, name: String, press: () -> Unit) = Column(Modifier.widthIn(min = 60.dp).clip(Corner).clickable(role = Role.Button, onClick = press).semantics { contentDescription = name; selected = on }.padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-    Icon(glyph, color = if (on) colors.highlight else Color.White, size = 28.dp)
-    Label(text, Modifier.padding(top = 2.dp), 12, Color.White, FontWeight.Medium, 1)
 }

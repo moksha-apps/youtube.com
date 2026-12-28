@@ -117,7 +117,7 @@ function short(it: Json): Json | null {
   if (!isVideo(id)) return null;
   const shown = it.overlayMetadata ?? {};
   return trim({
-    id, title: text(shown.primaryText) || text(it.headline) || String(it.accessibilityText ?? '').replace(/, [^,]* - play Short$/i, ''),
+    id, title: text(shown.primaryText) || text(it.headline) || String(it.accessibilityText ?? '').replace(/, [^,]* [-–—] play Short$/i, ''),
     ...byline(it.shortBylineText ?? it.longBylineText ?? it.bylineText),
     views: text(shown.secondaryText) || text(shown.secondRow) || text(it.viewCountText),
     image: picture(it.thumbnailViewModel?.thumbnailViewModel?.image ?? it.thumbnailViewModel?.image ?? it.thumbnail, 320),
@@ -330,6 +330,12 @@ export function pageHead(data: Json): Json | null {
       count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true, state: onOff(keep?.isToggled),
     });
   }
+  // A sound has the picture of the Short it came from, and its maker beside that.
+  const cover = find(page.image, 'contentPreviewImageViewModel')?.image;
+  if (cover && !about) {
+    const maker = find(page.metadata, 'avatarStackViewModel')?.text;
+    return trim({ kind: 'sound', title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')), count: lines.join(' · '), image: picture(cover, 480) });
+  }
   const banner = find(page.banner, 'image') ?? page.banner?.imageBannerViewModel?.image;
   let path = '';
   if (about?.vanityChannelUrl) {
@@ -430,9 +436,12 @@ export function readShort(data: Json): Json | null {
   const bar = find(over, 'reelChannelBarViewModel') ?? {};
   const follow = find(bar, 'subscribeButtonViewModel')?.subscribeButtonViewModel ?? find(bar, 'subscribeButtonViewModel') ?? {};
   const said = all(over, 'buttonViewModel').find(one => one.accessibilityId === 'id.reel_comment_button') ?? {};
+  const head = find(data.engagementPanels, 'videoDescriptionHeaderRenderer') ?? {};
+  const search = all(over, 'shortsSuggestedActionViewModel').map(one => find(one, 'searchEndpoint')?.query).find(one => typeof one === 'string');
+  const whole = find(find(over, 'reelMultiFormatLinkViewModel'), 'watchEndpoint')?.videoId;
   const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
   return {
-    id, sound: shortSound(over), title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
+    id, sound: shortSound(over), soundImage: picture(find(over, 'pivotButtonViewModel')?.thumbnail, 160), search, whole: isVideo(whole) ? whole : undefined, views: text(head.views), date: text(head.publishDate), title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
     owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), ...follows(data, follow) }),
     comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
   };

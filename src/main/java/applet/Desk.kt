@@ -128,6 +128,9 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var limitMinutes by word("limitMinutes", "0")
     var bedtime by word("bedtime", "")
     private var reminded by word("reminded", "")
+    /** The day the person set the Shorts limit aside. */
+    private var freed by word("shortsFreed", "")
+    fun freeShorts() { rollDay(); freed = day.orEmpty() }
     private var day = store.getString("day", null)
     private var total by mutableIntStateOf(store.getInt("watchedSeconds", 0))
     val todaySeconds get() = if (day == java.time.LocalDate.now().toString()) total else 0
@@ -168,7 +171,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     fun shortsFull(): Boolean {
         rollDay()
         val limit = limitMinutes.toIntOrNull() ?: 0
-        return limit > 0 && watched >= limit * 60
+        return limit > 0 && watched >= limit * 60 && freed != day
     }
     var quality by word("quality", "")
     var mobileQuality by word("mobileQuality", quality)
@@ -424,7 +427,6 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets
-    data object Limit : Sheets
     data object ClearSearches : Sheets
     data object Create : Sheets
     data object Studio : Sheets

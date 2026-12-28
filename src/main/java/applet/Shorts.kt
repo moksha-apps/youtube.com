@@ -1,0 +1,265 @@
+package applet
+
+import android.os.SystemClock
+import androidx.compose.animation.*
+import androidx.compose.animation.core.animate
+import androidx.compose.foundation.*
+import androidx.compose.foundation.gestures.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.input.pointer.*
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.*
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.*
+import kotlin.math.abs
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private val SOUND = Regex("/source/([a-zA-Z0-9_-]{11})/shorts")
+
+/** What the website said about the open Short, once it is about this one. */
+private val Player.told: JSONObject? get() = about.value?.takeIf { it.optString("id") == id }
+private val Player.vote get() = when (told?.optString("like")) { "LIKE" -> "like"; "DISLIKE" -> "dislike"; else -> "none" }
+/** The player names a Short a moment later than the page does. */
+private val Player.name get() = title.ifEmpty { told?.optString("title").orEmpty() }
+private val Player.sound get() = told?.optString("sound").orEmpty().takeIf(SOUND::matches).orEmpty()
+
+/** One Short with its bar, its buttons and what it says about itself. */
+@Composable
+internal fun ShortsControls(desk: Desk, frame: Frame) {
+    val player = desk.player
+    val now = player.now
+    val rest = Stand.place(player, frame)
+    val ad = now.ad && now.id == player.id
+    val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
+    Box(Modifier.size(px(rest.width), px(rest.height))) {
+        // Paused before its first moment, a Short has not drawn anything yet.
+        val blank = player.shown && now.state == "paused" && now.time < .05
+        AnimatedVisibility(!player.shown || waits || blank, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+            Box(Modifier.fillMaxSize().background(Night.page), Alignment.Center) {
+                if (!waits) { if (player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Night.page); if (!blank) Slow { Spinner(color = Night.ink, size = 44.dp) } }
+            }
+        }
+        if (ad) return@Box
+        val plain = player.id.isEmpty() || player.gone == player.id
+        var fast by remember(player.id) { mutableStateOf(false) }
+        if (!plain) {
+            Spacer(Modifier.fillMaxSize().shortTouch(desk, rest) { fast = it })
+            Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
+                if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 32.dp) }
+                AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { Beside(desk) }
+            }
+            Passed(player, Modifier.align(Alignment.BottomCenter))
+        }
+        ShortsBar(desk, frame, !plain)
+        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + TopHeight).background(Shade, Corner).padding(horizontal = 12.dp, vertical = 8.dp), 13, Night.ink)
+        if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Night.ink, size = 44.dp) } }
+        if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Label(if (player.id.isEmpty()) "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, size = 17, color = Night.ink, weight = FontWeight.Bold, align = TextAlign.Center, lines = 4)
+            Action("Try again", Modifier.padding(top = 14.dp), Tone.NIGHT) { if (player.id.isEmpty()) player.shorts() else player.again() }
+        }
+    }
+}
+
+@Composable
+private fun ShortsBar(desk: Desk, frame: Frame, menu: Boolean) =
+    Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Night.page.copy(alpha = .6f), Color.Transparent))).padding(top = px(frame.top)).heightIn(min = TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label("Shorts", Modifier.weight(1f).semantics { heading() }, 24, Night.ink, FontWeight.Bold, 1)
+        IconButton(Glyph.SEARCH, "Search", color = Night.ink) { desk.open(Place.Search()) }
+        if (menu) IconButton(Glyph.MORE, "Short options", color = Night.ink) { desk.sheet = Sheets.ShortMenu }
+    }
+
+/** A tap pauses, two like, a long one plays faster, and a swipe goes to the next Short or back. */
+@Composable
+private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit): Modifier {
+    val player = desk.player
+    val scope = rememberCoroutineScope()
+    val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
+    return semantics {
+        contentDescription = "Short"
+        onClick(if (player.now.playing) "Pause" else "Play") { player.toggle(); true }
+        customActions = listOf(CustomAccessibilityAction("Next Short") { player.nextShort(true); true }, CustomAccessibilityAction("Previous Short") { player.nextShort(false); true })
+    }.pointerInput(player.id, hold) {
+        val id = player.id
+        var held = false
+        detectTapGestures(
+            onPress = {
+                val before = player.now.rate
+                try { tryAwaitRelease() } finally {
+                    if (held && player.id == id) player.rate(before, keep = false)
+                    held = false; fast(false)
+                }
+            },
+            onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { held = true; fast(true); player.rate(hold, keep = false) } },
+            onDoubleTap = { val told = player.vote; if (told != "like") desk.actions.like(player.id, told, "like") },
+            onTap = { player.toggle() })
+    }.pointerInput(player, rest) {
+        val speed = VelocityTracker()
+        var moved = 0f
+        detectVerticalDragGestures(onDragStart = { moved = 0f; speed.resetTracking() }, onDragCancel = { player.pull = 0f }, onDragEnd = {
+            val y = speed.calculateVelocity().y
+            val go = abs(moved) > size.height / 3 || abs(y) > 900 && y * moved > 0
+            val from = moved
+            scope.launch {
+                val end = if (!go) 0f else if (from < 0) -size.height.toFloat() else size.height.toFloat()
+                animate(from, end, y.takeIf { it * (end - from) > 0 } ?: 0f, Motion.settle()) { at, _ -> player.pull = at }
+                if (go) player.swiped(from < 0)
+                player.pull = 0f
+            }
+        }) { change, by -> change.consume(); speed.addPosition(change.uptimeMillis, change.position); moved += by; player.pull = moved }
+    }
+}
+
+/** How much of the Short has passed. */
+@Composable
+private fun Passed(player: Player, modifier: Modifier) {
+    var tick by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
+    LaunchedEffect(player.now.playing) { while (player.now.playing) { tick = SystemClock.elapsedRealtime(); delay(100) } }
+    Spacer(modifier.fillMaxWidth().height(2.dp).drawBehind {
+        val now = player.now
+        drawRect(Night.ink.copy(alpha = .25f))
+        if (now.id == player.id && now.duration > 0) drawRect(Night.mark, size = Size((now.time(maxOf(tick, now.at)) / now.duration).toFloat().coerceIn(0f, 1f) * size.width, size.height))
+    })
+}
+
+@Composable
+private fun Beside(desk: Desk) = Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(0f to Color.Transparent, .5f to Night.page.copy(alpha = .3f), 1f to Night.page.copy(alpha = .75f))).padding(start = Gutter, end = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.Bottom) {
+    About(desk, Modifier.weight(1f).padding(end = 8.dp))
+    Rail(desk)
+}
+
+@Composable
+private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
+    val player = desk.player
+    val value = player.told
+    val owner = value?.optJSONObject("owner")
+    val who = owner?.let(Read::owner)
+    val name = who?.name.orEmpty().ifEmpty { player.by }
+    if (name.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f, false).heightIn(min = 48.dp).clip(Corner).clickable(enabled = !who?.path.isNullOrEmpty(), role = Role.Button, onClickLabel = "Open the channel") { who?.let { desk.follow(it.path, it.name) } }, verticalAlignment = Alignment.CenterVertically) {
+            if (who != null) Avatar(who.avatar, name, 34.dp, Modifier.padding(end = 10.dp))
+            Label(name, size = 14, color = Night.ink, weight = FontWeight.Bold, lines = 1)
+        }
+        if (who != null && who.id.isNotEmpty()) {
+            val was = owner.optBoolean("subscribed")
+            val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was
+            Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
+                if (on) desk.sheet = Sheets.Subscription(who.id, was, "", player.id, who.name) else desk.actions.subscribe(who.id, was, true)
+            }.padding(horizontal = 6.dp), Alignment.Center) {
+                Label(if (on) "Subscribed" else "Subscribe", Modifier.clip(Corner).background(if (on) Night.ink.copy(alpha = .2f) else Night.ink).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on) Night.ink else Night.page, FontWeight.Bold, 1)
+            }
+        }
+    }
+    if (player.name.isNotEmpty()) Label(player.name, Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Description") { desk.sheet = Sheets.ShortDetails }.padding(vertical = 5.dp), 15, Night.ink, lines = 2)
+    val search = value?.optString("search").orEmpty()
+    if (search.isNotEmpty()) Fine(Glyph.SEARCH, search, Night.mark, "Search for $search") { desk.follow(searchPath(search), search) }
+    if (player.sound.isNotEmpty()) Fine(Glyph.MUSIC, soundName(player, name), Night.ink, "Open the sound") { desk.sound() }
+}
+
+/** The website names a sound only on its own page, but a Short that is its own source made it. */
+private fun soundName(player: Player, by: String) =
+    if (SOUND.find(player.sound)?.groupValues?.get(1) == player.id) listOf("Original sound", by).filter(String::isNotEmpty).joinToString(" · ") else "Sound used in this Short"
+
+private fun Desk.sound() { val path = player.sound; sheet = null; if (path.isNotEmpty()) open(Place.Page(path, "Sound")) }
+
+@Composable
+private fun Fine(glyph: Glyph, text: String, tint: Color, name: String, press: () -> Unit) = Row(Modifier.heightIn(min = 36.dp).clip(Corner).clickable(role = Role.Button, onClickLabel = name, onClick = press), verticalAlignment = Alignment.CenterVertically) {
+    Icon(glyph, Modifier.padding(end = 8.dp), tint, 16.dp)
+    Label(text, size = 13.5f, color = tint, weight = if (tint == Night.mark) FontWeight.Bold else FontWeight.Medium, lines = 1)
+}
+
+@Composable
+private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    val player = desk.player
+    val value = player.told
+    val told = player.vote
+    val vote = desk.actions.chosen["like ${player.id}"] ?: told
+    fun turn(to: String) = desk.actions.like(player.id, told, if (vote == to) "none" else to)
+    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", value != null) { turn("like") }
+    Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", value != null) { turn("dislike") }
+    Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
+    Side(Glyph.SAVE, "Save", "Save") {
+        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in") { desk.app.add() } else desk.sheet = Sheets.Save(player.id)
+    }
+    Side(Glyph.SHARE, "Share", "Share") { desk.share(player.id, player.title) }
+    if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
+        Box(Modifier.size(38.dp).clip(Corner).background(Night.ink), Alignment.Center) {
+            Icon(Glyph.MUSIC, color = Night.page, size = 20.dp)
+            value?.optString("soundImage")?.takeIf(String::isNotEmpty)?.let { Picture(it, 160, Modifier.fillMaxSize(), Corner, bed = Color.Transparent) }
+        }
+    }
+}
+
+@Composable
+private fun Side(glyph: Glyph, text: String, name: String, on: Boolean = false, enabled: Boolean = true, press: () -> Unit) =
+    Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics(true) { contentDescription = name; selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
+        val tint = if (on) Night.mark else Night.ink
+        Icon(glyph, Modifier.pop(on), tint, 25.dp, if (on) tint else Color.Transparent)
+        // Six buttons have to fit beside the picture, so their words grow only a little with the phone's text.
+        Rolling(text, Modifier.padding(top = 3.dp), 12f * (1.3f / LocalDensity.current.fontScale).coerceAtMost(1f), tint, FontWeight.Bold)
+    }
+
+// ---- Sheets ----------------------------------------------------------------
+
+@Composable
+internal fun ColumnScope.ShortMenu(desk: Desk) {
+    val player = desk.player
+    fun leave() { desk.sheet = null }
+    SheetTitle("This short")
+    Line(Glyph.TEXT, "Description") { desk.sheet = Sheets.ShortDetails }
+    val captions = player.captions
+    val on = player.choices.track.isNotEmpty()
+    Line(null, "Captions", if (captions.isEmpty()) "This Short has none" else "", on && captions.isNotEmpty(), enabled = captions.isNotEmpty()) { player.captions(if (on) "" else captions.first().id) }
+    Line(null, "Full screen", "Hides the buttons and the title", player.bare) { player.bare = !player.bare }
+    Line(Glyph.SPEED, "Playback speed", value = speedName(player.now.rate), chevron = true) { desk.sheet = Sheets.Speed }
+    if (player.sound.isNotEmpty()) Line(Glyph.MUSIC, "Sound", chevron = true) { desk.sound() }
+    val original = "Opens the original page"
+    if (!desk.live.guest) {
+        Line(Glyph.HIDE, "Not interested", original) { leave(); desk.app.website(player.path, "Short") }
+        Line(Glyph.PERSON_OFF, "Don't recommend this channel", original) { leave(); desk.app.website(player.path, "Short") }
+        Line(Glyph.FLAG, "Report", original, tint = colors.error) { leave(); desk.app.website(player.path, "Report") }
+        Line(Glyph.CHAT, "Send feedback", original) { leave(); desk.visit(Destination.FEEDBACK) }
+    } else Line(Glyph.WEB, "Open on YouTube") { leave(); desk.app.website(player.path, "Short") }
+}
+
+@Composable
+internal fun ColumnScope.ShortDetails(desk: Desk) {
+    val player = desk.player
+    val value = player.told
+    val details = remember(player.id) { desk.around.info("description:${player.id}") }
+    val words = Read.words(details.value ?: value?.optJSONObject("text"))
+    SheetTitle("Description")
+    Label(player.name, Modifier.padding(start = Gutter, end = Gutter, top = 14.dp).semantics { heading() }, 17, colors.title, FontWeight.Bold)
+    Facts(value, Modifier.padding(horizontal = Gutter, vertical = 14.dp))
+    if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(horizontal = Gutter), 15)
+    else Label("The channel wrote no description.", Modifier.padding(horizontal = Gutter), color = muted)
+    val whole = value?.optString("whole").orEmpty()
+    if (whole.isNotEmpty()) Action("Watch the full video", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), icon = Glyph.PLAY) { desk.sheet = null; player.open("/watch?v=$whole") }
+    Spacer(Modifier.height(16.dp))
+}
+
+/** Stands on the Shorts tab once the time the person allowed for today is used up. */
+@Composable
+internal fun ShortsLimit(desk: Desk, low: Dp) = Column(Modifier.fillMaxSize().background(Night.page).verticalScroll(rememberScrollState()).padding(start = 24.dp, end = 24.dp, top = px(LocalFrame.current.top) + 24.dp, bottom = low + 24.dp), Arrangement.Center) {
+    val minutes = desk.prefs.limitMinutes.toIntOrNull() ?: 0
+    val spoken = when { minutes == 60 -> "an hour"; minutes > 60 && minutes % 60 == 0 -> "${minutes / 60} hours"; else -> "$minutes minutes" }
+    Label("DAILY LIMIT", size = 12, color = Night.mark, family = Mono, spacing = 1.2.sp)
+    Label("That's $spoken of Shorts today", Modifier.padding(top = 12.dp).semantics { heading() }, 26, Night.ink, FontWeight.Bold)
+    Label("You set this limit in Time management.", Modifier.padding(top = 8.dp, bottom = 16.dp), 15, Night.muted)
+    @OptIn(ExperimentalLayoutApi::class)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Action("Leave Shorts", tone = Tone.GOLD) { desk.show(Tab.HOME) }
+        Action("Ignore today", tone = Tone.NIGHT) { desk.player.ignoreLimit() }
+    }
+}

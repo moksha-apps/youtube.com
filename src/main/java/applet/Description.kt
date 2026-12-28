@@ -20,6 +20,7 @@ import org.json.JSONObject
 /** "412,066 views" as the number and what it counts, and "Mar 8, 2027" as the day and its year. */
 internal fun splitFact(text: String, name: String): Pair<String, String> {
     Regex("^(.*\\D\\d{1,2}),? (\\d{4})$").find(text)?.let { return it.groupValues[1] to it.groupValues[2] }
+    Regex("^(\\d{1,2} \\D+) (\\d{4})$").find(text)?.let { return it.groupValues[1] to it.groupValues[2] }
     Regex("^([\\d.,]+\\s?[KMB]?) (.+)$").find(text)?.let { return it.groupValues[1] to it.groupValues[2].replaceFirstChar(Char::uppercase) }
     return text to name
 }
@@ -31,6 +32,18 @@ private fun Words.beside(start: Int, length: Int): String {
     return (text.substring(from.coerceAtMost(start), start) + " " + text.substring(start + length, to)).trim(' ', ':', '-', '–', '—', '|', '•', '►', '▶').take(80)
 }
 
+/** Likes, views and the day, each with its name below. */
+@Composable
+internal fun Facts(value: JSONObject?, modifier: Modifier) {
+    val facts = remember(value) { listOf("likes" to "Likes", "views" to "Views", "date" to "Published").mapNotNull { (key, name) -> value?.optString(key)?.takeIf(String::isNotEmpty)?.let { splitFact(it, name) } } }
+    if (facts.isNotEmpty()) Row(Modifier.fillMaxWidth().then(modifier)) {
+        for ((big, small) in facts) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
+            Label(big, size = 16, color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(small, size = 12, color = muted, lines = 1)
+        }
+    } else Spacer(Modifier.height(14.dp))
+}
+
 @Composable
 internal fun ColumnScope.AboutSheet(desk: Desk) {
     val player = desk.player
@@ -38,14 +51,8 @@ internal fun ColumnScope.AboutSheet(desk: Desk) {
     SheetTitle("Description")
     if (value == null) return Box(Modifier.fillMaxWidth().height(96.dp), Alignment.Center) { Spinner() }
     val words = remember(value) { Read.words(value.optJSONObject("text")) }
-    val facts = remember(value) { listOf("likes" to "Likes", "views" to "Views", "date" to "Published").mapNotNull { (key, name) -> value.optString(key).takeIf(String::isNotEmpty)?.let { splitFact(it, name) } } }
     Label(value.optString("title").ifEmpty { player.title }, Modifier.padding(start = Gutter, end = Gutter, top = 14.dp).semantics { heading() }, 17, colors.title, FontWeight.Bold)
-    if (facts.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 14.dp)) {
-        for ((big, small) in facts) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(big, size = 16, color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(small, size = 12, color = muted, lines = 1)
-        }
-    }
+    Facts(value, Modifier.padding(horizontal = Gutter, vertical = 14.dp))
     if (words.text.isEmpty()) Label("The channel wrote no description.", Modifier.padding(horizontal = Gutter), color = muted)
     else SelectionContainer { Linked(desk, words, Modifier.padding(horizontal = Gutter), 15) }
     val named = remember(words) { words.links.mapNotNull { (start, length, to) -> if (start < 0 || start + length > words.text.length) null else Triple(words.text.substring(start, start + length), to, words.beside(start, length)) }.distinctBy { it.second } }

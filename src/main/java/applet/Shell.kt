@@ -125,7 +125,7 @@ private fun travel(from: Spot, to: Spot): ContentTransform {
 @Composable
 private fun PageOf(desk: Desk, at: Place, low: Int) {
     // Shorts lie over their page, which stays black below them.
-    if (at is Place.Page && at.path == "/shorts" && desk.root(at)) { Spacer(Modifier.fillMaxSize().background(Color.Black)); return }
+    if (at is Place.Page && at.path == "/shorts" && desk.root(at)) { if (desk.player.limited != null) ShortsLimit(desk, px(low)) else Spacer(Modifier.fillMaxSize().background(Color.Black)); return }
     val clear = if (desk.root(at)) FabSize + FabLift + 12.dp else 12.dp
     val room = PaddingValues(bottom = px(low) + clear)
     Column(Modifier.fillMaxSize().background(paper)) {

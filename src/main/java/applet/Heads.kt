@@ -57,7 +57,23 @@ internal fun canSharePlaylist(id: String, visibility: String, canSave: Boolean):
 internal val String.isChannel get() = matches(Regex("[a-zA-Z0-9_-]+"))
 
 @Composable
-internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = if (head.optString("kind") == "playlist") PlaylistHead(desk, page, head, rows) else ChannelHead(desk, page, head)
+internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = when (head.optString("kind")) {
+    "playlist" -> PlaylistHead(desk, page, head, rows)
+    "sound" -> SoundHead(desk, head)
+    else -> ChannelHead(desk, page, head)
+}
+
+@Composable
+private fun SoundHead(desk: Desk, head: JSONObject) = Row(Modifier.fillMaxWidth().padding(Gutter), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+    Picture(head.optString("image"), 480, Modifier.size(96.dp), Corner)
+    Column(Modifier.weight(1f)) {
+        Label(head.optString("title"), Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, 3)
+        val by = head.optString("by")
+        val maker = head.optString("handle").ifEmpty { by.takeIf { it.matches(Regex("@[^/?#\\s]+")) }?.let { "/$it" }.orEmpty() }
+        if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = 1)
+        Label(head.optString("count"), size = 13, color = muted, lines = 1)
+    }
+}
 
 @Composable
 private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = Column(Modifier.fillMaxWidth()) {

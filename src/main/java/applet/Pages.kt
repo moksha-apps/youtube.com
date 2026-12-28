@@ -148,38 +148,8 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, { desk.sh
             for ((value, label) in sheet.options) Pick(label, value == sheet.selected, sheet.details[value].orEmpty()) { close(); sheet.choose(value) }
         }
         is Sheets.Share -> ShareOptions(desk, sheet)
-        Sheets.ShortDetails -> {
-            val value = player.about.value
-            SheetTitle(player.title, player.by)
-            val details = remember(player.id) { desk.around.info("description:${player.id}") }
-            val words = Read.words(details.value ?: value?.optJSONObject("text"))
-            if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(Gutter), 15)
-            Line(Glyph.WEB, "Open Short on YouTube") { close(); desk.app.website(player.path, "Short") }
-        }
-        Sheets.ShortMenu -> {
-            SheetTitle("Short", player.title)
-            Line(Glyph.LIST, "Description") { desk.sheet = Sheets.ShortDetails }
-            Line(Glyph.PLAY, "Speed") { desk.sheet = Sheets.Speed }
-            if (player.choices.tracks.isNotEmpty()) Line(Glyph.CAPTIONS, "Captions") { desk.sheet = Sheets.Captions }
-            val current = player.id
-            val sound = player.about.value?.takeIf { it.optString("id") == current }?.optString("sound").orEmpty()
-            if (sound.matches(Regex("/source/[a-zA-Z0-9_-]{11}/shorts"))) {
-                if (!desk.live.person.privateViewing) Line(Glyph.WEB, "Explore this sound", "View Shorts using it on YouTube") {
-                    close()
-                    if (player.id == current) desk.app.website(sound, "Sound")
-                }
-                Line(Glyph.SHARE, "Share sound") {
-                    close()
-                    if (player.id == current) desk.send("https://www.youtube.com$sound", "YouTube sound")
-                }
-            }
-            Line(Glyph.WEB, "Open on YouTube", "Check sound, remix and reporting options") { close(); desk.app.website(player.path, "Short") }
-        }
-        Sheets.Limit -> {
-            SheetTitle("That's ${desk.prefs.limitMinutes} minutes of Shorts today", "Come back tomorrow, or change the limit in Settings.")
-            Line(Glyph.HOME, "Leave Shorts") { close(); player.close(); desk.show(Tab.HOME) }
-            Line(Glyph.SETTINGS, "Time management") { desk.settings(Part.TIME) }
-        }
+        Sheets.ShortDetails -> ShortDetails(desk)
+        Sheets.ShortMenu -> ShortMenu(desk)
         is Sheets.VideoMenu -> VideoMenu(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)

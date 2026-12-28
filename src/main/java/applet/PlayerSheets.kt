@@ -42,7 +42,7 @@ internal fun PlayerSettings(desk: Desk) {
     Line(Glyph.WEB, "Open the original page") { desk.sheet = null; desk.app.website(player.path, player.title) }
 }
 
-private fun speedName(rate: Double) = if (rate == 1.0) "Normal" else "${"%.2f".format(java.util.Locale.ROOT, rate).trimEnd('0').trimEnd('.')}×"
+internal fun speedName(rate: Double) = if (rate == 1.0) "Normal" else "${"%.2f".format(java.util.Locale.ROOT, rate).trimEnd('0').trimEnd('.')}×"
 
 private fun sleepName(at: Long) = when {
     at == 0L -> "Off"

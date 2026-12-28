@@ -105,6 +105,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val title = when { head?.optString("kind") == "playlist" && !below -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
     PageBar(title, if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
+            head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
             place.channel.isNotEmpty() -> IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }
             place.searchable -> {
                 if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }

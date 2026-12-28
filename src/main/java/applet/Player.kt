@@ -78,6 +78,11 @@ class Player(private val desk: Desk) {
     private var leaving: Job? = null
     /** Asked for by hand. A phone on its side fills the window in any case. */
     var full by mutableStateOf(false)
+    /** A Short without its buttons and title. */
+    var bare by mutableStateOf(false)
+    /** The Short the daily limit stopped, empty when none had begun. Null while the limit is not reached. */
+    var limited by mutableStateOf<String?>(null)
+        private set
     var crop by mutableStateOf(false)
     /** The controls are over the picture, so its captions make room for them. */
     var raised by mutableStateOf(false)
@@ -622,7 +627,7 @@ class Player(private val desk: Desk) {
                         if (asleep) continue
                         desk.prefs.viewed(stage == Stage.SHORTS)
                         if (stage == Stage.SHORTS && desk.prefs.shortsFull()) {
-                            limitReached()
+                            limitReached(id)
                             break
                         }
                         if (desk.sheet == null && !picture && desk.prefs.bedtimeDue(java.time.LocalDateTime.now())) {
@@ -643,14 +648,19 @@ class Player(private val desk: Desk) {
         }
     }
 
-    private fun limitReached() {
+    private fun limitReached(start: String) {
         desk.prefs.saveTime()
-        desk.show(Tab.HOME)
-        desk.sheet = Sheets.Limit
+        limited = start
+        desk.sheet = null
+        if (stage == Stage.SHORTS) close()
     }
 
+    /** Goes on with the Short that the limit interrupted. */
+    fun ignoreLimit() { desk.prefs.freeShorts(); shorts(limited?.ifEmpty { null }) }
+
     fun shorts(start: String? = null) {
-        if (desk.prefs.shortsFull()) return limitReached()
+        if (desk.prefs.shortsFull()) return limitReached(start.orEmpty())
+        limited = null
         if (stage != Stage.SHORTS && asksFirst { shorts(start) }) return
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
         full = false
