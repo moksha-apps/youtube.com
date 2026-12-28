@@ -1,289 +1,182 @@
 package applet
 
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import java.util.UUID
-import kotlinx.coroutines.*
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.json.JSONObject
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
-/** [EARLIER] means that the same write was sent before and nobody knows yet what became of it, so nothing was sent now. */
-enum class Outcome { DONE, FAILED, UNSURE, EARLIER }
+enum class Outcome { DONE, FAILED, UNSURE }
 
 /**
- * Everything that changes something on YouTube. The website does it with its own button, for the proven account only.
- * A toggle shows at once. A write whose answer was lost is never sent again: the person is told instead.
+ * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
+ * [title] and [how] tell the person what to do there. [lists] show something else afterwards.
+ */
+data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList()) {
+    val key get() = "$effect $id"
+}
+
+/**
+ * Everything that changes something on YouTube. An effect is sent from here only when it stands in [SENT]. For every
+ * other one YouTube's own page opens at that thing and the person does it there, because nobody has seen yet how the
+ * website says which thing its button would change.
  */
 class Actions(private val desk: Desk) {
-    /** [visit] is the last visit to the website before the tap. What the person did there is newer than the tap. */
-    private class Wish(var to: String, var visit: Int)
-    private val wishes = HashMap<String, Wish>()
-    /** What a menu of a list is changing now. It goes by the same names as the wishes, so no two buttons work on one thing at once. */
+    /** The page and the command each effect goes through. An effect comes in once its button was seen on the website with its target and its change on it. */
+    private val SENT = emptyMap<String, Pair<String, String>>()
+
     private val running = HashSet<String>()
-    /** Something that was tapped has not reached its end yet. */
-    val busy get() = wishes.isNotEmpty() || running.isNotEmpty()
-    /** A page of the website shows one menu at a time, so what needs one waits for its turn. */
-    private val menus = mapOf(MAIN to Mutex(), PLAYER to Mutex())
-    /** What the person chose here, and what the page said until then. It is newer than that, and older than anything else the page says later. */
+    /** Something that was sent has not reached its end yet. */
+    val busy get() = running.isNotEmpty()
+
+    /** What is newer than what the page said until then. Empty when the person was on the website and YouTube has not said since. */
     private data class Picked(val to: String, val over: String)
     private val chosen = mutableStateMapOf<String, Picked>()
-    /** How something is now, when [told] is what the page last said about it. */
+    /** How something is now, when [told] is what the page last said about it. Empty when that is not known. */
     fun now(key: String, told: String) = chosen[key]?.takeIf { it.over == told }?.to ?: told
-
-    fun like(id: String, now: String, to: String) =
-        wish("like $id", now, to, "setLike", { args("id" to id, "to" to it) }, "like") { able(id) }
-
-    /** Puts the open video in one of the person's playlists, or takes it out. */
-    fun save(id: String, list: String, now: Boolean, on: Boolean) =
-        wish("saved $id.$list", "$now", "$on", "setSaved", { args("id" to id, "list" to list, "on" to (it == "true")) }, "playlist") { playlists(id) == true }
-
-    /** Opens the website's list of playlists for the open video, and waits until it is there. False means that YouTube offers none for it, and null that it did not open. */
-    suspend fun playlists(id: String): Boolean? = menus.getValue(PLAYER).withLock { withTimeoutOrNull(15_000) {
-        while (true) {
-            val said = desk.around.tell("saves", args("id" to id))
-            if (said?.optBoolean("ready") == true) return@withTimeoutOrNull true
-            if (said?.optBoolean("none") == true) return@withTimeoutOrNull false
-            delay(200)
-        }
-        null
-    } }
-
-    /** Closes the website's list of playlists, once nothing waits for it any more and unless the person opened it again. */
-    fun putAway(id: String) { desk.scope.launch {
-        while (wishes.keys.any { it.startsWith("saved $id.") }) delay(200)
-        menus.getValue(PLAYER).withLock {
-            // A list that was just asked for may still be on its way.
-            for (turn in 1..20) {
-                if ((desk.sheet as? Sheets.Save)?.id == id || desk.around.tell("savesDone")?.optBoolean("done") != false) break
-                delay(250)
-            }
-        }
-    } }
-
-    /** With [page] the button of the channel's own page is used, and otherwise that of [video], which has to be the open one still. */
-    fun subscribe(channel: String, now: Boolean, page: String = "", video: String = desk.player.id) =
-        wish("subscribed $channel", "$now", "true", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, channel) else meet(page, channel) }
-
-    /** Whether the person follows the channel, as far as is known. [told] is what the page said when it was read. */
+    /** Whether the person follows the channel, as far as is known. */
     fun follows(channel: String, told: Boolean?): Boolean? = if (told == null) null else now("subscribed $channel", "$told").toBooleanStrictOrNull()
 
-    /** YouTube asks before it leaves a channel, and only its own page says for certain which one. What becomes of it is read again afterwards. */
-    fun leave(channel: String, name: String) =
-        desk.app.website(if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }) { chosen["subscribed $channel"] = Picked("", "true") }
+    /** What the person went to the website for, and what they have been back from. */
+    private val visiting = HashMap<String, Change>()
+    private val looked = mutableStateListOf<String>()
 
-    /** Back from the website, where a channel may have been left. Until YouTube says so, nothing is claimed about it. */
+    fun like(id: String, now: String, to: String, short: Boolean = false) {
+        val kind = if (short) "Short" else "video"
+        press(Change("like", id, now, to, when (to) { "like" -> "Like this $kind"; "dislike" -> "Dislike this $kind"; else -> "Take back your rating" },
+            "YouTube opens at this $kind. Press ${if (to == "dislike" || to == "none" && now == "dislike") "Dislike" else "Like"} there.", if (short) "/shorts/$id" else "/watch?v=$id", desk.player.title, listOf("/playlist?list=LL")))
+    }
+
+    fun save(id: String, title: String, short: Boolean = false) = press(Change("saved", id, "", "", "Save to a playlist",
+        "YouTube opens at this ${if (short) "Short" else "video"}. Press Save there and choose your playlists.", if (short) "/shorts/$id" else "/watch?v=$id", title, SAVED))
+
+    fun subscribe(channel: String, name: String, now: Boolean, to: Boolean) = press(Change("subscribed", channel, "$now", "$to", if (to) "Subscribe to ${name.ifEmpty { "this channel" }}" else "Unsubscribe from ${name.ifEmpty { "this channel" }}",
+        if (to) "YouTube opens at this channel. Press Subscribe there." else "YouTube opens at this channel, where you can unsubscribe.", if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }, FOLLOWED))
+
+    fun keep(list: String, name: String, now: Boolean, to: Boolean) = press(Change("kept", list, "$now", "$to", if (to) "Save “$name”" else "Remove “$name”",
+        "YouTube opens at this playlist. Its own button ${if (to) "saves it" else "takes it out of your library"}.", "/playlist?list=$list", name, listOf("/feed/library", "/feed/playlists")))
+
+    /** What YouTube's menu of a video in a list offers. */
+    fun row(video: Video, from: From, act: String) {
+        // YouTube has no address for one row, so the page with the list is as near as it gets.
+        val list = if (from.context == PLAYER) "/watch?v=${from.path.substringAfter(':')}" else from.path
+        val where = "“${video.title}”"
+        press(when (act) {
+            "later" -> Change("later", video.id, "", "", "Save to Watch later", "YouTube opens at $where. Press Save there and choose Watch later.", video.path, video.title, SAVED)
+            "take" -> Change("take", video.key, "", "", "Remove from this playlist", "YouTube opens this playlist. Open the menu of $where there and remove it.", list, "Playlist", listOf(from.path, "/feed/library", "/feed/playlists"))
+            "forget" -> Change("forget", video.key, "", "", "Remove from history", "YouTube opens your history. Open the menu of $where there and remove it.", list, "History", listOf(from.path, "/feed/library"))
+            "block" -> Change("block", video.id, "", "", "Don't recommend ${video.by.name.ifEmpty { "this channel" }}", "$SUGGESTS Open the menu of $where there, if it is shown.", list, "YouTube")
+            else -> Change("hide", video.id, "", "", "Not interested", "$SUGGESTS Open the menu of $where there, if it is shown.", list, "YouTube")
+        })
+    }
+
+    private fun press(change: Change) {
+        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
+        val through = SENT[change.effect]
+        if (through == null) desk.sheet = Sheets.There(change) else send(change, through.first, through.second)
+    }
+
+    /** Opens YouTube at the thing itself. What the person did there is read again afterwards. */
+    fun visit(change: Change) {
+        desk.sheet = null
+        desk.app.website(change.path, change.name) {
+            visiting[change.key] = change
+            if (change.effect in READ) chosen[change.key] = Picked("", change.now)
+        }
+    }
+
+    /** Back from the website, with the same account. Until YouTube says how something is now, nothing is claimed about it. */
     fun returned() {
+        val back = visiting.values.toList()
+        visiting.clear()
+        for (change in back) {
+            if (change.key !in looked) looked += change.key
+            if (change.lists.isNotEmpty()) desk.changed(*change.lists.toTypedArray())
+        }
         for (key in chosen.filterValues { it.to.isEmpty() }.keys) desk.scope.launch {
-            val turn = UUID.randomUUID().toString()
-            val on = withTimeoutOrNull(20_000) {
-                var said: Boolean? = null
-                while (said == null) { said = desk.feeds.tell("follows", args("channel" to key.substringAfter(' '), "turn" to turn))?.opt("on") as? Boolean; if (said == null) delay(300) }
+            val question = args("effect" to key.substringBefore(' '), "id" to key.substringAfter(' '), "turn" to UUID.randomUUID().toString())
+            val said = withTimeoutOrNull(20_000) {
+                var said = ""
+                while (said.isEmpty()) { said = desk.feeds.tell("look", question)?.optString("said").orEmpty(); if (said.isEmpty()) delay(300) }
                 said
-            }
-            val asked = chosen[key]
-            if (on != null && asked?.to == "") { chosen[key] = asked.copy(to = "$on"); desk.changed("/feed/subscriptions", "/feed/channels") }
+            } ?: return@launch
+            chosen[key]?.takeIf { it.to.isEmpty() }?.let { chosen[key] = it.copy(to = said) }
         }
     }
 
-    /** Keeps somebody's playlist in the person's library. */
-    fun keep(list: String, now: Boolean, on: Boolean, page: String) =
-        wish("kept $list", "$now", "$on", "setKept", { args("list" to list, "on" to (it == "true"), "path" to page) }, "playlist", MAIN) { meet(page) }
+    /** Tries about the same thing that were sent, by this version or an earlier one, and that YouTube never confirmed. */
+    fun unsettled(change: Change): List<Submission> = desk.prefs.unsettled().filter { write ->
+        // An earlier version named a playlist after the video, and what a menu did after its row.
+        val (effect, id) = when (write.command) {
+            "setLike" -> "like" to write.target
+            "setSubscribed", "setFollowing" -> "subscribed" to write.target
+            "setSaved" -> "saved" to write.target.substringBefore('.')
+            "setKept" -> "kept" to write.target
+            else -> write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
+        }
+        effect == change.effect && (id == change.id || id.substringBefore(' ') == change.id)
+    }
+    /** Only somebody who has seen the thing on YouTube since can say what became of the last try. */
+    fun looked(change: Change) = change.key in looked
 
-    /** Takes a video out of a list. YouTube is told after a moment for Undo. Once it was sent, only YouTube can confirm the change. */
-    fun remove(video: Video, from: From, act: String, text: String) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
-        val target = from.path to video.key
-        if (target in desk.gone) return
-        val visit = desk.live.visits
-        var undone = false
-        val waiting = Cleared(video.key, when (act) { "block" -> "Hiding ${video.by.name.ifEmpty { "this channel" }}"; "hide" -> "Hiding this video"; else -> "Removing this video" }, "YouTube is told in a few seconds.") {
-            undone = true
-            desk.gone.remove(target)
+    /** The person has looked and closes these very tries, and no newer one. */
+    fun settle(tries: List<Submission>) { desk.scope.launch {
+        if (!tries.all { settled(it) }) tell("This cannot be closed yet. Try again in a moment")
+    } }
+
+    /** Tells the host that a write is over, and forgets it only then. */
+    private suspend fun settled(write: Submission): Boolean {
+        try { desk.live.session.markReviewed(write) } catch (failure: ClientFailure) {
+            // `conflict` means that it was reviewed already, or that the host never heard of it.
+            if (failure.code != FailureCode.conflict) return false
         }
-        desk.gone[target] = waiting
-        val proof = desk.live.main.held.value
-        fun active(): Boolean {
-            val current = if (from.context == PLAYER) "related:${desk.player.id}" else (desk.place as? Place.Page)?.path
-            val visible = if (from.context == PLAYER) desk.player.stage == Stage.WATCH else desk.player.stage != Stage.WATCH
-            return desk.gone[target] === waiting && visible && current == from.path && desk.live.visits == visit &&
-                !desk.app.checking && !desk.live.website && desk.app.desk === desk
-        }
+        desk.prefs.settled(write)
+        return true
+    }
+
+    private fun tell(text: String) { if (desk.app.desk === desk) desk.app.tell(text) }
+
+    /** Sends one change once. While an earlier try about the same thing is open, the person looks at that first. */
+    private fun send(change: Change, context: String, command: String) {
+        if (unsettled(change).isNotEmpty()) { desk.sheet = Sheets.There(change); return }
+        if (!running.add(change.key)) return tell("YouTube is still working on your last change to this")
         desk.scope.launch {
-            val left = withTimeoutOrNull(5_000) { snapshotFlow { active() }.first { !it } } != null
-            if (undone) return@launch
-            if (left || !active() || proof?.owner != desk.owner || desk.live.main.held.value !== proof) {
-                desk.gone.remove(target)
-                tell("Nothing was changed. Stay on the page for a moment after you remove something")
-                return@launch
+            val result = try { submit(change, context, command) } finally { running -= change.key }
+            // Only what YouTube confirmed is shown as done.
+            if (result == Outcome.DONE) chosen[change.key] = Picked(change.to, change.now)
+            if (result != Outcome.FAILED) desk.changed(*change.lists.toTypedArray())
+            if (result == Outcome.FAILED) tell("YouTube did not change this")
+            if (result == Outcome.UNSURE && desk.app.desk === desk) desk.sheet = Sheets.There(change)
+        }
+    }
+
+    private suspend fun submit(change: Change, context: String, command: String): Outcome {
+        val session = desk.live.session
+        return try {
+            // Both pages have to be this account's now. The page that plays proves only itself.
+            val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
+                .associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return Outcome.FAILED }
+            val visit = desk.live.visits
+            val write = Submission(context, command, change.id, UUID.randomUUID().toString(), UUID.randomUUID().toString(), session.actionRevision(context, command, change.id))
+            if (!desk.prefs.sent(change.key, write)) return Outcome.FAILED
+            // Writing that down took a moment, in which either page may have become somebody else's.
+            if (desk.app.desk !== desk || desk.app.checking || desk.live.website || desk.live.visits != visit || desk.player.away || proofs.any { (proof, held) -> proof.held.value != held }) {
+                desk.prefs.settled(write)
+                return Outcome.FAILED
             }
-            choose(video, from, act, text)
-        }
-    }
-
-    /** What YouTube offers for a video in a list, done in the menu of the website's own list. */
-    fun choose(video: Video, from: From, act: String, text: String) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
-        val target = "${video.key}.$act"
-        val out = from.path to video.key
-        val list = if (act == "later") "WL" else from.path.substringAfter("list=", "").substringBefore('&')
-        // Every other place that can change the same thing calls it by the same name.
-        val effect = when (act) { "later", "take" -> "saved ${video.id}.$list"; "block" -> "block ${video.by.id.ifEmpty { video.by.path }.ifEmpty { video.id }}"; "hide" -> "hide ${video.id}"; else -> "$act $target" }
-        if (effect in running || wishes.containsKey(effect)) { desk.gone.remove(out); return tell("YouTube is still working on your last change to this") }
-        running += effect
-        val visit = desk.live.visits
-        if (act != "later") desk.gone[out] = Cleared(video.key, if (act == "block") "Hiding ${video.by.name.ifEmpty { "this channel" }}" else "Removing this video", "Waiting for YouTube.")
-        desk.scope.launch {
-            val main = from.context == MAIN
-            val feeds = if (main) desk.feeds else desk.around
-            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "entry" to video.entry, "list" to list)
-            var result = Outcome.FAILED
-            var twice = false
-            val command = if (main) "setRow" else "setRelated"
-            val submission = UUID.randomUUID().toString()
-            try { menus.getValue(from.context).withLock {
-                val ready = withTimeoutOrNull(15_000) {
-                    while (true) {
-                        val said = feeds.tell("rowMenu", arguments)
-                        if (said?.optBoolean("ready") == true) break
-                        if (said?.optBoolean("twice") == true || said?.optBoolean("unsaid") == true) { twice = true; return@withTimeoutOrNull null }
-                        delay(250)
-                    }
-                }
-                if (ready != null) result = submit(effect, from.context, command, target, arguments, submission) { visit == desk.live.visits }
-                if (result == Outcome.UNSURE && carried(effect, from.context, submission)) result = Outcome.DONE
-                feeds.tell("rowDone")
-            } } finally { running -= effect }
-            // What was not confirmed is not shown as done.
-            if (result != Outcome.DONE) desk.gone.remove(out)
-            if (result == Outcome.EARLIER) return@launch earlier(effect, from.context, command, target) { choose(video, from, act, text) }
-            // The card in the list says what became of these two. A row that left a list of the person's own leaves no card.
-            if (result == Outcome.DONE && act != "later") {
-                desk.gone[out] = when (act) {
-                    "hide" -> Cleared(video.key, "Video removed", "We'll show less like this.")
-                    "block" -> Cleared(video.key, "${video.by.name.ifEmpty { "This channel" }} won't be recommended", "You can still find the channel in search.")
-                    else -> Cleared(video.key, "")
-                }
-            } else if (result == Outcome.DONE) tell("Saved to Watch later", "View") { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
-            else if (twice) {
-                // The item itself is where its menu can be opened by hand.
-                val path = if (act == "later") video.path else if (main) from.path else "/watch?v=${from.path.substringAfter(':')}"
-                tell("YouTube does not say what this would change, so it is yours to press there", "Open YouTube") { desk.app.website(path, video.title) }
-            } else tell(when {
-                result == Outcome.FAILED -> "YouTube did not do this"
-                else -> "YouTube has not confirmed this"
-            })
-            if (result != Outcome.FAILED) when (act) { "later" -> desk.changed("/playlist?list=WL"); "take" -> desk.changed(from.path); "forget" -> desk.changed("/feed/library") }
-        }
-    }
-
-    /** A second tap while the first is on its way only changes what is wanted. */
-    private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
-        if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
-        if (key in running) return tell("YouTube is still working on your last change to this")
-        // What was settled here before is newer than the list the person looks at.
-        val known = now(key, now).ifEmpty { now }
-        chosen[key] = Picked(to, now)
-        wishes[key]?.let { it.to = to; it.visit = desk.live.visits; return }
-        val wish = Wish(to, desk.live.visits).also { wishes[key] = it }
-        val target = key.substringAfter(' ')
-        desk.scope.launch {
-            var held = known
-            var result = Outcome.DONE
-            try {
-                while (wish.to != held) {
-                    val next = wish.to
-                    val visit = wish.visit
-                    // A later tap replaces this one, also when it came after a visit to the website that this one did not survive.
-                    val latest = { wish.to == next && wish.visit == visit }
-                    result = Outcome.DONE
-                    if (!ready()) { if (!latest()) continue; result = Outcome.FAILED; break }
-                    val submission = UUID.randomUUID().toString()
-                    result = submit(key, context, command, target, arguments(next), submission) { latest() && visit == desk.live.visits }
-                    if (result == Outcome.UNSURE && carried(key, context, submission)) result = Outcome.DONE
-                    if (result == Outcome.FAILED && !latest()) { result = Outcome.DONE; continue }
-                    if (result != Outcome.DONE) break
-                    held = next
-                }
-            } finally { wishes.remove(key) }
-            // Its own sheet may be long gone.
-            if (command == "setSaved") putAway(target.substringBefore('.'))
-            // What was not confirmed is not shown as done.
-            // The website's list of playlists says itself how each one is now, and a video can also leave a playlist elsewhere.
-            if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = Picked(held, now)
-            if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(key, context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
-            if (result != Outcome.DONE) tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word")
-            else if (key.startsWith("subscribed ") && held == "true") tell("Subscribed. You'll get some notifications.", "Change") { changeSubscription(target) }
-            if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
-                "like" -> desk.changed("/playlist?list=LL")
-                "subscribed" -> desk.changed("/feed/subscriptions", "/feed/channels")
-                "saved" -> desk.changed("/playlist?list=${key.substringAfterLast('.')}", "/feed/library", "/feed/playlists")
-                "kept" -> desk.changed("/feed/library", "/feed/playlists")
+            val receipt = session.perform(write, args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to, "owner" to desk.me), Json).await()
+            when (receipt.status) {
+                "confirmed" -> { settled(write); Outcome.DONE }
+                "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
+                else -> { settled(write); Outcome.FAILED }
             }
-        }
-    }
-
-    private fun changeSubscription(channel: String) { desk.sheet = Sheets.Subscription(channel, "", "") }
-
-    /** Waits until the website's own button is there. */
-    private suspend fun able(id: String, channel: String = "") = withTimeoutOrNull(12_000) {
-        while (desk.around.tell("able", args("id" to id, "channel" to channel))?.optBoolean("ready") != true) delay(200)
-        desk.live.playing.take()
-    } != null
-
-    /** Brings the page that browses to a channel or a playlist, and waits until it can be used there. */
-    private suspend fun meet(path: String, channel: String = "") = withTimeoutOrNull(12_000) {
-        while (desk.feeds.tell("meet", args("path" to path, "channel" to channel))?.optBoolean("ready") != true) delay(200)
-        desk.live.main.take()
-    } != null
-
-    private fun tell(text: String, action: String = "", run: () -> Unit = {}) { if (desk.app.desk === desk) desk.app.tell(text, action, run = run) }
-
-    /** Tells the host that a settled write is over, and forgets it only then. */
-    private suspend fun review(effect: String, write: Submission): Boolean = try {
-        desk.live.session.markReviewed(write)
-        desk.prefs.settled(effect, write)
-        true
-    } catch (_: ClientFailure) { past(effect, write) == null }
-
-    /** What became of a write that was sent before: null when it is over, and otherwise why nothing new can be sent. */
-    private suspend fun past(effect: String, write: Submission): Outcome? {
-        val status = try { desk.live.session.lookup(write)?.status } catch (failure: ClientFailure) {
-            // `conflict` means that it was reviewed already. Any other fault says nothing about it.
-            if (failure.code != FailureCode.conflict) return Outcome.FAILED
-            null
-        }
-        when (status) {
-            // The host never heard of it, so the app stopped before the press.
-            null -> desk.prefs.settled(effect, write)
-            "uncertain" -> return Outcome.EARLIER
-            "dispatched" -> return Outcome.FAILED
-            else -> { try { desk.live.session.markReviewed(write) } catch (_: ClientFailure) { return Outcome.FAILED }; desk.prefs.settled(effect, write) }
-        }
-        return null
-    }
-
-    /** Writes nobody knows the end of yet, whichever button sent them. The last three are how an earlier version kept them. */
-    private fun waiting(effect: String, context: String, command: String, target: String) = listOfNotNull(desk.prefs.unsettled(effect), desk.prefs.unsettled(context, command, target), when (command) {
-        "setSubscribed" -> desk.prefs.unsettled(MAIN, "setFollowing", target)
-        "setFollowing" -> desk.prefs.unsettled(PLAYER, "setSubscribed", target)
-        else -> null
-    }).distinctBy { it.submissionId }
-
-    /** Nobody knows whether the last try was done. The person looks at it and decides about that very try, and only then is it sent again. */
-    private fun earlier(effect: String, context: String, command: String, target: String, again: () -> Unit) {
-        val shown = waiting(effect, context, command, target)
-        tell("YouTube never confirmed the last try. Look at it on the website first, or send it again", "Send again") {
-            desk.scope.launch {
-                val known = shown.map { it.submissionId }
-                if (waiting(effect, context, command, target).all { it.submissionId in known } && shown.all { review(effect, it) }) again() else tell("This cannot be sent yet")
-            }
+        } catch (failure: ClientFailure) {
+            // The page or the account went away in between, so nobody can say whether it was done.
+            if (failure.code in setOf(FailureCode.contextReplaced, FailureCode.ownerChanged, FailureCode.deadline)) Outcome.UNSURE else Outcome.FAILED
         }
     }
 
@@ -291,44 +184,18 @@ class Actions(private val desk: Desk) {
      * The website moves its page while it answers, which ends the watch over a write. What it answered still counts,
      * once the page is proven to be the same account's again.
      */
-    private suspend fun carried(effect: String, context: String, submission: String): Boolean {
-        val main = context == MAIN
-        val done = withTimeoutOrNull(8_000) {
-            if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
-            while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to submission))?.optBoolean("done") != true) delay(250)
-            true
-        } == true
-        if (done) desk.prefs.unsettled(effect)?.takeIf { it.submissionId == submission }?.let { review(effect, it) }
-        return done
-    }
+    private suspend fun carried(write: Submission): Boolean = withTimeoutOrNull(8_000) {
+        val main = write.context == MAIN
+        if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
+        while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to write.submissionId))?.optBoolean("done") != true) delay(250)
+        settled(write)
+    } == true
 
-    /** Both pages have to be this account's now. The page that plays proves only itself. */
-    private suspend fun mine(context: String): Map<Proof, Held>? {
-        val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
-        return proofs.associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return null }
-    }
-
-    /** Whether nothing has ended those proofs since, and the person is not using the website. */
-    private fun still(proofs: Map<Proof, Held>) = desk.app.desk === desk && !desk.app.checking && !desk.live.website && !desk.player.away && proofs.all { (proof, held) -> proof.held.value == held }
-
-    private suspend fun submit(effect: String, context: String, command: String, target: String, arguments: JSONObject, submission: String, meant: () -> Boolean): Outcome {
-        val session = desk.live.session
-        val prefs = desk.prefs
-        return try {
-            // One that a restart cut off holds back every later one for the same thing.
-            for (old in waiting(effect, context, command, target)) past(effect, old)?.let { return it }
-            val proofs = mine(context) ?: return Outcome.FAILED
-            val before = session.actionRevision(context, command, target)
-            val identity = Submission(context, command, target, submission, UUID.randomUUID().toString(), before)
-            if (!prefs.sent(effect, identity)) return Outcome.FAILED
-            // Writing that down took a moment, in which either page may have become somebody else's.
-            if (!meant() || !still(proofs)) { prefs.settled(effect, identity); return Outcome.FAILED }
-            val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
-            if (receipt.status != "uncertain") review(effect, identity)
-            when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }
-        } catch (failure: ClientFailure) {
-            // The page or the account went away in between, so nobody can say whether it was done.
-            if (failure.code in setOf(FailureCode.contextReplaced, FailureCode.ownerChanged, FailureCode.deadline)) Outcome.UNSURE else Outcome.FAILED
-        }
+    private companion object {
+        /** What YouTube can be asked about again. */
+        val READ = setOf("like", "subscribed", "kept")
+        val SAVED = listOf("/playlist?list=WL", "/feed/library", "/feed/playlists")
+        val FOLLOWED = listOf("/feed/subscriptions", "/feed/channels")
+        const val SUGGESTS = "YouTube chooses its suggestions anew each time."
     }
 }

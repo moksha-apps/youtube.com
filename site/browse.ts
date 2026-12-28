@@ -3,7 +3,7 @@ import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { direct, initialData, type Answer } from './network.ts';
 import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { listIn, source, type Json } from './values.ts';
+import { type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const here = () => location.pathname + location.search;
@@ -142,31 +142,6 @@ export function took(answer: Answer) {
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
 }
 
-const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer';
-const headers = () => [...document.querySelectorAll<HTMLElement>(HEADER)].filter(one => one.getClientRects().length > 0);
-
-/** The button to follow this channel, in the header of its own page. The last channel's page can be there for a moment after the address has changed. */
-export function membership(path: string, channel: string) {
-  if (here() !== path) return null;
-  const found = headers().flatMap(one => [...one.querySelectorAll('yt-subscribe-button-view-model')]).filter(one => source(one)?.channelId === channel);
-  const buttons = found.length === 1 ? [...found[0]!.querySelectorAll<HTMLElement>('button')].filter(one => one.getClientRects().length > 0) : [];
-  return buttons.length === 1 ? buttons[0]! : null;
-}
-
-/** Whether that button says that the account follows the channel. Null while it does not say either. */
-export function followed(path: string, channel: string): boolean | null {
-  const button = membership(path, channel);
-  const label = button?.getAttribute('aria-label') || (button?.textContent ?? '').trim();
-  return /^subscribe\b/i.test(label) ? false : /^(unsubscribe|subscribed)\b/i.test(label) ? true : null;
-}
-
-/** The button that keeps the open playlist in the person's library. Its own header has to lead to the videos of that list. */
-export const keeping = (path: string, list = listIn(path)) => {
-  if (here() !== path || !list || listIn(path) !== list) return null;
-  const found = headers().filter(one => [...one.querySelectorAll('a[href*="list="]')].some(link => listIn(link.getAttribute('href')!) === list));
-  return found.length !== 1 ? null : [...found[0]!.querySelectorAll<HTMLElement>('button[aria-pressed]')].find(one => /^save playlist|^remove from library/i.test(one.getAttribute('aria-label') ?? '')) ?? null;
-};
-
 /** What people search for that begins with the typed text, as YouTube says. */
 export function suggested({ status, body }: Answer) {
   if (status !== 200 || !Array.isArray(body?.[1])) return;
@@ -221,7 +196,5 @@ export const lists = {
     void describe(channel, token).catch(() => info(`about:${channel}`, { failed: true }));
     return { started: true };
   },
-  /** Goes to a channel or a playlist, and says whether its button to follow or keep it is there yet. */
-  meet: ({ path, channel }: { path: string; channel?: string }) => { if (allowed(path)) go(path); return { ready: !!(channel ? membership(path, channel) : keeping(path)) }; },
   go: ({ path }: { path: string }) => { if (allowed(path)) go(path); return { at: here() }; },
 } satisfies Record<string, Control>;

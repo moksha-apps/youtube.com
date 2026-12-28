@@ -222,19 +222,17 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
         val name = place(effect)
         store.getString(name, null).let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
     } }
-    fun unsettled(effect: String): Submission? = store.getString(place(effect), null)?.split(' ', limit = 6)?.takeIf { it.size == 6 }
-        ?.let { Submission(it[3], it[4], it[5], it[0], it[1], it[2]) }
-    /** The same as an earlier version wrote it, by the button instead of by what it does. */
-    fun unsettled(context: String, command: String, target: String) = store.getString(name(context, command, target), null)?.split(' ')?.takeIf { it.size == 3 }
-        ?.let { Submission(context, command, target, it[0], it[1], it[2]) }
+    /** Every write that is not settled yet. */
+    fun unsettled(): List<Submission> = store.all.entries.filter { it.key.startsWith("write ") }.mapNotNull { (it.value as? String)?.split(' ', limit = 6)?.takeIf { it.size == 6 } }
+        .map { Submission(it[3], it[4], it[5], it[0], it[1], it[2]) }
     /** Forgets this write, and never a newer one about the same thing. */
-    fun settled(effect: String, write: Submission) = synchronized(store) {
-        if (store.getString(place(effect), null) == line(write)) store.edit().remove(place(effect)).apply()
-        if (unsettled(write.context, write.command, write.target)?.submissionId == write.submissionId) store.edit().remove(name(write.context, write.command, write.target)).apply()
+    fun settled(write: Submission) = synchronized(store) {
+        val edit = store.edit()
+        for ((name, value) in store.all) if (name.startsWith("write ") && value == line(write)) edit.remove(name)
+        edit.apply()
     }
     private fun line(write: Submission) = "${write.submissionId} ${write.attemptId} ${write.beforeRevision} ${write.context} ${write.command} ${write.target}"
     private fun place(effect: String) = "write ${digest(effect)}"
-    private fun name(context: String, command: String, target: String) = "sent ${digest("$context $command $target")}"
 }
 
 /** A page, its tab, and how many pages lie below it there. */
@@ -364,12 +362,6 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
-    /** Rows taken out of a list here, by its path and their key, and what stands there now. The list itself still holds them until it is read again. */
-    val gone = mutableStateMapOf<Pair<String, String>, Cleared>()
-
-    /** The rows of a list as the person left them. */
-    fun standing(path: String, rows: List<Entry>) = if (gone.isEmpty()) rows else rows.mapNotNull { row -> val out = gone[path to row.key]; if (out == null) row else out.takeIf { it.title.isNotEmpty() } }
-
     /** Puts a video after the others that wait, and offers a look at them. */
     fun enqueue(video: Video, next: Boolean = false) {
         player.editQueue { if (next) add(0, video) else add(video) }
@@ -398,9 +390,6 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         val renew = stale.remove(page.path) || again
         if (list.known && !renew) return
         feeds.ask(list, if (page.path == "/" && !renew) "first" else "load", args("key" to page.path, "path" to page.path))
-        // What was taken out stays hidden until the new rows are here.
-        val out = gone.keys.filter { it.first == page.path }
-        if (out.isNotEmpty()) scope.launch { snapshotFlow { list.loading }.first { !it }; out.forEach(gone::remove) }
     }
 
     fun more(page: Place.Page) {
@@ -529,12 +518,13 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Talk : Sheets
     /** What the live chat shows. */
     data object Chat : Sheets
-    data class Save(val id: String) : Sheets
+    /** A change that YouTube's own page makes. */
+    data class There(val change: Change) : Sheets
     data class Sifting(val page: Place.Page) : Sheets
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
     /** [video] is the open one, whose button is used when there is no [page]. */
-    data class Subscription(val channel: String, val page: String, val name: String) : Sheets
+    data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class Forget(val person: Person) : Sheets

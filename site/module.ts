@@ -8,7 +8,6 @@ import { listen } from './network.ts';
 import { playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
 import { rowControls } from './rows.ts';
-import { saveControls, saves } from './saves.ts';
 import { begin, onScreen, watchControls, watched } from './watch.ts';
 
 /** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
@@ -40,7 +39,6 @@ function start(page: PageRuntime) {
     if (answer.kind === 'suggest') return suggested(answer);
     took(answer);
     watched(answer);
-    saves(answer);
   });
   startPlayer(page);
 
@@ -73,7 +71,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls, ...chatControls },
+  controls: { ...lists, ...playerControls, ...watchControls, ...rowControls, ...commandControls, ...chatControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

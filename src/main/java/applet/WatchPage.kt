@@ -30,13 +30,12 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     val channel = value?.optJSONObject("owner")?.let(Read::owner)?.path.orEmpty()
     val from = remember(player.id) { From(PLAYER, "related:${player.id}") }
     // Progress updates do not change which recommendations belong in this list.
-    val rows = remember(related.rows, channelOnly, channel, desk.prefs.shorts, desk.gone.toMap(), from) {
-        val selected = when {
+    val rows = remember(related.rows, channelOnly, channel, desk.prefs.shorts) {
+        when {
             channelOnly && channel.isNotBlank() -> related.rows.filterIsInstance<Video>().filter { it.by.path == channel }
             desk.prefs.shorts -> related.rows
             else -> related.rows.mapNotNull(::withoutShorts)
         }
-        desk.standing(from.path, selected)
     }
     LaunchedEffect(player.id) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
@@ -131,8 +130,7 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
         item("votes") { Votes(desk, value) }
         item("share") { Pill(Glyph.SHARE, "Share") { if (player.id == id) desk.shareHere() } }
         item("save") { Pill(Glyph.SAVE, "Save", value != null && desk.following) {
-            if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() }
-            else desk.sheet = Sheets.Save(id)
+            desk.actions.save(id, player.title)
         } }
         item("site") { Pill(Glyph.WEB, "Original page") { desk.app.website(player.path, player.title) } }
     }
@@ -147,7 +145,7 @@ private fun Desk.shareHere() {
     sheet = if (now.id != player.id || now.live || now.ad) Sheets.Share(player.id, player.title, 0, 0) else Sheets.Share(player.id, player.title, start, duration)
 }
 
-/** Like and Dislike in one frame. The thumb answers before YouTube does, and goes back when it is refused. */
+/** Like and Dislike in one frame. */
 @Composable
 private fun Votes(desk: Desk, value: JSONObject?) {
     val id = desk.player.id

@@ -97,7 +97,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.part.isNotEmpty() || head?.optString("kind") == "channel"
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
-    val all = remember(list.rows, shorts, desk.gone.toMap()) { desk.standing(page.path, if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts)) }
+    val all = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
     val recent = page.filter == RECENT
     var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
     val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now) { page.filtered(all, now) }
@@ -165,7 +165,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                         head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row)
                         row is Title && (page.path == "/feed/history" || page.path == NOTICES) -> Heading(row.title)
                         row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
-                        row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.find { it.first == "forget" } }?.let { act -> { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.remove(row, From(MAIN, page.path), act.first, act.second) } } })
+                        row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.any { it.first == "forget" } }.takeIf { it }?.let { { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.row(row, From(MAIN, page.path), "forget") } } })
                         else -> Row(desk, row, compact)
                     } }
                 }

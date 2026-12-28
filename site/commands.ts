@@ -1,167 +1,94 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
-import { followed, keeping, membership } from './browse.ts';
 import { headNow, videoNow } from './fresh.ts';
-import { current } from './player.ts';
-import { entryOf, tokenOf, type Choice } from './rows.ts';
-import { rowOf } from './saves.ts';
-import { source } from './values.ts';
-import { partOf } from './watch.ts';
+import { account } from './identity.ts';
+import { isVideo } from './values.ts';
 
-/** Fields the host adds to every command, and the account the app asked for. */
-interface Call { target: string; submissionId: string; attemptId: string; owner: string }
-type Finder = () => HTMLElement | null;
+/** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
+interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string }
+
+/** How the website shows one effect. Every part of it has to come from markup that was seen on the website and written down. */
+interface Rule {
+  /** The control whose own data names this target and this change. Null when there is none, or more than one. */
+  control: (call: Call) => HTMLElement | null;
+  /** What that control says about how it is now. Null when it does not say. */
+  state: (control: HTMLElement, call: Call) => string | null;
+  /** The question a press sends, and what it has to name. */
+  kinds: RegExp;
+  mentions: (call: Call) => Mention[];
+  /** Reads from YouTube whether the change is there, for when its answer does not say so itself. */
+  check?: (call: Call) => Check;
+}
+
+/** No control of the website has been observed with its target and its change on it yet, so the app sends nothing here. */
+const RULES: Record<string, Rule> = {};
 
 let marks = 0;
 /** Names one element, so that the press goes to it and to nothing that looks the same. */
-export function locate(element: Element) {
+function locate(element: Element) {
   const mark = String(++marks);
   element.setAttribute('data-moksha', mark);
   return { css: `[data-moksha="${mark}"]` };
 }
 
-const laidOut = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
-export const button = (label: RegExp, root: ParentNode = document) =>
-  [...root.querySelectorAll<HTMLElement>('button[aria-label]')].find(one => label.test(one.getAttribute('aria-label')!) && laidOut(one)) ?? null;
-
-/** Null when the button does not say. That is never taken for off. */
-const pressed = (element: Element | null) => ({ true: true, false: false } as Record<string, boolean>)[element?.getAttribute('aria-pressed') ?? ''] ?? null;
-
-/** The hidden page is covered, so a press does not wait for the element to be in view. */
-const click = (target: { css: string }, timeoutMs = 0) => ({ op: 'click' as const, target, force: true, timeoutMs });
-
-/** `check` reads from YouTube whether the change is there, for when its answer does not say so itself. */
-function once(call: Call, find: Finder, kinds: RegExp, mentions: Mention[], check?: Check) {
-  const element = find();
-  if (!element) throw new Error('The button is not on the page');
+/** The only place that presses something that changes the account. The app decides which effects may come here. */
+const gate: Command<any> = (_, call: Call) => {
+  const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
+  if (!rule) throw new Error('This is done on the website itself');
+  const found = rule.control(call);
+  const state = found && rule.state(found, call);
+  if (!found || state === null) throw new Error('The page does not say what this would change');
+  if (state === call.to) return already(call);
+  if (state !== call.now) throw new Error('It is not as the app showed it');
   return {
-    steps: [click(locate(element))],
-    guard: (now: Element | null) => {
-      if (!now || find() !== now) return false;
-      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds, mentions, check });
+    // The hidden page is covered, so a press does not wait for the element to be in view.
+    steps: [{ op: 'click' as const, target: locate(found), force: true, timeoutMs: 0 }],
+    guard: (at: Element | null) => {
+      if (at !== found || account() !== call.owner || rule.control(call) !== found || rule.state(found, call) !== call.now) return false;
+      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds, mentions: rule.mentions(call), check: rule.check?.(call) });
       return true;
     },
     until: () => settled(call.submissionId),
     deadlineMs: 14_000,
   };
-}
-
-/** The one button of a kind in the open video's own part of the page. */
-const own = (part: Element | null, css: string) => {
-  const all = [...part?.querySelectorAll<HTMLElement>(css) ?? []].filter(laidOut);
-  return all.length === 1 ? all[0]! : null;
-};
-const likeButton = (id: string) => own(partOf(id), 'like-button-view-model button');
-const dislikeButton = (id: string) => own(partOf(id), 'dislike-button-view-model button');
-/** How the account rates the open video. Null unless both buttons say so and agree. */
-const taste = (id: string) => {
-  const [like, dislike] = [pressed(likeButton(id)), pressed(dislikeButton(id))];
-  return like === null || dislike === null || like && dislike ? null : like ? 'like' : dislike ? 'dislike' : 'none';
 };
 
-/** Two channels can have one name, so the button has to be drawn for this channel's id. */
-const follow = (id: string, channel: string, label: RegExp) => {
-  const found = own(partOf(id), 'yt-subscribe-button-view-model button');
-  return found && channel && source(found.closest('yt-subscribe-button-view-model'))?.channelId === channel && label.test(found.getAttribute('aria-label') || (found.textContent ?? '').trim()) ? found : null;
+export const commands: Record<string, Command<any>> = {
+  setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
-const join = (id: string, channel: string) => follow(id, channel, /^subscribe\b/i);
-const leave = (id: string, channel: string) => follow(id, channel, /^(unsubscribe|subscribed)\b/i);
 
 /** A channel by its id, or by its handle as a Short knows it. */
 const CHANNEL = /^(UC[\w-]{22}|@[^/?#\s]{1,60})$/;
-/** The channels that were read again, by the question they were read for. */
-const looks = new Map<string, boolean | null>();
+const VOTES: Record<string, string> = { LIKE: 'like', DISLIKE: 'dislike', INDIFFERENT: 'none' };
+const side = (state: unknown) => state === 'on' ? 'true' : state === 'off' ? 'false' : '';
 
-/**
- * YouTube asks before it leaves a channel, and its question names the channel only by a name that others can have too.
- * So this only ever joins one. Leaving is done by the person, on YouTube's own page.
- */
-const joins = (on: boolean) => { if (!on) throw new Error('A channel is left on its own page'); };
+/** How something is now, as YouTube says when it is asked once more. Empty when it does not say, or answers about something else. */
+async function told(effect: string, id: string): Promise<string> {
+  if (effect === 'like' && isVideo(id)) return VOTES[(await videoNow(id))?.like] ?? '';
+  if (effect === 'subscribed' && CHANNEL.test(id)) {
+    const head = await headNow(id.startsWith('@') ? `/${id}` : `/channel/${id}`);
+    return head && (id.startsWith('@') || head.id === id) ? side(head.state) : '';
+  }
+  if (effect === 'kept' && /^[\w-]{2,80}$/.test(id)) {
+    const head = await headNow(`/playlist?list=${id}`);
+    return head?.id === id ? side(head.state) : '';
+  }
+  throw new Error('This cannot be read');
+}
+
+/** The answers, by the turn they were asked in. */
+const looks = new Map<string, string>();
 
 export const commandControls = {
-  /** YouTube shows a video before its buttons are there, and a press has to wait for them. */
-  able: ({ id, channel }: { id: string; channel?: string }) => ({ ready: !!(channel ? join(id, channel) ?? leave(id, channel) : taste(id)) }),
-  /** Whether the account follows a channel, read from YouTube once more for each new [turn]. */
-  follows: ({ channel, turn }: { channel: string; turn: string }) => {
-    if (!CHANNEL.test(channel)) throw new Error('A channel is needed');
+  /** Reads how something is after the person was on the website. Each new [turn] asks YouTube once. */
+  look: ({ effect, id, turn }: { effect: string; id: string; turn: string }) => {
     if (!looks.has(turn)) {
-      looks.set(turn, null);
+      looks.set(turn, '');
       if (looks.size > 20) looks.delete(looks.keys().next().value!);
-      headNow(channel.startsWith('@') ? `/${channel}` : `/channel/${channel}`).then(head => {
-        if (head && (channel.startsWith('@') || head.id === channel) && looks.has(turn)) looks.set(turn, head.state === 'on' ? true : head.state === 'off' ? false : null);
-      }, () => { /* The app stops waiting and leaves it unknown. */ });
+      told(effect, id).then(said => { if (looks.has(turn)) looks.set(turn, said); }, () => { /* The app stops waiting and leaves it unknown. */ });
     }
-    return { on: looks.get(turn) ?? null };
+    return { said: looks.get(turn) ?? '' };
   },
   /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
   carried: ({ id }: { id: string }) => ({ done: carried(id) }),
 } satisfies Record<string, Control>;
-
-/** Presses an entry in the menu of a video in a list. `entry` is the video's own place in the playlist. */
-const chooseEntry: Command<any> = (_, args: Call & Choice & { list: string }) => {
-  const find = () => entryOf(args);
-  const edits = args.act === 'later' || args.act === 'take';
-  return once(args, find, edits ? /^browse\/edit_playlist$/ : /^feedback$/,
-    edits ? [['playlistId', args.list], args.act === 'later' ? ['addedVideoId', args.id] : ['setVideoId', args.entry]] : [['feedbackTokens', tokenOf(args)]]);
-};
-
-export const commands: Record<string, Command<any>> = {
-  /** `to` is `like`, `dislike` or `none`. */
-  setLike: (_, args: Call & { id: string; to: string }) => {
-    if (current() !== args.id) throw new Error('Another video is open');
-    const now = taste(args.id);
-    if (!now) throw new Error('The rating is not known');
-    if (now === args.to) return already(args);
-    const target = args.to === 'like' || args.to === 'none' && now === 'like' ? likeButton : dislikeButton;
-    const kinds = args.to === 'like' ? /^like\/like$/ : args.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/;
-    return once(args, () => taste(args.id) === now ? target(args.id) : null, kinds, [['videoId', args.id]], async () => {
-      const now = await videoNow(args.id);
-      return !!now && ({ LIKE: 'like', DISLIKE: 'dislike', INDIFFERENT: 'none' } as Record<string, string>)[now.like] === args.to;
-    });
-  },
-
-  /** Puts the open video in a playlist or takes it out, in the website's own list of playlists. */
-  setSaved: (_, args: Call & { id: string; list: string; on: boolean }) => {
-    const row = rowOf(args.id, args.list, args.on);
-    if (!row) throw new Error('The playlist is not on the page');
-    if (row.on === null) throw new Error('The page does not say whether the video is there');
-    if (row.on === args.on) return already(args);
-    if (!args.on && row.fixed) throw new Error('This part of the website only adds');
-    const find = () => { const now = rowOf(args.id, args.list, args.on); return now?.on === !args.on ? now.element : null; };
-    return once(args, find, /^browse\/edit_playlist$/, [['playlistId', args.list], [args.on ? 'addedVideoId' : 'removedVideoId', args.id]]);
-  },
-
-  /** The same from the channel's own page. There the button of a followed channel opens a menu. */
-  setFollowing: (_, args: Call & { channel: string; on: boolean; path: string }) => {
-    joins(args.on);
-    const here = () => membership(args.path, args.channel);
-    const follows = followed(args.path, args.channel);
-    if (follows === null) throw new Error('The button is not on the page');
-    if (follows) return already(args);
-    return once(args, () => followed(args.path, args.channel) === false ? here() : null, /^subscription\/subscribe$/, [['channelIds', args.channel]],
-      async () => { const head = await headNow(args.path); return head?.id === args.channel && head.state === 'on'; });
-  },
-
-  /** Keeps somebody's playlist in the library, or takes it out. */
-  setKept: (_, args: Call & { list: string; on: boolean; path: string }) => {
-    const here = () => keeping(args.path, args.list);
-    const found = here();
-    if (!found) throw new Error('The button is not on the page');
-    const now = pressed(found);
-    if (now === null) throw new Error('The page does not say whether the playlist is kept');
-    if (now === args.on) return already(args);
-    return once(args, () => pressed(here()) === now ? here() : null, args.on ? /^like\/like$/ : /^like\/removelike$/, [['playlistId', args.list]],
-      async () => { const head = await headNow(args.path); return head?.id === args.list && head.state === (args.on ? 'on' : 'off'); });
-  },
-
-  setRow: chooseEntry,
-  setRelated: chooseEntry,
-
-  setSubscribed: (_, args: Call & { id: string; channel: string; on: boolean }) => {
-    joins(args.on);
-    if (!partOf(args.id) || !follow(args.id, args.channel, /./)) throw new Error('Another video is open');
-    if (leave(args.id, args.channel)) return already(args);
-    return once(args, () => join(args.id, args.channel), /^subscription\/subscribe$/, [['channelIds', args.channel]],
-      async () => { const by = (await videoNow(args.id))?.owner; return by?.channel === args.channel && by.state === 'on'; });
-  },
-};

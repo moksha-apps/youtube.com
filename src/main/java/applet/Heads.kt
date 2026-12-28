@@ -146,9 +146,10 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
 @Composable
 fun Follow(desk: Desk, channel: String, now: Boolean?, modifier: Modifier = Modifier, page: String = "", name: String = "") {
     val on = desk.actions.follows(channel, now)
-    if (now == null || on == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
-    Action(if (on) "Subscribed" else "Subscribe", modifier, if (on) Tone.SOFT else Tone.MAIN, icon = if (on) Glyph.BELL else null) {
-        if (on) desk.sheet = Sheets.Subscription(channel, page, name) else desk.actions.subscribe(channel, now, page)
+    if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
+    // After a visit to the website it is not known until YouTube says so, and what can be done stays within reach.
+    Action(when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null) {
+        if (on == false) desk.actions.subscribe(channel, name, now, true) else desk.sheet = Sheets.Subscription(channel, page, name, now)
     }
 }
 

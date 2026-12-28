@@ -101,7 +101,7 @@ private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit)
                 }
             },
             onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { held = true; fast(true); player.rate(hold, keep = false) } },
-            onDoubleTap = { val told = desk.vote(player.told); if (told != null && told != "like") desk.actions.like(player.id, told, "like") },
+            onDoubleTap = { val told = desk.vote(player.told); if (told != null && told != "like") desk.actions.like(player.id, told, "like", short = true) },
             onTap = { player.toggle() })
     }.pointerInput(player, rest) {
         val speed = VelocityTracker()
@@ -153,15 +153,10 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
         if (who != null && who.id.isNotEmpty()) {
             val was = desk.follows(owner, desk.provenHere)
             val on = desk.actions.follows(who.id, was)
-            if (was != null && on != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
-                when {
-                    on -> desk.sheet = Sheets.Subscription(who.id, "", who.name)
-                    // A Short may know only the channel's handle. Its own page knows which channel that is.
-                    who.id.startsWith("@") -> desk.follow("/${who.id}", who.name)
-                    else -> desk.actions.subscribe(who.id, was)
-                }
+            if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
+                if (on == false) desk.actions.subscribe(who.id, who.name, was, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, was)
             }.padding(horizontal = 6.dp), Alignment.Center) {
-                Label(if (on) "Subscribed" else "Subscribe", Modifier.clip(Corner).background(if (on) Night.ink.copy(alpha = .2f) else Night.ink).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on) Night.ink else Night.page, FontWeight.Bold, 1)
+                Label(when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, Modifier.clip(Corner).background(if (on == false) Night.ink else Night.ink.copy(alpha = .2f)).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on == false) Night.page else Night.ink, FontWeight.Bold, 1)
             }
         }
     }
@@ -189,13 +184,11 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     val value = player.told
     val told = desk.vote(value)
     val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told)
-    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to)
+    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to, short = true)
     Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null) { turn("like") }
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
-    Side(Glyph.SAVE, "Save", "Save") {
-        if (desk.live.guest) desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() } else desk.sheet = Sheets.Save(player.id)
-    }
+    Side(Glyph.SAVE, "Save", "Save") { desk.actions.save(player.id, player.title, short = true) }
     Side(Glyph.SHARE, "Share", "Share") { desk.share(player.id, player.title) }
     if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
         Box(Modifier.size(38.dp).clip(Corner).background(Night.ink), Alignment.Center) {

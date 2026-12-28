@@ -288,14 +288,6 @@ private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().
     Divider()
 }
 
-/** What stands in the place of a row that the person took out. */
-@Composable
-private fun ClearedCard(row: Cleared) = Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp).fillMaxWidth().background(card, Corner).border(1.dp, colors.edge, Corner).padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
-    Label(row.title, size = 15, color = colors.title, weight = FontWeight.Bold)
-    if (row.detail.isNotEmpty()) Label(row.detail, Modifier.padding(top = 2.dp), 13, muted)
-    row.undo?.let { Action("Undo", Modifier.padding(top = 10.dp), small = true, action = it) }
-}
-
 @Composable
 fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
     is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
@@ -308,6 +300,5 @@ fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
     is Title -> TitleRow(row.title, open = if (row.path.isEmpty()) null else ({ desk.follow(row.path, row.title) }))
     is Strip -> StripRow(desk, row)
     is Remark -> Blank(row.title, row.text)
-    is Cleared -> ClearedCard(row)
     is Alert -> AlertRow(desk, row)
 }

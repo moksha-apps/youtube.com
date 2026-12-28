@@ -12,20 +12,20 @@ import org.json.JSONObject
 @Composable
 internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     val video = sheet.video
-    val acts = remember(video) { if (sheet.from == null) emptyMap() else video.acts.distinctBy { it.first }.toMap() }
+    val acts = remember(video) { if (sheet.from == null) emptySet() else video.acts.map { it.first }.toSet() }
     fun leave() { desk.sheet = null }
     SheetTitle(video.title, video.by.name)
     Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
     Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
-    acts["later"]?.let { text -> Line(Glyph.CLOCK, "Save to Watch later") { leave(); desk.actions.choose(video, sheet.from!!, "later", text) } }
+    if ("later" in acts) Line(Glyph.CLOCK, "Save to Watch later", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "later") }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
     Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
-    acts["hide"]?.let { text -> Line(Glyph.HIDE, "Not interested") { leave(); desk.actions.remove(video, sheet.from!!, "hide", text) } }
-    acts["block"]?.let { text -> Line(Glyph.PERSON_OFF, "Don't recommend this channel") { leave(); desk.actions.remove(video, sheet.from!!, "block", text) } }
-    acts["take"]?.let { text -> Line(Glyph.DELETE, "Remove from this playlist") { leave(); desk.actions.remove(video, sheet.from!!, "take", text) } }
-    acts["forget"]?.let { text -> Line(Glyph.DELETE, "Remove from history") { leave(); desk.actions.remove(video, sheet.from!!, "forget", text) } }
+    if ("hide" in acts) Line(Glyph.HIDE, "Not interested", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "hide") }
+    if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "block") }
+    if ("take" in acts) Line(Glyph.DELETE, "Remove from this playlist", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "take") }
+    if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "forget") }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
 }
@@ -109,7 +109,7 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     SheetTitle(sheet.name.ifEmpty { "Subscription" })
     val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    Line(Glyph.PERSON_OFF, "Unsubscribe", "Opens the original page, which asks you once more", tint = colors.error) { desk.sheet = null; desk.actions.leave(sheet.channel, sheet.name) }
+    Line(Glyph.PERSON_OFF, "Unsubscribe", "On YouTube's own page", tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
 }
 
 /** What can be done with a playlist before it is opened. */
@@ -142,8 +142,8 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         val now = when (head.optString("state")) { "on" -> true; "off" -> false; else -> null }
         if (now == null || !desk.proven) Line(Glyph.SAVE, "Save to your playlists", "YouTube does not say whether it is there", enabled = false) {}
         else {
-            val on = desk.actions.now("kept $id", "$now") == "true"
-            Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, path) }
+            val on = desk.actions.now("kept $id", "$now").toBooleanStrictOrNull()
+            Line(Glyph.SAVE, when (on) { true -> "Remove from your playlists"; false -> "Save to your playlists"; null -> "Save or remove this playlist" }, "On YouTube's own page") { desk.actions.keep(id, name, now, !(on ?: now)) }
         }
     }
     if (videos.isNotEmpty()) {

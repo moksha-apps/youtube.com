@@ -46,7 +46,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         is Sheets.Licence -> LicenceSheet(desk, sheet)
         Sheets.Accounts -> AccountsSheet(desk)
         is Sheets.PersonMenu -> PersonMenu(desk, sheet.person)
-        is Sheets.Save -> SaveSheet(desk, sheet.id)
+        is Sheets.There -> There(desk, sheet.change)
         is Sheets.Sifting -> SiftSheet(desk, sheet.page, close)
         is Sheets.Explore -> {
             SheetTitle("Explore")

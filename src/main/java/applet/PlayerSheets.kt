@@ -153,35 +153,14 @@ internal fun SleepSheet(desk: Desk) {
     if (player.activeList != null || player.queue.isNotEmpty()) Pick(if (player.activeList != null) "End of playlist" else "End of queue", player.sleep == -2L) { choose(-2) }
 }
 
-/** The person's playlists, as the website lists them for the open video. */
+/** A change that is made on YouTube's own page, and what became of an earlier try from here. */
 @Composable
-internal fun SaveSheet(desk: Desk, id: String) {
-    val known = remember(id) { desk.around.info("saves:$id") }
-    var late by remember { mutableStateOf(false) }
-    var tries by remember { mutableIntStateOf(0) }
-    var offered by remember { mutableStateOf(true) }
-    // What an earlier list said may no longer hold, so nothing shows before this one is open.
-    var opened by remember(id) { mutableStateOf(false) }
-    LaunchedEffect(id, tries) { late = false; when (desk.actions.playlists(id)) { null -> late = true; false -> offered = false; true -> opened = true } }
-    DisposableEffect(id) { onDispose { desk.actions.putAway(id) } }
-    SheetTitle("Save to")
-    if (!offered) return Note("YouTube does not let this video be saved to a playlist. That is so for videos made for children, for example.")
-    val lists = if (opened) known.value?.optJSONArray("items").objects() else emptyList()
-    Veil(!desk.provenHere, lines = true) { Column { for (one in lists) {
-        val title = one.optString("title")
-        val list = one.optString("id")
-        val told = one.opt("on") as? Boolean
-        // Only a row that says itself which playlist it is gets pressed. Two of one name cannot be told apart here either.
-        if (told == null || !one.optBoolean("exact") || lists.count { it.optString("title") == title } > 1) {
-            Tick(title, told, "Change this one on YouTube") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
-            continue
-        }
-        val on = desk.actions.now("saved $id.$list", "$told") == "true"
-        // The website takes a video out of such a list only on the page of that list.
-        if (on && told && one.optBoolean("fixed")) { Tick(title, true, "Open the playlist to take the video out") { desk.sheet = null; desk.follow("/playlist?list=$list", title) }; continue }
-        Tick(title, on, when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }) { desk.actions.save(id, list, told, !on) }
-    } } }
-    if (lists.isEmpty()) if (late) Line(Glyph.REFRESH, "Try again", "Your playlists did not open") { tries++ } else LineBones(4)
-    Line(Glyph.ADD, "New playlist", "On the original page") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
-    Action("Done", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { desk.sheet = null }
+internal fun There(desk: Desk, change: Change) {
+    val open = desk.actions.unsettled(change)
+    SheetTitle(change.title, change.how)
+    if (open.isNotEmpty()) {
+        Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
+        if (desk.actions.looked(change)) Line(Glyph.CHECK, "I have looked", "Closes the earlier try. It changes nothing on YouTube.") { desk.actions.settle(open); desk.sheet = null }
+    }
+    Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN) { desk.actions.visit(change) }
 }
