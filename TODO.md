@@ -11,7 +11,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Verify moving two accounts up and down preserves their order after restart.
 - [ ] Change link and alert preferences for one account.
 - [ ] Remove an account from the phone.
-- [ ] Browse in incognito.
+- [ ] Start Incognito from Accounts, search and play, leave and confirm that the previous account and local search list return.
+- [ ] Restart during Incognito. Verify the private profile is removed before regular browsing and no private activity appears in account history.
 - [ ] Sign in again after the session ends.
 
 ## 2. Home and recommendations

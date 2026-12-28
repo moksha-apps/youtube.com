@@ -13,8 +13,8 @@ import org.json.JSONObject
  * A Google account that signed in on this phone, or a guest. [handle] names the browser profile that holds its
  * session. It is random, so it says nothing about the person, and it is never used for anybody else.
  */
-@Immutable data class Person(val handle: String, val name: String = "", val detail: String = "", val avatar: String = "") {
-    val guest get() = handle.isEmpty()
+@Immutable data class Person(val handle: String, val name: String = "", val detail: String = "", val avatar: String = "", val privateViewing: Boolean = false) {
+    val guest get() = handle.isEmpty() || privateViewing
     companion object { val GUEST = Person("", "Guest") }
 }
 
@@ -34,6 +34,8 @@ class People(context: Context) {
     val gone: Set<String> get() = store.getStringSet("gone", emptySet()).orEmpty()
 
     fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) }, "New account")
+
+    fun privateGuest() = fresh().copy(name = "Incognito", privateViewing = true)
 
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
     fun started(person: Person) = store.edit().putStringSet("gone", gone + person.handle).commit()

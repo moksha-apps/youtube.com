@@ -236,12 +236,18 @@ internal fun withoutShorts(row: Entry): Entry? = when {
 private fun StartSearch(desk: Desk) {
     Blank("Start with a search", "YouTube has no recommendations to show right now.") {
         Action("Search videos", tone = Tone.MAIN) { desk.open(Place.Search()) }
-        if (desk.live.guest) Action("Sign in") { desk.app.add() }
+        if (desk.live.guest && !desk.live.person.privateViewing) Action("Sign in") { desk.app.add() }
     }
 }
 
 @Composable
 private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
+    if (desk.live.person.privateViewing) {
+        Blank("Incognito is on", "Leave Incognito to see subscriptions and playlists.") {
+            Action("Leave Incognito", tone = Tone.MAIN) { desk.sheet = Sheets.Private }
+        }
+        return@Column
+    }
     Blank(when (page.path) { "/feed/subscriptions" -> "New videos from your channels"; else -> "Your history and playlists" }, "Sign in to see them here.") { Action("Sign in", tone = Tone.MAIN) { desk.app.add() } }
     if (page.path == "/feed/library") Group(modifier = Modifier.padding(horizontal = Gutter)) { Line(Glyph.SETTINGS, "Settings") { desk.open(Place.Settings()) } }
 }

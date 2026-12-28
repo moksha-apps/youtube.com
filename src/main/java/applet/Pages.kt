@@ -45,7 +45,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         if (asked.isEmpty()) return
         manager.clearFocus()
         place.text = asked
-        desk.prefs.searched(asked)
+        if (!desk.live.person.privateViewing) desk.prefs.searched(asked)
         desk.open(Place.Page(searchPath(asked, place.channel), asked))
     }
     LaunchedEffect(place.spoken) {
@@ -293,11 +293,23 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet, { desk.sheet = null }, { if (desk.sh
                 close(); desk.app.website("/feed/playlists", "Playlists")
             }
         }
+        Sheets.Private -> {
+            if (desk.live.person.privateViewing) {
+                SheetTitle("Leave Incognito?", "This closes the private session and returns to your previous profile.")
+                Line(Glyph.PERSON, "Leave Incognito") { close(); desk.app.switch(desk.app.people.current) }
+                Line(null, "Keep watching") { close() }
+            } else {
+                SheetTitle("Watch in Incognito", "Use a new signed-out profile. Searches and plays stay out of your account history. YouTube and your network can still see activity. Browser data is scheduled for removal on the next app start.")
+                Line(Glyph.PERSON, "Start Incognito") { close(); desk.app.privateViewing() }
+                Line(null, "Cancel") { close() }
+            }
+        }
         Sheets.Accounts -> {
             SheetTitle("Accounts")
             Column(Modifier.padding(horizontal = Gutter), Arrangement.spacedBy(12.dp)) {
                 Everyone(desk, false)
                 Group {
+                    Line(Glyph.PERSON, "Turn on Incognito") { desk.sheet = Sheets.Private }
                     if (!desk.live.guest) Line(Glyph.PERSON, "Switch channel", "Choose between the channels of this account") { close(); desk.app.channels() }
                     Line(Glyph.SETTINGS, "Settings") { close(); desk.open(Place.Settings()) }
                 }

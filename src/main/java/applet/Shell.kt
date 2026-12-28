@@ -98,7 +98,8 @@ private fun TopBar(desk: Desk, place: Place) {
         if (!desk.deep && !desk.live.guest) IconButton(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         if (!desk.deep && desk.live.guest) BrowserSettings(desk.app)
-        if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }
+        if (desk.live.person.privateViewing) Action("Incognito") { desk.sheet = Sheets.Private }
+        else if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }
     }
 }
 
@@ -224,5 +225,6 @@ private fun Middle(title: String, detail: String, actions: @Composable RowScope.
 @Composable
 private fun Others(app: App, person: Person) {
     val next = app.people.all.firstOrNull { it.handle != person.handle } ?: Person.GUEST
-    if (!person.guest) Action(if (next.guest) "Use as guest" else "Use ${next.name}") { app.switch(next) }
+    if (person.privateViewing) Action("Leave Incognito") { app.switch(app.people.current) }
+    else if (!person.guest) Action(if (next.guest) "Use as guest" else "Use ${next.name}") { app.switch(next) }
 }

@@ -49,7 +49,7 @@ private val SERVERS = setOf("i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.y
  * The pictures of one account. They are fetched without cookies, decoded at the size they are drawn, and kept in a
  * folder of that account alone. What somebody looked at says much about them, so the files are encrypted.
  */
-class Images(cache: File, owner: String, scope: CoroutineScope) {
+class Images(cache: File, owner: String, scope: CoroutineScope, private val memoryOnly: Boolean = false) {
     private val scope = CoroutineScope(scope.coroutineContext + SupervisorJob(scope.coroutineContext[Job]))
     private val memory = object : LruCache<String, ImageBitmap>(MEMORY_MAX) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     private val root = File(cache, "pictures")
@@ -62,7 +62,7 @@ class Images(cache: File, owner: String, scope: CoroutineScope) {
     /** What was written since old files were last put away. */
     private val written = AtomicLong()
 
-    init { this.scope.launch(Dispatchers.IO) { tidy() } }
+    init { if (!memoryOnly) this.scope.launch(Dispatchers.IO) { tidy() } }
 
     /** Keeps this folder and all of them together within their limits. The files that were used last stay. */
     private fun tidy() = synchronized(Images) {
@@ -93,6 +93,10 @@ class Images(cache: File, owner: String, scope: CoroutineScope) {
     suspend fun close() { scope.coroutineContext.job.cancelAndJoin(); trim() }
 
     private suspend fun read(url: String, width: Int): ImageBitmap? = withContext(Dispatchers.IO) {
+        if (memoryOnly) {
+            val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
+            return@withContext decoding.withPermit { runCatching { decode(bytes, width).apply { prepareToDraw() }.asImageBitmap() }.getOrNull() }
+        }
         val file = File(folder, digest(url))
         val kept = runCatching { file.takeIf { it.exists() }?.let { vault.open(it.readBytes()) }?.also { file.setLastModified(System.currentTimeMillis()) } }.getOrNull()
         val bytes = kept ?: fetching.withPermit { fetch(url) }?.also { fresh -> scope.launch(Dispatchers.IO) { keep(file, fresh) } } ?: return@withContext null

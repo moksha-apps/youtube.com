@@ -4,6 +4,14 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun separatePrivateProfileHasNoSignedInPrivileges() {
+        assertTrue(Person.GUEST.guest)
+        assertFalse(Person("account").guest)
+        val privateGuest = Person("disposable", privateViewing = true)
+        assertTrue(privateGuest.guest)
+        assertNotEquals(Person.GUEST.handle, privateGuest.handle)
+    }
+
     @Test fun explicitThemesSurviveAndUnspecifiedProfilesUseMoksha() {
         assertEquals(Theme.MOKSHA, Theme.named(null))
         assertEquals(Theme.MOKSHA, Theme.named("SYSTEM"))

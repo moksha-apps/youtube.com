@@ -88,7 +88,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             else if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) && people.erased(handle)) store.edit().remove("owners $handle").commit()
         } catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
     }
+    fun privateViewing() = leave {
+        val guest = people.privateGuest()
+        // Leave the regular profile selected. A killed process can never restore this one.
+        if (people.started(guest)) enter(guest) else tell("Could not create an isolated browser profile")
+    }
     fun add() = leave {
+        if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave") { switch(people.current) }
         val fresh = people.fresh()
         if (!people.started(fresh)) return@leave tell("This phone could not write down a new account")
         before = people.current
@@ -196,6 +202,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** An account that YouTube signed out is not shown as a guest under its own name. */
     private fun judge(now: Live, held: Held?, phase: String) {
         if (live !== now || now.over || phase == "pending") return
+        if (now.person.privateViewing && phase == "ready") {
+            now.over = true
+            enter(people.current)
+            tell("Incognito closed because the browser signed in")
+            return
+        }
         if (phase == "guest" && !now.person.guest) { if (desk != null) { desk?.close(); told = null; checking = false; state = State.Expired(now.person) } }
         else if (held != null) admit(now, held.owner)
     }
@@ -288,7 +300,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Opens the things of the proven account. The same account keeps what it had open. */
     private fun admit(now: Live, owner: String) {
-        if (desk?.owner == owner) return
+        if (desk?.owner == owner || now.person.privateViewing && !now.guest) return
         val person = now.person
         if (desk != null || now.admitted) {
             // The session's pages belong to the one before, or to the time before YouTube signed this account out. The same profile opens again with new ones.
@@ -305,7 +317,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.admitted = true
         val next = Desk(this, now, owner, activity)
         checking = false
-        wear(Theme.named(next.prefs.theme))
+        if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
         if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it") { add() }
         if (!now.guest) next.scope.launch {
@@ -337,6 +349,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** The website itself, at the same place, for whatever the applet does not do. */
     fun website(path: String, title: String) {
         val now = live ?: return
+        if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave") { switch(people.current) }
         desk?.player?.pause()
         now.scope.launch {
             runCatching {

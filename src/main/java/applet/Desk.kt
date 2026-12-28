@@ -106,7 +106,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
     val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.thread?.key}" }
-    val images = Images(context.cacheDir, owner, scope)
+    val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
     val player = Player(this)
     val actions = Actions(this)
@@ -266,6 +266,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Limit : Sheets
     data object ClearSearches : Sheets
     data object Create : Sheets
+    data object Private : Sheets
     data object Accounts : Sheets
     data object Sleep : Sheets
     data object Preferred : Sheets
