@@ -142,7 +142,7 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         val now = when (head.optString("state")) { "on" -> true; "off" -> false; else -> null }
         if (now == null || !desk.proven) Line(Glyph.SAVE, "Save to your playlists", "YouTube does not say whether it is there", enabled = false) {}
         else {
-            val on = desk.actions.chosen["kept $id"]?.let { it == "true" } ?: now
+            val on = desk.actions.now("kept $id", "$now") == "true"
             Line(Glyph.SAVE, if (on) "Remove from your playlists" else "Save to your playlists") { leave(); desk.actions.keep(id, now, !on, path) }
         }
     }

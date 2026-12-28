@@ -154,7 +154,12 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
             val was = desk.follows(owner, desk.provenHere)
             val on = desk.actions.follows(who.id, was)
             if (was != null && on != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
-                if (on) desk.sheet = Sheets.Subscription(who.id, "", who.name) else desk.actions.subscribe(who.id, was)
+                when {
+                    on -> desk.sheet = Sheets.Subscription(who.id, "", who.name)
+                    // A Short may know only the channel's handle. Its own page knows which channel that is.
+                    who.id.startsWith("@") -> desk.follow("/${who.id}", who.name)
+                    else -> desk.actions.subscribe(who.id, was)
+                }
             }.padding(horizontal = 6.dp), Alignment.Center) {
                 Label(if (on) "Subscribed" else "Subscribe", Modifier.clip(Corner).background(if (on) Night.ink.copy(alpha = .2f) else Night.ink).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on) Night.ink else Night.page, FontWeight.Bold, 1)
             }
@@ -183,7 +188,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     val player = desk.player
     val value = player.told
     val told = desk.vote(value)
-    val vote = if (told == null) "none" else desk.actions.chosen["like ${player.id}"] ?: told
+    val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told)
     fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to)
     Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null) { turn("like") }
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }

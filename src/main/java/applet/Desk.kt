@@ -214,13 +214,26 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
 
     fun searched(text: String) = past(recentQueries(listOf(text) + searches))
     fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
-    /** A write that was sent and not yet settled. It is on disk before the press, so that a restart cannot lose it. False when the disk did not take it. */
-    suspend fun sent(write: Submission): Boolean = withContext(Dispatchers.IO) {
-        store.edit().putString(name(write.context, write.command, write.target), "${write.submissionId} ${write.attemptId} ${write.beforeRevision}").commit()
-    }
-    fun unsettled(context: String, command: String, target: String) = store.getString(name(context, command, target), null)?.split(' ')
+    /**
+     * The one write about each [effect] that was sent and is not settled yet, whichever button sent it. It is on disk
+     * before the press, so that a restart cannot lose it. False when the disk did not take it, or another one waits there.
+     */
+    suspend fun sent(effect: String, write: Submission): Boolean = withContext(Dispatchers.IO) { synchronized(store) {
+        val name = place(effect)
+        store.getString(name, null).let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
+    } }
+    fun unsettled(effect: String): Submission? = store.getString(place(effect), null)?.split(' ', limit = 6)?.takeIf { it.size == 6 }
+        ?.let { Submission(it[3], it[4], it[5], it[0], it[1], it[2]) }
+    /** The same as an earlier version wrote it, by the button instead of by what it does. */
+    fun unsettled(context: String, command: String, target: String) = store.getString(name(context, command, target), null)?.split(' ')?.takeIf { it.size == 3 }
         ?.let { Submission(context, command, target, it[0], it[1], it[2]) }
-    fun settled(write: Submission) = store.edit().remove(name(write.context, write.command, write.target)).apply()
+    /** Forgets this write, and never a newer one about the same thing. */
+    fun settled(effect: String, write: Submission) = synchronized(store) {
+        if (store.getString(place(effect), null) == line(write)) store.edit().remove(place(effect)).apply()
+        if (unsettled(write.context, write.command, write.target)?.submissionId == write.submissionId) store.edit().remove(name(write.context, write.command, write.target)).apply()
+    }
+    private fun line(write: Submission) = "${write.submissionId} ${write.attemptId} ${write.beforeRevision} ${write.context} ${write.command} ${write.target}"
+    private fun place(effect: String) = "write ${digest(effect)}"
     private fun name(context: String, command: String, target: String) = "sent ${digest("$context $command $target")}"
 }
 

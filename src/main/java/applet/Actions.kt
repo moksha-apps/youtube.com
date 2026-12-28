@@ -25,12 +25,17 @@ class Actions(private val desk: Desk) {
     /** [visit] is the last visit to the website before the tap. What the person did there is newer than the tap. */
     private class Wish(var to: String, var visit: Int)
     private val wishes = HashMap<String, Wish>()
+    /** What a menu of a list is changing now. It goes by the same names as the wishes, so no two buttons work on one thing at once. */
+    private val running = HashSet<String>()
     /** Something that was tapped has not reached its end yet. */
-    val busy get() = wishes.isNotEmpty()
+    val busy get() = wishes.isNotEmpty() || running.isNotEmpty()
     /** A page of the website shows one menu at a time, so what needs one waits for its turn. */
     private val menus = mapOf(MAIN to Mutex(), PLAYER to Mutex())
-    /** What the person chose here, which is newer than what the lists say. */
-    val chosen = mutableStateMapOf<String, String>()
+    /** What the person chose here, and what the page said until then. It is newer than that, and older than anything else the page says later. */
+    private data class Picked(val to: String, val over: String)
+    private val chosen = mutableStateMapOf<String, Picked>()
+    /** How something is now, when [told] is what the page last said about it. */
+    fun now(key: String, told: String) = chosen[key]?.takeIf { it.over == told }?.to ?: told
 
     fun like(id: String, now: String, to: String) =
         wish("like $id", now, to, "setLike", { args("id" to id, "to" to it) }, "like") { able(id) }
@@ -67,22 +72,23 @@ class Actions(private val desk: Desk) {
         wish("subscribed $channel", "$now", "true", if (page.isEmpty()) "setSubscribed" else "setFollowing", { args("channel" to channel, "on" to (it == "true"), "path" to page, "id" to video) }, "subscription", if (page.isEmpty()) PLAYER else MAIN) { if (page.isEmpty()) able(video, channel) else meet(page, channel) }
 
     /** Whether the person follows the channel, as far as is known. [told] is what the page said when it was read. */
-    fun follows(channel: String, told: Boolean?): Boolean? = if (told == null) null else when (val here = chosen["subscribed $channel"]) { null -> told; "" -> null; else -> here == "true" }
+    fun follows(channel: String, told: Boolean?): Boolean? = if (told == null) null else now("subscribed $channel", "$told").toBooleanStrictOrNull()
 
     /** YouTube asks before it leaves a channel, and only its own page says for certain which one. What becomes of it is read again afterwards. */
     fun leave(channel: String, name: String) =
-        desk.app.website(if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }) { chosen["subscribed $channel"] = "" }
+        desk.app.website(if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }) { chosen["subscribed $channel"] = Picked("", "true") }
 
     /** Back from the website, where a channel may have been left. Until YouTube says so, nothing is claimed about it. */
     fun returned() {
-        for (key in chosen.filterValues(String::isEmpty).keys) desk.scope.launch {
+        for (key in chosen.filterValues { it.to.isEmpty() }.keys) desk.scope.launch {
             val turn = UUID.randomUUID().toString()
             val on = withTimeoutOrNull(20_000) {
                 var said: Boolean? = null
                 while (said == null) { said = desk.feeds.tell("follows", args("channel" to key.substringAfter(' '), "turn" to turn))?.opt("on") as? Boolean; if (said == null) delay(300) }
                 said
             }
-            if (on != null && chosen[key] == "") { chosen[key] = "$on"; desk.changed("/feed/subscriptions", "/feed/channels") }
+            val asked = chosen[key]
+            if (on != null && asked?.to == "") { chosen[key] = asked.copy(to = "$on"); desk.changed("/feed/subscriptions", "/feed/channels") }
         }
     }
 
@@ -126,13 +132,17 @@ class Actions(private val desk: Desk) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         val target = "${video.key}.$act"
         val out = from.path to video.key
-        if (wishes.containsKey(target)) return
-        val wish = Wish(act, desk.live.visits).also { wishes[target] = it }
+        val list = if (act == "later") "WL" else from.path.substringAfter("list=", "").substringBefore('&')
+        // Every other place that can change the same thing calls it by the same name.
+        val effect = when (act) { "later", "take" -> "saved ${video.id}.$list"; "block" -> "block ${video.by.id.ifEmpty { video.by.path }.ifEmpty { video.id }}"; "hide" -> "hide ${video.id}"; else -> "$act $target" }
+        if (effect in running || wishes.containsKey(effect)) { desk.gone.remove(out); return tell("YouTube is still working on your last change to this") }
+        running += effect
+        val visit = desk.live.visits
         if (act != "later") desk.gone[out] = Cleared(video.key, if (act == "block") "Hiding ${video.by.name.ifEmpty { "this channel" }}" else "Removing this video", "Waiting for YouTube.")
         desk.scope.launch {
             val main = from.context == MAIN
             val feeds = if (main) desk.feeds else desk.around
-            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "entry" to video.entry, "list" to if (act == "later") "WL" else from.path.substringAfter("list=", ""))
+            val arguments = args("path" to from.path, "id" to video.id, "text" to text, "act" to act, "entry" to video.entry, "list" to list)
             var result = Outcome.FAILED
             var twice = false
             val command = if (main) "setRow" else "setRelated"
@@ -146,13 +156,13 @@ class Actions(private val desk: Desk) {
                         delay(250)
                     }
                 }
-                if (ready != null) result = submit(from.context, command, target, arguments, submission) { wish.visit == desk.live.visits }
-                if (result == Outcome.UNSURE && carried(from.context, command, target, submission)) result = Outcome.DONE
+                if (ready != null) result = submit(effect, from.context, command, target, arguments, submission) { visit == desk.live.visits }
+                if (result == Outcome.UNSURE && carried(effect, from.context, submission)) result = Outcome.DONE
                 feeds.tell("rowDone")
-            } } finally { wishes.remove(target) }
+            } } finally { running -= effect }
             // What was not confirmed is not shown as done.
             if (result != Outcome.DONE) desk.gone.remove(out)
-            if (result == Outcome.EARLIER) return@launch earlier(from.context, command, target) { choose(video, from, act, text) }
+            if (result == Outcome.EARLIER) return@launch earlier(effect, from.context, command, target) { choose(video, from, act, text) }
             // The card in the list says what became of these two. A row that left a list of the person's own leaves no card.
             if (result == Outcome.DONE && act != "later") {
                 desk.gone[out] = when (act) {
@@ -176,9 +186,10 @@ class Actions(private val desk: Desk) {
     /** A second tap while the first is on its way only changes what is wanted. */
     private fun wish(key: String, now: String, to: String, command: String, arguments: (String) -> JSONObject, word: String, context: String = PLAYER, ready: suspend () -> Boolean = { true }) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
+        if (key in running) return tell("YouTube is still working on your last change to this")
         // What was settled here before is newer than the list the person looks at.
-        val known = chosen[key]?.ifEmpty { null } ?: now
-        chosen[key] = to
+        val known = now(key, now).ifEmpty { now }
+        chosen[key] = Picked(to, now)
         wishes[key]?.let { it.to = to; it.visit = desk.live.visits; return }
         val wish = Wish(to, desk.live.visits).also { wishes[key] = it }
         val target = key.substringAfter(' ')
@@ -194,8 +205,8 @@ class Actions(private val desk: Desk) {
                     result = Outcome.DONE
                     if (!ready()) { if (!latest()) continue; result = Outcome.FAILED; break }
                     val submission = UUID.randomUUID().toString()
-                    result = submit(context, command, target, arguments(next), submission) { latest() && visit == desk.live.visits }
-                    if (result == Outcome.UNSURE && carried(context, command, target, submission)) result = Outcome.DONE
+                    result = submit(key, context, command, target, arguments(next), submission) { latest() && visit == desk.live.visits }
+                    if (result == Outcome.UNSURE && carried(key, context, submission)) result = Outcome.DONE
                     if (result == Outcome.FAILED && !latest()) { result = Outcome.DONE; continue }
                     if (result != Outcome.DONE) break
                     held = next
@@ -205,8 +216,8 @@ class Actions(private val desk: Desk) {
             if (command == "setSaved") putAway(target.substringBefore('.'))
             // What was not confirmed is not shown as done.
             // The website's list of playlists says itself how each one is now, and a video can also leave a playlist elsewhere.
-            if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = held
-            if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
+            if (command == "setSaved") chosen.remove(key) else if (result != Outcome.DONE) chosen[key] = Picked(held, now)
+            if (result == Outcome.EARLIER) { val next = wish.to; return@launch earlier(key, context, command, target) { wish(key, held, next, command, arguments, word, context, ready) } }
             if (result != Outcome.DONE) tell(if (result == Outcome.FAILED) "YouTube did not change this $word" else "YouTube has not confirmed this $word")
             else if (key.startsWith("subscribed ") && held == "true") tell("Subscribed. You'll get some notifications.", "Change") { changeSubscription(target) }
             if (result != Outcome.FAILED) when (key.substringBefore(' ')) {
@@ -235,14 +246,14 @@ class Actions(private val desk: Desk) {
     private fun tell(text: String, action: String = "", run: () -> Unit = {}) { if (desk.app.desk === desk) desk.app.tell(text, action, run = run) }
 
     /** Tells the host that a settled write is over, and forgets it only then. */
-    private suspend fun review(write: Submission): Boolean = try {
+    private suspend fun review(effect: String, write: Submission): Boolean = try {
         desk.live.session.markReviewed(write)
-        desk.prefs.settled(write)
+        desk.prefs.settled(effect, write)
         true
-    } catch (_: ClientFailure) { past(write) == null }
+    } catch (_: ClientFailure) { past(effect, write) == null }
 
     /** What became of a write that was sent before: null when it is over, and otherwise why nothing new can be sent. */
-    private suspend fun past(write: Submission): Outcome? {
+    private suspend fun past(effect: String, write: Submission): Outcome? {
         val status = try { desk.live.session.lookup(write)?.status } catch (failure: ClientFailure) {
             // `conflict` means that it was reviewed already. Any other fault says nothing about it.
             if (failure.code != FailureCode.conflict) return Outcome.FAILED
@@ -250,39 +261,44 @@ class Actions(private val desk: Desk) {
         }
         when (status) {
             // The host never heard of it, so the app stopped before the press.
-            null -> desk.prefs.settled(write)
+            null -> desk.prefs.settled(effect, write)
             "uncertain" -> return Outcome.EARLIER
             "dispatched" -> return Outcome.FAILED
-            else -> { try { desk.live.session.markReviewed(write) } catch (_: ClientFailure) { return Outcome.FAILED }; desk.prefs.settled(write) }
+            else -> { try { desk.live.session.markReviewed(write) } catch (_: ClientFailure) { return Outcome.FAILED }; desk.prefs.settled(effect, write) }
         }
         return null
     }
 
-    /** Writes nobody knows the end of yet. A subscription has a button in two places, and either may have sent it. */
-    private fun waiting(context: String, command: String, target: String) = listOfNotNull(desk.prefs.unsettled(context, command, target), when (command) {
+    /** Writes nobody knows the end of yet, whichever button sent them. The last three are how an earlier version kept them. */
+    private fun waiting(effect: String, context: String, command: String, target: String) = listOfNotNull(desk.prefs.unsettled(effect), desk.prefs.unsettled(context, command, target), when (command) {
         "setSubscribed" -> desk.prefs.unsettled(MAIN, "setFollowing", target)
         "setFollowing" -> desk.prefs.unsettled(PLAYER, "setSubscribed", target)
         else -> null
-    })
+    }).distinctBy { it.submissionId }
 
-    /** Nobody knows whether the last try was done. The person looks at it and decides, and only then is it sent again. */
-    private fun earlier(context: String, command: String, target: String, again: () -> Unit) =
+    /** Nobody knows whether the last try was done. The person looks at it and decides about that very try, and only then is it sent again. */
+    private fun earlier(effect: String, context: String, command: String, target: String, again: () -> Unit) {
+        val shown = waiting(effect, context, command, target)
         tell("YouTube never confirmed the last try. Look at it on the website first, or send it again", "Send again") {
-            desk.scope.launch { if (waiting(context, command, target).all { review(it) }) again() else tell("This cannot be sent yet") }
+            desk.scope.launch {
+                val known = shown.map { it.submissionId }
+                if (waiting(effect, context, command, target).all { it.submissionId in known } && shown.all { review(effect, it) }) again() else tell("This cannot be sent yet")
+            }
         }
+    }
 
     /**
      * The website moves its page while it answers, which ends the watch over a write. What it answered still counts,
      * once the page is proven to be the same account's again.
      */
-    private suspend fun carried(context: String, command: String, target: String, submission: String): Boolean {
+    private suspend fun carried(effect: String, context: String, submission: String): Boolean {
         val main = context == MAIN
         val done = withTimeoutOrNull(8_000) {
             if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
             while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to submission))?.optBoolean("done") != true) delay(250)
             true
         } == true
-        if (done) desk.prefs.unsettled(context, command, target)?.let { review(it) }
+        if (done) desk.prefs.unsettled(effect)?.takeIf { it.submissionId == submission }?.let { review(effect, it) }
         return done
     }
 
@@ -295,20 +311,20 @@ class Actions(private val desk: Desk) {
     /** Whether nothing has ended those proofs since, and the person is not using the website. */
     private fun still(proofs: Map<Proof, Held>) = desk.app.desk === desk && !desk.app.checking && !desk.live.website && !desk.player.away && proofs.all { (proof, held) -> proof.held.value == held }
 
-    private suspend fun submit(context: String, command: String, target: String, arguments: JSONObject, submission: String, meant: () -> Boolean): Outcome {
+    private suspend fun submit(effect: String, context: String, command: String, target: String, arguments: JSONObject, submission: String, meant: () -> Boolean): Outcome {
         val session = desk.live.session
         val prefs = desk.prefs
         return try {
             // One that a restart cut off holds back every later one for the same thing.
-            for (old in waiting(context, command, target)) past(old)?.let { return it }
+            for (old in waiting(effect, context, command, target)) past(effect, old)?.let { return it }
             val proofs = mine(context) ?: return Outcome.FAILED
             val before = session.actionRevision(context, command, target)
             val identity = Submission(context, command, target, submission, UUID.randomUUID().toString(), before)
-            if (!prefs.sent(identity)) return Outcome.FAILED
+            if (!prefs.sent(effect, identity)) return Outcome.FAILED
             // Writing that down took a moment, in which either page may have become somebody else's.
-            if (!meant() || !still(proofs)) { prefs.settled(identity); return Outcome.FAILED }
+            if (!meant() || !still(proofs)) { prefs.settled(effect, identity); return Outcome.FAILED }
             val receipt = session.perform(identity, arguments.put("owner", desk.me), Json).await()
-            if (receipt.status != "uncertain") review(identity)
+            if (receipt.status != "uncertain") review(effect, identity)
             when (receipt.status) { "confirmed" -> Outcome.DONE; "uncertain" -> Outcome.UNSURE; else -> Outcome.FAILED }
         } catch (failure: ClientFailure) {
             // The page or the account went away in between, so nobody can say whether it was done.

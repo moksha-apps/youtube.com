@@ -176,7 +176,7 @@ internal fun SaveSheet(desk: Desk, id: String) {
             Tick(title, told, "Change this one on YouTube") { desk.sheet = null; desk.app.website("/watch?v=$id", desk.player.title) }
             continue
         }
-        val on = desk.actions.chosen["saved $id.$list"]?.let { it == "true" } ?: told
+        val on = desk.actions.now("saved $id.$list", "$told") == "true"
         // The website takes a video out of such a list only on the page of that list.
         if (on && told && one.optBoolean("fixed")) { Tick(title, true, "Open the playlist to take the video out") { desk.sheet = null; desk.follow("/playlist?list=$list", title) }; continue }
         Tick(title, on, when (one.optString("privacy")) { "PRIVATE" -> "Private"; "UNLISTED" -> "Unlisted"; "PUBLIC" -> "Public"; else -> "" }) { desk.actions.save(id, list, told, !on) }

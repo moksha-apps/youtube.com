@@ -153,7 +153,7 @@ private fun Votes(desk: Desk, value: JSONObject?) {
     val id = desk.player.id
     val told = if (value == null) null else desk.vote(value)
     // A rating that is not known is shown as none, but it cannot be pressed.
-    val vote = if (told == null) "none" else desk.actions.chosen["like $id"] ?: told
+    val vote = if (told == null) "none" else desk.actions.now("like $id", told)
     val quiet = if (told == null) colors.onDisabled else ink
     Row(Modifier.height(44.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner), verticalAlignment = Alignment.CenterVertically) {
         val liked = vote == "like"
