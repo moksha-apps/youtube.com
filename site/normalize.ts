@@ -153,15 +153,27 @@ function post(it: Json): Row | null {
   }) };
 }
 
+// Only the author's own badge can vouch for the author. A check alone can
+// also mean a selected option, and other badges describe memberships.
+function verifiedCommentAuthor(badges: Json): boolean {
+  const badge = badges?.authorCommentBadgeRenderer ?? badges?.metadataBadgeRenderer;
+  if (!badge) return false;
+  if (badge.style) return badge.style === 'BADGE_STYLE_TYPE_VERIFIED';
+  const label = badge.iconTooltip ?? badge.tooltip ?? badge.accessibility?.accessibilityData?.label ?? badge.label;
+  return badge.icon?.iconType === 'CHECK_CIRCLE_FILLED' && text(label).trim().toLowerCase() === 'verified';
+}
+
 export function comment(it: Json, thread: Json = {}): Row | null {
   if (!it?.commentId) return null;
   const replies = thread.replies?.commentRepliesRenderer;
+  const by = text(it.authorText);
   return { key: it.commentId, kind: 'comment', data: trim({
-    id: it.commentId, by: text(it.authorText), avatar: picture(it.authorThumbnail, 88), ...handleOf(it.authorEndpoint),
+    id: it.commentId, by, avatar: picture(it.authorThumbnail, 88), ...handleOf(it.authorEndpoint),
     body: rich(it.contentText, 6000), age: text(it.publishedTimeText), likes: text(it.voteCount), vote: it.voteStatus === 'INDIFFERENT' ? '' : it.voteStatus,
     replies: replies ? it.replyCount || Number(/\d+/.exec(text(it.repliesCount))?.[0] ?? 0) : 0,
     owner: it.authorIsChannelOwner, pinned: text(it.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
-    hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart, verified: verified(it.authorCommentBadge),
+    hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart,
+    verifiedAuthor: !!by.trim() && verifiedCommentAuthor(it.authorCommentBadge),
     // Moderators can remove other people's comments. Only an edit option signals authorship.
     mine: !!find(it.actionMenu, 'updateCommentDialogEndpoint') || all(it.actionMenu, 'iconType').includes('EDIT'),
   }) };

@@ -188,6 +188,34 @@ test('shelf polls retain the post ID and both text and picture choices', () => {
   assert.equal(posts[0].poll.choices[1].image, 'https://example.invalid/choice');
 });
 
+test('comment verification belongs to a named author with a confirmed badge', () => {
+  const icon = { iconType: 'CHECK_CIRCLE_FILLED' };
+  const author = { commentId: 'parent', authorText: { simpleText: 'A' } };
+  const badge = { authorCommentBadgeRenderer: { icon, iconTooltip: 'Verified' } };
+  const reply = { commentId: 'parent.reply', authorText: 'B', authorIsChannelOwner: true,
+    pinnedCommentBadge: { pinnedCommentBadgeRenderer: { label: 'Pinned' } },
+    actionButtons: { commentActionButtonsRenderer: { creatorHeart: {} } } };
+  const rows = readPage({ contents: [
+    { commentThreadRenderer: { comment: { commentRenderer: { ...author, authorCommentBadge: badge } } } },
+    { commentRenderer: reply },
+  ] }).rows;
+  assert.equal(rows[0].data.verifiedAuthor, true);
+  assert.equal(rows[1].data.verifiedAuthor, undefined);
+  assert.equal(rows[1].data.owner, true);
+  assert.equal(rows[1].data.hearted, true);
+  assert.equal(rows[1].data.pinned, 'Pinned');
+  const marked = comment({ ...reply, authorCommentBadge: { metadataBadgeRenderer: { style: 'BADGE_STYLE_TYPE_VERIFIED' } } });
+  assert.equal(marked.data.verifiedAuthor, true);
+  assert.equal(marked.data.owner, true);
+  assert.equal(comment({ ...author, authorText: ' ', authorCommentBadge: badge }).data.verifiedAuthor, undefined);
+  for (const renderer of [{ icon }, { icon, iconTooltip: 'Unverified' }, { icon, tooltip: 'Member' },
+    { label: 'Verified' }, { icon, label: 'Verified', style: 'BADGE_STYLE_TYPE_MEMBER' },
+    { tooltip: 'CHECK_CIRCLE_FILLED' }, { style: 'BADGE_STYLE_TYPE_VERIFIED_OTHER' }]) {
+    const row = comment({ ...author, authorText: 'Verified', authorCommentBadge: { authorCommentBadgeRenderer: renderer } });
+    assert.equal(row.data.verifiedAuthor, undefined);
+  }
+});
+
 test('a moderation delete option alone does not identify a comment as mine', () => {
   const row = iconType => comment({ commentId: 'parent.reply', actionMenu: { items: [{ icon: { iconType } }] } });
   assert.equal(row('EDIT').data.mine, true);

@@ -59,9 +59,9 @@ object Read {
     fun words(it: JSONObject?): Words = if (it == null) Words("") else Words(it.optString("text"),
         it.optJSONArray("links").let { all -> if (all == null) emptyList() else (0 until all.length()).mapNotNull { at -> all.optJSONArray(at)?.let { one -> Triple(one.optInt(0), one.optInt(1), one.optString(2)) } } })
 
-    private fun who(it: JSONObject, name: String = "by"): Who {
+    private fun who(it: JSONObject, name: String = "by", verified: Boolean = it.optBoolean("verified")): Who {
         val id = it.optString("channel")
-        return Who(it.optString(name), it.optString("handle").ifEmpty { if (id.isEmpty()) "" else "/channel/$id" }, it.optString("avatar"), id, it.optBoolean("verified"))
+        return Who(it.optString(name), it.optString("handle").ifEmpty { if (id.isEmpty()) "" else "/channel/$id" }, it.optString("avatar"), id, verified)
     }
 
     fun owner(it: JSONObject): Who = who(it, "name")
@@ -79,7 +79,8 @@ object Read {
         "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),
             it.optJSONObject("poll")?.optJSONArray("choices").objects().map { one -> Choice(one.optString("text"), one.optString("share"), one.optBoolean("chosen"), one.optString("image")) },
             it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"))
-        "comment" -> Comment(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optInt("replies"),
+        // Older cached comments inferred "verified" from a substring anywhere in a badge.
+        "comment" -> Comment(key, who(it, verified = it.optBoolean("verifiedAuthor")), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optInt("replies"),
             it.optBoolean("owner"), it.optString("pinned"), it.optBoolean("hearted"), it.optBoolean("mine"))
         "head" -> Title(key, it.optString("title"), it.optString("path"))
         "shorts", "strip" -> Strip(key, it.optString("title"), it.optString("path"), kind == "shorts",

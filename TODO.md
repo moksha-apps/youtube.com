@@ -71,12 +71,12 @@ Live playback has a Go to live control. The chat panel embeds YouTube chat for t
 
 ## 8. Comments and replies
 
-Comments and replies open alongside playback. The applet shows available sort choices, pins, channel owner highlights and creator hearts. Reply lists use video and parent IDs. Encrypted drafts belong to a profile, video and optional parent. After **Copy draft and open YouTube**, the viewer pastes, reviews and submits the text on the site. Highlighted links lead to YouTube for ratings, reports and author actions.
+Comments and replies open alongside playback. The applet shows available sort choices, pins, verified author badges, channel owner highlights and creator hearts. Reply lists use video and parent IDs. Encrypted drafts belong to a profile, video and optional parent. After **Copy draft and open YouTube**, the viewer pastes, reviews and submits the text on the site. Highlighted links lead to YouTube for ratings, reports and author actions.
 
 - [ ] On Android, compare closed, empty and unavailable discussions. Check top, newest and video-time sorts where offered, the website fallback, nested replies and late results after changing videos.
 - [ ] On Android, edit, dismiss and recover drafts after restart, change profiles and confirm discard. Check that YouTube opens the intended thread and the draft survives an interrupted post.
 - [ ] On Android, share a reply, open Comment history, and check rating, reporting, edit and delete availability on a disposable thread. Check that moderation alone never marks a comment as yours.
-- [ ] Display the verification badge that the page reader already supplies for comment authors. Keep it distinct from the channel owner highlight.
+- [ ] On Android, compare a verified comment and reply with an unverified channel owner. Check TalkBack, long author names and large type. Confirm which badge formats appear in live discussions.
 - [ ] Add native submission only with reliable confirmation and recovery after an uncertain result.
 
 ## 9. Shorts
@@ -156,6 +156,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Check first-visit and returning profile decisions, private guest status, theme decoding and fallback.
 - [x] ✅ Check the 20-query limit, recency, blank phrases and duplicates after replacing line breaks. Check search, channel and hashtag paths.
 - [x] ✅ Check the exclusive 24-hour cutoff, explicit dates, localized time labels and missing evidence. Check shelf-only creators, duplicate paths, distinct channels with the same name and nested rows on synthetic data.
+- [x] ✅ Check that comment badges require a named author and a verification style or a check with a verification label. Reject lookalike text, membership, pins, owner status and creator hearts as evidence.
 - [x] ✅ Check loaded result order, shelf keys, channel and progress filters, playlist context and sharing restrictions for system and private lists.
 - [x] ✅ Verify animated thumbnail matching, network and motion restrictions, and which rows qualify for player startup.
 - [x] ✅ Check shelf poll IDs, text and image choices, one discussion destination and its absence for malformed IDs or Incognito.

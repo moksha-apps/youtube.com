@@ -644,8 +644,15 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         if (it.pinned.isNotEmpty()) Row(verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 4.dp), 12, muted, lines = 1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Label(it.by.name, Modifier.weight(1f, false).then(if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
-            Label(if (it.by.name.isEmpty()) it.age else " · ${it.age}", size = 12, color = muted, lines = 1)
+            FlowRow(Modifier.weight(1f, false), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (it.by.name.isNotBlank()) Row(Modifier.semantics(mergeDescendants = true) {}, verticalAlignment = Alignment.CenterVertically) {
+                    val highlight = if (it.owner) Modifier.background(colors.highlight, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp) else Modifier
+                    Label(it.by.name, Modifier.weight(1f, false).then(highlight), 12, if (it.owner) colors.onHighlight else muted, FontWeight.Medium, 1)
+                    if (it.by.verified) Icon(Glyph.CHECK, Modifier.padding(start = 4.dp)
+                        .semantics { contentDescription = "Verified author" }.background(ink, CircleShape).padding(2.dp), color = paper, size = 11.dp)
+                }
+                if (it.age.isNotBlank()) Label(it.age, size = 12, color = muted, lines = 1)
+            }
             val comment = it.key
             if (!desk.live.person.privateViewing && comment.isNotEmpty() && commentPath(video, comment) != null) {
                 IconButton(Glyph.MORE, "Comment options", color = muted, size = 20.dp) {
