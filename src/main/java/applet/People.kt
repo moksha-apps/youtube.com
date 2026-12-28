@@ -62,6 +62,12 @@ class People(context: Context) {
 
     fun privateGuest() = fresh().copy(name = "Incognito", privateViewing = true)
 
+    /**
+     * The browser profile that public chats are read in. Google's sign-in never opens there, so it holds nobody's
+     * session. Null when the phone did not write it down, because then nothing would know of it later.
+     */
+    fun reader(): String? = store.getString(READER, null) ?: fresh().handle.takeIf { store.edit().putString(READER, it).commit() }
+
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
     fun started(person: Person): Boolean {
         val kind = if (person.privateViewing) INCOGNITO else UNSHOWN
@@ -119,6 +125,7 @@ class People(context: Context) {
         const val UNSHOWN = "unshown 2"
         const val REMOVED = "removed 2"
         const val INCOGNITO = "incognito 2"
+        const val READER = "chat reader 1"
         val KINDS = listOf(UNSHOWN, REMOVED, INCOGNITO)
         /** The names of earlier builds. */
         val OLDER = listOf("unshown", "removed", "incognito", "gone")

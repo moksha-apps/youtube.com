@@ -1,6 +1,7 @@
 package applet
 
 import android.os.SystemClock
+import android.widget.FrameLayout
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
@@ -19,23 +20,28 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.*
 import computer.nirvana.moksha.client.ClientFailure
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
+import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
 /** One message of a live chat. [color] is what YouTube paints a paid one with. */
-@Immutable internal data class Said(val id: String, val kind: String, val name: String, val photo: String, val role: String, val verified: Boolean, val body: Words, val amount: String, val color: Color, val at: Long)
+@Immutable internal data class Said(val id: String, val kind: String, val name: String, val photo: String, val role: String, val verified: Boolean, val body: Words, val amount: String, val color: Color, val at: Long) {
+    val size get() = body.text.length + body.links.sumOf { it.third.length } + name.length + amount.length + photo.length + 100
+}
 
 internal fun said(row: JSONObject) = Said(row.optString("id"), row.optString("kind"), row.optString("name"), row.optString("photo"), row.optString("role"), row.optBoolean("verified"),
     Read.words(row), row.optString("amount"), if (row.has("color")) Color(row.optLong("color").toInt()) else Color.Unspecified, row.optLong("at"))
 
 /**
- * The live chat beside the video. YouTube's chat page stays out of sight and out of reach, and only its public messages
- * come here, so nothing of the account is needed or shown. Taking part opens YouTube's own chat page.
+ * The live chat beside the video. YouTube's chat page runs out of sight in a browser profile where nobody is signed in,
+ * so it holds only what everybody may read and needs no proof of the account. A chat that is not public opens on
+ * YouTube, and so does taking part.
  */
 @Stable
 class Chat(private val desk: Desk) {
@@ -59,13 +65,21 @@ class Chat(private val desk: Desk) {
     /** YouTube's own chat page is in front. */
     var visiting by mutableStateOf(false)
         private set
-    /** The oldest first. */
-    internal val rows = mutableStateListOf<Said>()
+    /** The oldest first, all of one document of one stream. */
+    private val held = mutableStateListOf<Said>()
+    /** Nothing of the last stream stands beside the next one, not even until its chat has begun to load. */
+    internal val rows: List<Said> get() = if (video == desk.player.id) held else emptyList()
+    /** Changes with the stream and with the document, so a place in one list is never taken for one in another. */
+    internal val round get() = "$video/$doc"
 
+    /** The browser the messages are read in. It is there only while the chat is. */
+    private class Reader(val session: Session, val slot: FrameLayout)
+    private var reader: Reader? = null
+    private var over = false
     private class Page(val video: String, val key: String)
     private var page: Page? = null
-    private var video = ""
-    private var doc = ""
+    private var video by mutableStateOf("")
+    private var doc by mutableStateOf("")
     private var after = 0L
     private var tries by mutableIntStateOf(0)
     /** The stream that really played when the person left for YouTube's chat page. */
@@ -96,74 +110,109 @@ class Chat(private val desk: Desk) {
         }
     }
 
-    fun retry() { if (rows.isEmpty()) phase = Phase.LOADING; page = null; stuck = false; tries++ }
+    fun retry() { if (held.isEmpty()) phase = Phase.LOADING; page = null; stuck = false; tries++ }
     fun choose(next: String) { desk.prefs.chatView = next; if (phase == Phase.OPEN && next != view) switching = true }
 
-    private var mounting: Deferred<Boolean>? = null
-    /** Has a place for the page. Whoever stops waiting for it does not stop the browser halfway. */
-    internal suspend fun ready(): Boolean {
-        val job = mounting ?: desk.scope.async { try { desk.app.stand().holdChat(desk.live); true } catch (_: ClientFailure) { false } }.also { mounting = it }
-        return job.await().also { if (!it && mounting === job) mounting = null }
+    /** A session of its own in the reader's profile. An Incognito visit reads in its own profile, which goes with it. */
+    private suspend fun open(): Reader? {
+        reader?.let { if (it.session.failure.value == null) return it else release() }
+        val person = desk.live.person
+        val profile = (if (person.privateViewing) person.handle else desk.app.people.reader()) ?: return null
+        val session = Session.open(desk.app.activity, Bindings.CONFIG, Bindings.MODULE, slot = "chat.${++count}", profile = profile)
+        var kept = false
+        try {
+            val slot = desk.app.stand().holdReader(session)
+            // The desk may have closed while the browser started.
+            if (over) { desk.app.stand().drop(slot); return null }
+            return Reader(session, slot).also { reader = it; kept = true }
+        } finally { if (!kept) session.close() }
     }
 
     private suspend fun load(video: String, key: String): Boolean {
         page = null
         return try {
-            if (!ready()) return false
-            // The mark makes it the page that is only read. See site/chat.ts.
-            desk.live.session.loadPath(CHAT, "/live_chat?is_popout=1&$key&$READING").also { if (it) page = Page(video, key) }
+            withTimeoutOrNull(WAIT) {
+                // The mark makes it the page that is only read. See site/chat.ts.
+                val on = open()?.session ?: return@withTimeoutOrNull false
+                on.loadPath(CHAT, "/live_chat?is_popout=1&$key&$READING").also { if (it) page = Page(video, key) }
+            } == true
         } catch (_: ClientFailure) { false }
     }
 
-    /** Ends the chat's page. The messages that came stay. */
-    private suspend fun release() {
-        if (page == null) return
+    /** Ends the chat's page and its browser. The messages that came stay. */
+    private fun release() {
         page = null
-        try { desk.live.session.loadPath(CHAT, "/robots.txt") } catch (_: ClientFailure) { }
+        val last = reader ?: return
+        reader = null
+        desk.app.stand().drop(last.slot)
+        last.session.close()
+    }
+
+    internal fun close() { over = true; release() }
+
+    private suspend fun ask(key: String, from: String, after: Long): JSONObject? {
+        val on = reader?.session ?: return null
+        return try { on.control(CHAT, "chat", args("key" to key, "doc" to from, "after" to after), Json) { JSONObject(it) } } catch (_: ClientFailure) { null }
     }
 
     private suspend fun follow(id: String) {
-        if (video != id) { video = id; rows.clear(); views = emptyMap(); view = ""; note = ""; stuck = false; phase = Phase.LOADING; page = null }
+        if (video != id) { video = id; held.clear(); doc = ""; after = 0; views = emptyMap(); view = ""; note = ""; stuck = false; switching = false; phase = Phase.LOADING; page = null }
         else if (page == null && (phase == Phase.ENDED || phase == Phase.OFF)) return
-        if (rows.isEmpty() && phase == Phase.FAILED) phase = Phase.LOADING
+        if (held.isEmpty() && phase == Phase.FAILED) phase = Phase.LOADING
         if (page?.video != id && !load(id, "v=$id")) return failed()
         var since = SystemClock.elapsedRealtime()
         // Which messages were asked for by loading them, until the page confirms them.
         var asked = page?.key?.takeIf { it.startsWith("continuation=") }?.let { key -> views.entries.find { "continuation=${it.value}" == key }?.key }
+        // The page has answered as this chat, so any other answer means that something else is there now.
+        var met: Page? = null
         while (true) {
-            val key = page?.key ?: return failed()
-            val told = try { desk.live.session.control(CHAT, "chat", args("key" to key, "doc" to doc, "after" to after), Json) { JSONObject(it) } } catch (_: ClientFailure) { null }
+            val now = page ?: return failed()
+            if (reader?.session?.failure?.value != null) return failed()
+            val told = ask(now.key, doc, after)
             val here = told?.optBoolean("here") == true && told.optBoolean("known")
             if (here) {
+                met = now
                 since = SystemClock.elapsedRealtime()
                 val offered = told!!.optJSONObject("views")
                 val shown = told.optString("view")
-                if (told.optString("note").isNotEmpty()) { note = told.optString("note"); rows.clear(); phase = Phase.OFF; switching = false; return release() }
+                if (told.optString("note").isNotEmpty()) { note = told.optString("note"); held.clear(); phase = Phase.OFF; switching = false; return release() }
                 views = listOf("top", "live").mapNotNull { name -> offered?.optString(name)?.takeIf(String::isNotEmpty)?.let { name to it } }.toMap()
-                if (asked != null && shown != asked) { refused(shown); asked = null }
+                if (asked != null && shown != asked) refused(shown)
+                val tried = asked != null
+                asked = null
                 val wish = desk.prefs.chatView
                 val to = views[wish]
-                if (to != null && shown != wish && shown.isNotEmpty() && !told.optBoolean("ended")) {
+                // A page that does not say what it shows is asked once, and only because the person chose.
+                if (!tried && to != null && shown != wish && (shown.isNotEmpty() || switching) && !told.optBoolean("ended")) {
                     switching = true
                     asked = wish
                     if (!load(id, "continuation=$to")) return failed()
                     continue
                 }
-                take(told)
+                // Everything that waits is drawn at once, however many answers it takes.
+                val parts = mutableListOf(told)
+                while (parts.last().optBoolean("more") && parts.size < PARTS) {
+                    val last = parts.last()
+                    parts += ask(now.key, last.optString("doc"), last.optLong("after"))?.takeIf { it.optBoolean("here") } ?: break
+                }
+                parts.forEach(::take)
+                val last = parts.last()
                 view = shown
                 switching = false
-                if (told.optBoolean("ended")) { stuck = false; phase = Phase.ENDED; return release() }
+                // The last messages come before the end does.
+                if (last.optBoolean("ended") && !last.optBoolean("more")) { stuck = false; phase = Phase.ENDED; return release() }
                 phase = Phase.OPEN
-                val quiet = told.optLong("quiet")
-                stuck = told.optBoolean("failed") && quiet > 15_000 || quiet > 90_000
-            } else if (SystemClock.elapsedRealtime() - since > 20_000) {
+                val quiet = last.optLong("quiet")
+                stuck = last.optBoolean("failed") && quiet > 15_000 || quiet > 90_000
+            } else if (told != null && met === now) return failed()
+            else if (SystemClock.elapsedRealtime() - since > WAIT) {
                 if (asked == null) return failed()
                 refused(view.ifEmpty { "top" })
                 asked = null
                 since = SystemClock.elapsedRealtime()
                 if (!load(id, "v=$id")) return failed()
             }
-            delay(if (!here) 250 else if (told?.optBoolean("more") == true) 30 else 1_000)
+            delay(if (here) 1_000 else 250)
         }
     }
 
@@ -173,27 +222,45 @@ class Chat(private val desk: Desk) {
         desk.app.tell("YouTube did not switch the chat", open = true)
     }
 
-    private suspend fun failed() { switching = false; stuck = false; phase = Phase.FAILED; release() }
+    private fun failed() { switching = false; stuck = false; phase = Phase.FAILED; release() }
 
     private fun take(told: JSONObject) {
-        // Another document starts its own count.
-        if (told.optString("doc") != doc) { doc = told.optString("doc"); rows.clear() }
+        // Another document starts its own count, and after a gap everything the page still has comes again.
+        if (told.optString("doc") != doc || told.optBoolean("reset")) { doc = told.optString("doc"); held.clear() }
         after = told.optLong("after")
         for (entry in told.optJSONArray("entries").objects()) {
             val gone = entry.optJSONArray("gone")
-            if (gone != null) { val ids = List(gone.length()) { gone.optString(it) }.toSet(); rows.removeAll { it.id in ids } }
+            if (gone != null) { val ids = List(gone.length()) { gone.optString(it) }.toSet(); held.removeAll { it.id in ids } }
             val row = entry.optJSONObject("row")?.let(::said) ?: continue
-            val at = entry.optString("on").ifEmpty { row.id }.let { id -> rows.indexOfLast { it.id == id } }
-            if (at >= 0) rows[at] = row else if (rows.none { it.id == row.id }) rows.add(row)
+            val at = entry.optString("on").ifEmpty { row.id }.let { id -> held.indexOfLast { it.id == id } }
+            if (at >= 0) held[at] = row else if (held.none { it.id == row.id }) held.add(row)
         }
-        if (rows.size > KEPT) rows.removeRange(0, rows.size - KEPT)
+        var size = 0
+        val keep = held.asReversed().takeWhile { size += it.size; size <= KEPT_SIZE }.size.coerceIn(minOf(1, held.size), KEPT)
+        if (held.size > keep) held.removeRange(0, held.size - keep)
+    }
+
+    // The visit to YouTube's own chat page. It is the account's page, so it exists only for as long as the visit.
+    private val turns = Mutex()
+    private var mounted = false
+    internal suspend fun ready(): Boolean = turns.withLock {
+        if (!mounted) mounted = try { desk.app.stand().holdChat(desk.live); true } catch (_: ClientFailure) { false }
+        mounted
+    }
+    private fun leave() = desk.scope.launch {
+        turns.withLock {
+            if (!mounted || visiting) return@withLock
+            mounted = false
+            try { desk.live.session.unmount(CHAT) } catch (_: ClientFailure) { }
+            desk.app.stand().dropChat()
+        }
     }
 
     /** YouTube's own chat page, to write, react or pay. */
-    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT) { page = null; left = desk.player.interrupt() }
+    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT) { left = desk.player.interrupt() }
 
     /** The page did not open, so there is nothing to come back from. */
-    internal fun stayed() { left = null }
+    internal fun stayed() { left = null; leave() }
 
     /**
      * Back from that page the stream goes on at its live edge, once both pages are proven again. A pause, the sleep
@@ -201,8 +268,8 @@ class Chat(private val desk: Desk) {
      */
     internal fun visited(shown: Boolean) {
         visiting = shown
-        page = null
         if (shown) return
+        leave()
         val ticket = left ?: return
         left = null
         desk.scope.launch {
@@ -215,6 +282,11 @@ class Chat(private val desk: Desk) {
     private companion object {
         const val READING = "moksha=chat"
         const val KEPT = 300
+        const val KEPT_SIZE = 200_000
+        const val PARTS = 12
+        const val WAIT = 20_000L
+        /** Each session in this process needs a name of its own. */
+        var count = 0
     }
 }
 
@@ -282,7 +354,7 @@ private fun JoinBar(desk: Desk) = Column(Modifier.fillMaxWidth().background(card
 @Composable
 private fun BoxScope.Messages(desk: Desk) {
     val rows = desk.chat.rows
-    val state = remember(desk.player.id) { LazyListState() }
+    val state = remember(desk.chat.round) { LazyListState() }
     val scope = rememberCoroutineScope()
     val still = LocalReducedMotion.current
     val newest = rows.lastOrNull()?.id
@@ -325,8 +397,14 @@ private fun Message(desk: Desk, it: Said, times: Boolean) {
         }
         else -> Row(Modifier.fillMaxWidth().semantics(true) { }.padding(horizontal = Gutter, vertical = 7.dp)) {
             Avatar(it.photo, it.name, 26.dp, Modifier.clip(CircleShape))
-            val role = when (it.role) { "owner" -> " (channel)"; "moderator" -> " (moderator)"; else -> "" } + if (it.verified) " ✓" else ""
-            Written(desk, it.body, it.name + role, ink, link, 14.5f, Modifier.weight(1f).padding(start = 10.dp, top = 2.dp), if (it.role == "owner") onSurfaceAccent else muted, time)
+            Column(Modifier.weight(1f).padding(start = 10.dp, top = 2.dp)) {
+                // Apart from the name, which anybody can write as they like.
+                val marks = listOfNotNull(when (it.role) { "owner" -> "Channel"; "moderator" -> "Moderator"; else -> null }, "Verified".takeIf { _ -> it.verified })
+                if (marks.isNotEmpty()) Row(Modifier.padding(bottom = 3.dp), Arrangement.spacedBy(5.dp)) {
+                    for (mark in marks) Label(mark, Modifier.border(1.dp, colors.edge, Corner).padding(horizontal = 6.dp, vertical = 1.dp), 11.5f, onSurfaceAccent, FontWeight.Bold, 1)
+                }
+                Written(desk, it.body, it.name, ink, link, 14.5f, Modifier, if (it.role == "owner") onSurfaceAccent else muted, time)
+            }
         }
     }
 }

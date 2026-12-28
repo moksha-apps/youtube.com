@@ -455,6 +455,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         prefs.saveTime()
         drafts.flush()
         player.close()
+        chat.close()
         scope.cancel()
         images.trim()
     }

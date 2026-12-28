@@ -3,7 +3,8 @@ import { picture, target, text, trim, type Json } from './values.ts';
 
 /**
  * The live chat, to read only. YouTube's chat page runs out of sight and the app draws the messages, so nothing of
- * the page is ever on the screen. Only the public part of its answers is read, never who is watching.
+ * the page is ever on the screen. It runs in a browser profile of its own where nobody is signed in, so it can only
+ * hold what everybody may read.
  */
 const PATH = '/live_chat';
 /** The app marks the page that is only read. The same page without it is YouTube's own, with everything in it. */
@@ -11,15 +12,19 @@ const MARK = 'moksha=chat';
 const KEPT = 400;
 const PART = 80;
 const WORDS = 1200;
+/** Letters of all entries together, and of one answer. A few long messages weigh more than many short ones. */
+const KEPT_SIZE = 300_000;
+const PART_SIZE = 48_000;
+const LINK = 1000;
 
 interface Row {
   id: string; kind: 'text' | 'paid' | 'member' | 'notice'; name?: string; photo?: string; role?: string; verified?: boolean;
   text?: string; links?: [number, number, string][]; amount?: string; color?: number; at?: number;
 }
-interface Entry { n: number; row?: Row; on?: string; gone?: string[] }
+interface Entry { n: number; size: number; row?: Row; on?: string; gone?: string[] }
 
 const state = {
-  doc: '', address: '', known: false, note: '', ended: false, count: 0, heard: 0, failed: false,
+  doc: '', address: '', known: false, size: 0, /** The last entry that made room for newer ones. */ dropped: 0, note: '', ended: false, count: 0, heard: 0, failed: false,
   view: '', views: {} as Record<string, string>, entries: [] as Entry[], authors: new Map<string, string>(),
 };
 
@@ -32,7 +37,7 @@ export function words(message: Json): { text: string; links?: [number, number, s
     const emoji = run?.emoji;
     const part = String(emoji ? emoji.isCustomEmoji ? emoji.shortcuts?.[0] ?? '' : emoji.emojiId ?? '' : run?.text ?? '');
     const to = target(run?.navigationEndpoint);
-    if (to && part && whole.length + part.length <= WORDS) links.push([whole.length, part.length, to]);
+    if (to && to.length <= LINK && part && whole.length + part.length <= WORDS) links.push([whole.length, part.length, to]);
     whole += part;
   }
   return links.length ? { text: whole.slice(0, WORDS), links: links.slice(0, 20) } : { text: whole.slice(0, WORDS) };
@@ -72,15 +77,22 @@ export function row(item: Json): Row | null {
   }
 }
 
-function put(entry: Omit<Entry, 'n'>) {
-  state.entries.push({ n: ++state.count, ...entry });
-  if (state.entries.length > KEPT) state.entries.splice(0, state.entries.length - KEPT);
+function put(entry: Omit<Entry, 'n' | 'size'>) {
+  const size = JSON.stringify(entry).length;
+  state.entries.push({ n: ++state.count, size, ...entry });
+  state.size += size;
+  while (state.entries.length > 1 && (state.entries.length > KEPT || state.size > KEPT_SIZE)) {
+    const oldest = state.entries.shift()!;
+    state.size -= oldest.size;
+    state.dropped = oldest.n;
+  }
 }
 
 function forget(ids: string[]) {
   if (!ids.length) return;
   for (const id of ids) state.authors.delete(id);
   state.entries = state.entries.filter(entry => !entry.row || !ids.includes(entry.row.id));
+  state.size = state.entries.reduce((sum, entry) => sum + entry.size, 0);
   put({ gone: ids });
 }
 
@@ -133,12 +145,25 @@ export function first(data: Json): boolean {
 }
 
 function next(status: number, body: Json) {
-  if (status !== 200 || !body) { state.failed = true; return; }
+  const chat = body?.continuationContents?.liveChatContinuation;
+  // An answer without a chat in it says nothing about the chat, so it is a failure and not the end.
+  if (status !== 200 || !chat) { state.failed = true; return; }
   state.failed = false;
   state.heard = Date.now();
-  const chat = body.continuationContents?.liveChatContinuation;
-  follow(chat?.actions);
-  if (!chat?.continuations?.length) state.ended = true;
+  follow(chat.actions);
+  if (!chat.continuations?.length) state.ended = true;
+}
+
+/** The reader's browser profile never signs in. If somebody were signed in here, nothing of the page would be read. */
+function signedIn(): boolean {
+  try { return (window as Json).ytcfg?.get?.('LOGGED_IN') === true; } catch { return true; }
+}
+
+/** The website may move on inside its document. What it shows then is no longer this chat. */
+function still(): boolean {
+  if (location.pathname !== PATH) return false;
+  const now = new URLSearchParams(location.search).get('v');
+  return !now || now === new URLSearchParams(state.address).get('v');
 }
 
 /** Nothing on this page can be seen, focused, tapped or typed in. */
@@ -183,21 +208,29 @@ export function startChat(location: Pick<Location, 'pathname' | 'search'>): bool
     return reply;
   } as typeof window.fetch;
   seal();
-  const look = setInterval(() => { seal(); if (first((window as Json).ytInitialData)) clearInterval(look); }, 100);
+  const look = setInterval(() => { seal(); if (!signedIn() && first((window as Json).ytInitialData)) clearInterval(look); }, 100);
   document.addEventListener('focusin', seal, true);
   return true;
 }
 
 const chat: Control = (args: Json) => {
   if (!state.doc || typeof args?.key !== 'string' || !state.address.slice(1).split('&').includes(args.key)) return { here: false };
-  if (!seal()) return { here: false };
+  if (!still() || signedIn() || !seal()) return { here: false };
   const after = args.doc === state.doc ? Number(args.after) || 0 : 0;
   const waiting = state.entries.filter(entry => entry.n > after);
-  const part = waiting.slice(0, PART);
+  const part: Entry[] = [];
+  let size = 0;
+  for (const entry of waiting) {
+    if (part.length && (part.length >= PART || size + entry.size > PART_SIZE)) break;
+    part.push(entry);
+    size += entry.size;
+  }
   return {
     here: true, doc: state.doc, known: state.known, note: state.note, ended: state.ended, failed: state.failed,
+    // Entries the app never got are gone, so it starts again with everything that is still here.
+    reset: after < state.dropped,
     quiet: state.heard ? Date.now() - state.heard : 0, view: state.view, views: state.views,
-    after: part.at(-1)?.n ?? after, more: waiting.length > part.length, entries: part,
+    after: part.at(-1)?.n ?? after, more: waiting.length > part.length, entries: part.map(({ size: _, ...entry }) => entry),
   };
 };
 

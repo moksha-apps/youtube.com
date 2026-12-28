@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import computer.nirvana.moksha.runtime.PagePlace
 import computer.nirvana.moksha.runtime.SiteOptions
+import computer.nirvana.moksha.sdk.Session
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -108,18 +109,31 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         }
     }
 
-    /** The page the chat is read from. It lies under the applet's own pages and nothing can reach it there. */
+    /** YouTube's own chat page, for as long as the person visits it. Until it is shown it lies under the applet's own pages. */
     suspend fun holdChat(live: Live) {
         val slot = FrameLayout(activity)
         chat = slot
-        rest(slot, true)
-        addView(slot, 1)
         var attached = false
-        try {
-            live.session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
-            live.session.place(CHAT, PagePlace.COVERED)
-            attached = true
-        } finally { if (!attached) { removeView(slot); if (chat === slot) chat = null } }
+        try { under(live.session, slot); attached = true } finally { if (!attached) dropChat() }
+    }
+
+    fun dropChat() { chat?.let(::drop); chat = null }
+
+    /** The page public chats are read from, in a session of its own. Nothing can reach it under the applet's own pages. */
+    suspend fun holdReader(session: Session): FrameLayout {
+        val slot = FrameLayout(activity)
+        var attached = false
+        try { under(session, slot); attached = true } finally { if (!attached) drop(slot) }
+        return slot
+    }
+
+    fun drop(slot: FrameLayout) { slot.removeAllViews(); removeView(slot) }
+
+    private suspend fun under(session: Session, slot: FrameLayout) {
+        rest(slot, true)
+        addView(slot, if (base == null) 0 else 1)
+        session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
+        session.place(CHAT, PagePlace.COVERED)
     }
 
     /** One pixel under the applet's own page, where the runtime lets a page finish its frames. */

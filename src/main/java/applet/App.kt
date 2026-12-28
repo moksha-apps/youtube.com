@@ -543,9 +543,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
+            if (!opened && context == CHAT) source.chat.stayed()
             if (!opened && current()) {
                 now.main.resting = !foreground
-                source.chat.stayed()
                 tell("YouTube could not open this page", open = true)
                 again(now)
             }
