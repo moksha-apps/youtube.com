@@ -65,7 +65,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
         if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Night.ink, size = 44.dp) } }
         if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Label(if (player.id.isEmpty()) "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, size = 17, color = Night.ink, weight = FontWeight.Bold, align = TextAlign.Center, lines = 4)
-            Action("Try again", Modifier.padding(top = 14.dp), Tone.NIGHT) { if (player.id.isEmpty()) player.shorts() else player.again() }
+            Action("Try again", Modifier.padding(top = 14.dp), Tone.NIGHT) { if (player.id.isEmpty()) player.consent { player.shorts() } else player.again() }
         }
     }
 }

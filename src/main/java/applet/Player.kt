@@ -117,18 +117,22 @@ class Player(private val desk: Desk) {
     private val previous = mutableStateListOf<Video>()
     var repeatVideo by mutableStateOf(false)
     var repeatQueue by mutableStateOf(false)
-    val hasPrevious by derivedStateOf { previous.isNotEmpty() || (ofList()?.second ?: -1) > 0 }
+    val hasPrevious by derivedStateOf { previous.isNotEmpty() || (inOrder()?.second ?: -1) > 0 }
 
     fun previous() {
-        val item = previous.removeLastOrNull() ?: ofList()?.let { (items, at) -> items.getOrNull(at - 1) }
+        val item = previous.lastOrNull() ?: inOrder()?.let { (items, at) -> items.getOrNull(at - 1) }
         if (item == null) return seek(0.0)
-        seed?.takeIf { it.id == id }?.let {
-            if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
-            queue.add(0, it)
+        consent(item.id) {
+            if (previous.lastOrNull() === item) previous.removeAt(previous.lastIndex)
+            seed?.takeIf { it.id == id }?.let {
+                if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
+                queue.add(0, it)
+            }
+            follow(item)
         }
     }
 
-    fun startList(first: Video, rest: List<Video>) {
+    fun startList(first: Video, rest: List<Video>) = consent(first.id) {
         previous.clear()
         repeatVideo = false
         editQueue { clear() }
@@ -142,13 +146,36 @@ class Player(private val desk: Desk) {
         if (queue.isEmpty()) repeatQueue = false
     }
 
+    /** The playlist whose rest waits in the queue in a new order. Its own order does not count again until something is chosen anew. */
+    private var shuffled by mutableStateOf("")
+    /** Plays what is left of the open playlist in a new order. What a new order has already played stays out. */
+    fun shuffleRest() {
+        val list = activeList?.optString("id") ?: return
+        val (items, at) = ofList() ?: return
+        editQueue {
+            val rest = if (shuffled == list) filter { it.set == list } else items.drop(at + 1)
+            removeAll { it.set == list }
+            addAll(rest.shuffled())
+        }
+        shuffled = list
+    }
+    /** The open playlist, while it plays in the order it has. */
+    private fun inOrder() = ofList().takeIf { shuffled.isEmpty() || shuffled != playlistId(path) }
+
     fun advance(at: Int = 0) {
         if (asleep) return
-        val item = queue.getOrNull(at) ?: next() ?: return
-        val current = seed?.takeIf { it.id == id }
-        if (current != null) {
-            previous.add(current)
-            if (previous.size > 50) previous.removeAt(0)
+        val waiting = queue.getOrNull(at)
+        val item = waiting ?: next() ?: return
+        consent(item.id) {
+            // The queue may have changed while the person was asked.
+            if (queue.getOrNull(at) !== waiting) return@consent
+            val current = seed?.takeIf { it.id == id }
+            if (current != null) {
+                previous.add(current)
+                if (previous.size > 50) previous.removeAt(0)
+            }
+            queue.consumeThrough(at, current, repeatQueue)
+            follow(item)
         }
     }
     /** Seconds until the next video starts by itself, or null. */
@@ -270,10 +297,13 @@ class Player(private val desk: Desk) {
         return job.await().also { if (mounting === job) mounting = null }
     }
 
-    fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) {
+    private fun idIn(path: String) = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1).orEmpty()
+    /** Opens what the person chose. */
+    fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) = consent(idIn(path)) { shuffled = ""; bring(path, video, from, tapped) }
+
+    private fun bring(path: String, video: Video?, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
-        val next = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1) ?: return
-        if (next != id && asksFirst { open(path, video, from, tapped) }) return
+        val next = idIn(path).ifEmpty { return }
         if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
         begin(next, path, video)
         val before = stage
@@ -293,7 +323,7 @@ class Player(private val desk: Desk) {
     private fun path(video: Video) = video.path + if (video.set.isNotEmpty()) "&list=${video.set}" else ""
     fun play(video: Video, tapped: Tapped? = null) = open(path(video), video, tapped = tapped)
     /** Goes on with another video without opening the player, so a person who browses is not interrupted. */
-    private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else play(video) }
+    private fun follow(video: Video) { if (stage == Stage.MINI) begin(video.id, path(video), video) else bring(path(video), video) }
 
     /** An empty [next] asks for a Short of YouTube's own choice. */
     private fun begin(next: String, path: String, video: Video?, force: Boolean = false) {
@@ -440,11 +470,13 @@ class Player(private val desk: Desk) {
     }
 
     private var mobileAllowed = false
-    /** True when the person is asked first. Their yes runs [play] and holds until the applet closes. */
-    private fun asksFirst(play: () -> Unit): Boolean {
-        if (mobileAllowed || !desk.prefs.dataSaver || !desk.prefs.saverAsks || !mobile()) return false
-        desk.sheet = Sheets.Mobile { mobileAllowed = true; play() }
-        return true
+    private val asks get() = !mobileAllowed && desk.prefs.dataSaver && desk.prefs.saverAsks && mobile()
+    /**
+     * Everything that starts another video comes through here before it changes the tab, the queue or the player, so a
+     * no leaves all of them as they are. A yes runs [go] and holds until the applet closes. [next] may be playing already.
+     */
+    internal fun consent(next: String = "", go: () -> Unit) {
+        if (next.isNotEmpty() && next == id || !asks) go() else desk.sheet = Sheets.Mobile { mobileAllowed = true; go() }
     }
     fun audio(track: String) {
         val video = id
@@ -525,7 +557,10 @@ class Player(private val desk: Desk) {
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays. */
     private fun moved() {
         // The person chose to stay with the video that ended. Playing it again opens it anew.
-        if (over == id) { problem = "This video has ended"; tell("pause"); return }
+        // So does a playlist in a new order once all of it has played. The website would go on in its own order.
+        val spent = shuffled.isNotEmpty() && shuffled == playlistId(path) && queue.isEmpty()
+        if (spent && over != id && !asleep && !halted && desk.prefs.autoplay && next() != null) { tell("pause"); return advance() }
+        if (over == id || spent) { problem = "This video has ended"; tell("pause"); return }
         val stop = asleep || halted || over == id || !desk.prefs.autoplay
         counting?.cancel()
         countdown = null
@@ -534,7 +569,9 @@ class Player(private val desk: Desk) {
         id = now.id
         path = "/watch?v=$id" + if (list != null) "&$list" else ""
         seed = null; thread = null; problem = ""; dressedFor = ""; resume = null
-        if (stop) pause() else if (queue.isNotEmpty()) skip()
+        if (stop) pause()
+        else if (asks) { pause(); consent { if (queue.isNotEmpty()) skip() else play() } }
+        else if (queue.isNotEmpty()) skip()
     }
 
     /** The person's own speed, quality and captions, once for each video. */
@@ -557,7 +594,7 @@ class Player(private val desk: Desk) {
     private fun ended() {
         // This can be news from before the video was paused, or from before the app went out of sight.
         if (asleep || halted) return
-        val last = queue.isEmpty() && ofList()?.let { (items, at) -> at < 0 || at >= items.lastIndex } != false
+        val last = queue.isEmpty() && inOrder()?.let { (items, at) -> at < 0 || at >= items.lastIndex } != false
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return }
         if (stage == Stage.SHORTS) return
         if (repeatVideo && !now.live) { play(); return }
@@ -571,7 +608,7 @@ class Player(private val desk: Desk) {
     fun stay() { counting?.cancel(); countdown = null; over = id }
 
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
-    fun next(): Video? = queue.firstOrNull() ?: ofList()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
+    fun next(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
         ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
     internal fun ofList() = playlist
@@ -629,12 +666,12 @@ class Player(private val desk: Desk) {
     }
 
     /** Goes on with the Short that the limit interrupted. */
-    fun ignoreLimit() { desk.prefs.freeShorts(); shorts(limited?.ifEmpty { null }) }
+    fun ignoreLimit() = consent { desk.prefs.freeShorts(); shorts(limited?.ifEmpty { null }) }
 
+    /** Whoever calls this has asked with [consent] before. */
     fun shorts(start: String? = null) {
         if (desk.prefs.shortsFull()) return limitReached(start.orEmpty())
         limited = null
-        if (stage != Stage.SHORTS && asksFirst { shorts(start) }) return
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
         full = false
         stage = Stage.SHORTS
@@ -696,6 +733,7 @@ class Player(private val desk: Desk) {
         id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null
         queue.clear()
         previous.clear()
+        shuffled = ""
         repeatQueue = false
         repeatVideo = false
         panel = Panel.NONE

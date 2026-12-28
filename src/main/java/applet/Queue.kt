@@ -160,7 +160,7 @@ internal fun PlaylistBlock(desk: Desk) {
                 Label(if (at >= 0) "${at + 1} of ${items.size}" else "${items.size} videos", size = 13, color = muted)
             }
             IconButton(Glyph.SHUFFLE, "Shuffle what is left", size = 20.dp, enabled = at in 0 until items.lastIndex - 1) {
-                player.editQueue { removeAll { it.set == id }; addAll(items.drop(at + 1).shuffled()) }
+                player.shuffleRest()
                 desk.app.tell("The rest plays in a new order", "View") { desk.sheet = Sheets.Queue }
             }
             IconButton(Glyph.REPEAT, "Repeat the playlist", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, 20.dp, back = if (player.repeatQueue) surface else Color.Transparent, enabled = items.size > 1 && at >= 0) {

@@ -283,9 +283,15 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     fun show(next: Tab) {
         if (next == tab) { if (stacks.getValue(tab).isNotEmpty()) stacks.getValue(tab).clear() else top++ ; return }
+        if (next == Tab.SHORTS) return watchShorts()
         val before = tab
         tab = next
-        if (next == Tab.SHORTS) player.shorts() else if (before == Tab.SHORTS) player.leaveShorts()
+        if (before == Tab.SHORTS) player.leaveShorts()
+    }
+    private fun watchShorts(first: String? = null) {
+        val go = { tab = Tab.SHORTS; player.shorts(first) }
+        // Once the day's Shorts are used up nothing plays, so there is nothing to ask.
+        if (prefs.shortsFull()) go() else player.consent(go = go)
     }
     /** Counts requests to go back to the start of the list. */
     var top by mutableIntStateOf(0)
@@ -314,8 +320,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         when {
             path.isEmpty() -> Unit
             path.startsWith("/watch?") -> player.open(path)
-            short != null && !prefs.shorts -> app.tell("Shorts are turned off in Settings")
-            short != null -> { tab = Tab.SHORTS; player.shorts(short) }
+            short != null && !prefs.shorts -> app.tell("Shorts are turned off in Settings", open = true)
+            short != null -> watchShorts(short)
             path == "/" -> show(Tab.HOME)
             path.startsWith("/") -> open(Place.Page(path, title))
             else -> app.browse(path)
@@ -331,7 +337,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Puts a video after the others that wait, and offers a look at them. */
     fun enqueue(video: Video, next: Boolean = false) {
         player.editQueue { if (next) add(0, video) else add(video) }
-        if (player.stage == Stage.HIDDEN) app.tell(if (next) "Plays next" else "Added to queue", "Play") { player.queue.removeFirstOrNull()?.let { play(it) } }
+        if (player.stage == Stage.HIDDEN) app.tell(if (next) "Plays next" else "Added to queue", "Play") { player.advance() }
         else app.tell(if (next) "Plays next" else "Added to queue", "View") { player.unfold(); sheet = Sheets.Queue }
     }
 
@@ -410,7 +416,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** A video chosen in a playlist plays as part of it. */
     fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
-        if (video.unavailable) app.tell("This video is not available") else { player.play(if (list == null) video else video.copy(set = list), tapped); player.panel = Panel.NONE }
+        if (video.unavailable) app.tell("This video is not available", open = true) else player.consent(video.id) { player.play(if (list == null) video else video.copy(set = list), tapped); player.panel = Panel.NONE }
     }
 
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
