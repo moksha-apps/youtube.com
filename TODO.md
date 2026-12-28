@@ -89,11 +89,12 @@ Shorts supports swiping, tap to pause, hold speed, reactions, comments, subscrip
 
 ## 10. Channels
 
-The channel header scrolls with the list. YouTube supplies the available tabs. The applet offers channel search, share and subscription controls. **Channel options** opens YouTube for alerts and membership. Post links open the discussion there.
+When the channel header scrolls out of view, the top bar shows a compact identity. Tap it to return to the header. A missing channel page offers **Try again** and **Search YouTube**. YouTube supplies the available tabs. The applet offers channel search, share and subscription controls. **Channel options** opens YouTube for alerts and membership. Post links open the discussion there.
 
-- [ ] On Android, check the header and tabs for Home, videos, Shorts, live, podcasts, playlists and posts. Search within one channel, return to the same tab and retry a missing channel.
+- [ ] On Android, check the header and tabs for Home, videos, Shorts, live, podcasts, playlists and posts. Search within one channel and return to the same tab.
 - [ ] On Android, check unsubscribe confirmation, alert and membership entry points and post discussion. Verify the selected channel after returning.
-- [ ] Provide a compact channel identity as the header scrolls away, a clear missing-channel recovery path and a supported way to hide a channel from comments.
+- [ ] On Android, scroll past the channel header and tap the compact identity to return. Check large text and Reduce motion. Compare an empty tab, a missing page and a connection failure. Check retry, search and Back.
+- [ ] Provide a supported way to hide a channel from comments.
 
 ## 11. Search and history
 
@@ -166,6 +167,7 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Check the 20-query limit, recency, blank phrases and duplicates after replacing line breaks. Check search, channel and hashtag paths.
 - [x] ✅ Check the exclusive 24-hour cutoff, explicit dates, localized time labels and missing evidence. Check shelf-only creators, duplicate paths, distinct channels with the same name and nested rows on synthetic data.
 - [x] ✅ Check that comment badges require a named author and a verification style or a check with a verification label. Reject lookalike text, membership, pins, owner status and creator hearts as evidence.
+- [x] ✅ Check channel identity with a missing header or a Play all link. Distinguish explicit channel errors and missing page responses from empty content, rate limits and unrelated paths.
 - [x] ✅ Check loaded result order, shelf keys, channel and progress filters, playlist context and sharing restrictions for system and private lists.
 - [x] ✅ Verify animated thumbnail matching, network and motion restrictions, and which rows qualify for player startup.
 - [x] ✅ Check shelf poll IDs, text and image choices, one discussion destination and its absence for malformed IDs or Incognito.

@@ -77,6 +77,18 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
 @Composable
 private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
     val head = info?.optJSONObject("head")
+    if (head?.optString("kind") == "missingChannel") {
+        Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {
+            if (list.problem.isNotEmpty()) Problem(list.problem, true) { desk.load(page, true) }
+            else Blank("Channel page unavailable", "Try the link again or search YouTube for the channel.") {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action(if (list.loading) "Loading…" else "Try again", tone = Tone.MAIN, enabled = !list.loading) { desk.load(page, true) }
+                    Action("Search YouTube") { desk.open(Place.Search(page.title)) }
+                }
+            }
+        }
+        return
+    }
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists")
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()

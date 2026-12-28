@@ -313,11 +313,16 @@ export function pageHead(data: Json): Json | null {
     editable: list.isEditable, by: text(list.ownerText), ...handleOf(list.ownerEndpoint), text: text(list.descriptionText), image: picture(find(list, 'heroPlaylistThumbnailRenderer')?.thumbnail, 720),
   });
   const page = find(data.header, 'pageHeaderViewModel');
-  if (!page) return null;
+  const about = data.metadata?.channelMetadataRenderer;
+  // Some tabs carry only the channel metadata. Do not infer subscription actions.
+  if (!page) {
+    if (!/^UC[\w-]+$/.test(about?.externalId ?? '') || !text(about.title)) return null;
+    return trim({ kind: 'channel', id: about.externalId, title: text(about.title), avatar: picture(about.avatar, 176) });
+  }
   const lines: string[] = (page.metadata?.contentMetadataViewModel?.metadataRows ?? []).flatMap((row: Json) => (row.metadataParts ?? []).map((part: Json) => text(part.text))).filter(Boolean);
   // Public playlists have the same kind of header as channels.
   const plays = all(page.actions, 'watchEndpoint').find(one => one.playlistId)?.playlistId;
-  if (plays) {
+  if (plays && !about?.externalId) {
     const maker = find(page.metadata, 'avatarStackViewModel')?.text;
     const keep = all(page.actions, 'toggleButtonViewModel').find(one => /LIBRARY/.test(find(one.defaultButtonViewModel, 'iconName') ?? ''));
     return trim({
@@ -325,13 +330,17 @@ export function pageHead(data: Json): Json | null {
       count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true, state: onOff(keep?.isToggled),
     });
   }
-  const about = data.metadata?.channelMetadataRenderer;
   const banner = find(page.banner, 'image') ?? page.banner?.imageBannerViewModel?.image;
+  let path = '';
+  if (about?.vanityChannelUrl) {
+    try { path = new URL(about.vanityChannelUrl, 'https://m.youtube.com').pathname; }
+    catch { /* A malformed vanity link does not invalidate a channel ID. */ }
+  }
   return trim({
-    kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')),
+    kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')) || text(about?.title),
     avatar: picture(find(page.image, 'avatarViewModel')?.image, 176), banner: picture(banner, 1080), handle: lines.find(line => line.startsWith('@')),
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
-    path: about?.vanityChannelUrl ? new URL(about.vanityChannelUrl).pathname : '',
+    path,
     subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
   });
 }
@@ -359,6 +368,21 @@ export function searchFilters(header: Json): Json[] {
     }
   }
   return options;
+}
+
+// Only a direct channel address and an explicit response can signal an unavailable page.
+// Empty tabs and missing metadata alone are normal.
+export function unavailableChannel(path: string, status: number, data?: Json): Page | null {
+  if (!/^\/(?:@[^/?#]+|(?:channel|user|c)\/[^/?#]+)(?:\/(?:videos|shorts|streams|playlists|community|posts|podcasts|featured|about))?\/?$/.test(path.split(/[?#]/)[0]!)) return null;
+  if (status !== 404 && status !== 410) {
+    if (status !== 200 || data?.metadata?.channelMetadataRenderer || !Array.isArray(data?.alerts)) return null;
+    const reported = data.alerts.some((item: Json) => {
+      const alert = item?.alertRenderer;
+      return alert?.type === 'ERROR' && /^This channel (?:does not exist|is not available|is unavailable)\.?$/i.test(text(alert.text).trim());
+    });
+    if (!reported) return null;
+  }
+  return { head: { kind: 'missingChannel' }, rows: [], tabs: [], chips: [], searchFilters: [], more: false };
 }
 
 /** Reads a first page, or a reply that adds to one. */

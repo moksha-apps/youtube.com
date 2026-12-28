@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import computer.nirvana.moksha.runtime.MokshaSettings
 
 internal val TopHeight = 56.dp
@@ -115,9 +116,11 @@ private fun CreateButton(modifier: Modifier, press: () -> Unit) {
 @Composable
 private fun TopBar(desk: Desk, place: Place) {
     val frame = LocalFrame.current
+    val head = if (place is Place.Page && place.path != "/" && (desk.deep || place.title.isEmpty()))
+        desk.feeds.info("page:${place.path}").value?.optJSONObject("head") else null
     val name = when (place) {
         // The home feed wears the wordmark; other feeds keep their own name.
-        is Place.Page -> if (place.path == "/") "YouTube" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
+        is Place.Page -> if (place.path == "/") "YouTube" else place.title.ifEmpty { head?.optString("title").orEmpty() }
         is Place.Arrange -> "Arrange playback"
         is Place.Settings -> "Settings"
         is Place.People -> "Accounts"
@@ -125,7 +128,26 @@ private fun TopBar(desk: Desk, place: Place) {
     }
     Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
-        Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 22, weight = FontWeight.Bold, lines = 1)
+        val channel = head?.takeIf { it.optString("kind") == "channel" && it.optString("title").isNotBlank() }
+        val collapsed by remember(place, channel) { derivedStateOf {
+            channel != null && place.list.firstVisibleItemIndex > 0 && place.list.layoutInfo.visibleItemsInfo.none { it.key == "head" }
+        } }
+        // Keep the return animation alive as the full header comes back into view.
+        val scope = key(place) { rememberCoroutineScope() }
+        if (collapsed && channel != null) {
+            val reduced = LocalReducedMotion.current
+            val title = channel.optString("title")
+            val handle = channel.optString("handle")
+            Row(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Button, onClickLabel = "Return to channel header") {
+                scope.launch { if (reduced) place.list.scrollToItem(0) else place.list.animateScrollToItem(0) }
+            }.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Avatar(channel.optString("avatar"), title, 32.dp, Modifier.clearAndSetSemantics {})
+                Column(Modifier.weight(1f).padding(start = 8.dp)) {
+                    Label(title, Modifier.semantics { heading() }, 16, weight = FontWeight.Bold, lines = 1)
+                    if (handle.isNotBlank() && LocalDensity.current.fontScale <= 1.3f) Label(handle, size = 12, color = muted, lines = 1)
+                }
+            }
+        } else Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 22, weight = FontWeight.Bold, lines = 1)
         // While the player holds the lower-right corner the floating Create is hidden, so it rides here instead.
         if (place is Place.Page && !desk.deep && !desk.live.guest && desk.player.stage != Stage.HIDDEN) IconButton(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }

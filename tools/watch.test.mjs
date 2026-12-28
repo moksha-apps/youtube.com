@@ -3,7 +3,7 @@ import test from 'node:test';
 import { publicationClock } from '../site/publication.ts';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, broadcast, opened, playerControls } from '../site/player.ts';
-import { comment, readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
+import { comment, readPage, readWatch, readShort, unavailableChannel, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -360,6 +360,39 @@ test('publication evidence overrides stale labels and never uses a scheduled sta
   assert.equal(dates({ publishDate: '2026-12-20' }, ''), new Date(2026, 11, 20).getTime());
   assert.equal(dates({ publishDate: '2026-12-19' }, ''), undefined);
   assert.equal(dates({ publishDate: '2026-12-19' }, '23 hours ago'), local - 23 * 3600000);
+});
+
+test('a compact channel identity survives a missing header and a play-all link', () => {
+  const channelMetadataRenderer = { externalId: 'UCdemo', title: 'Demo', vanityChannelUrl: '/@demo' };
+  const metadata = { channelMetadataRenderer };
+  const plain = readPage({ metadata });
+  assert.deepEqual(plain.head, { kind: 'channel', id: 'UCdemo', title: 'Demo' });
+  assert.deepEqual(plain.rows, []);
+  const header = { pageHeaderViewModel: { actions: [{ watchEndpoint: { playlistId: 'PLdemo' } }] } };
+  assert.equal(readPage({ header, metadata }).head.kind, 'channel');
+  assert.equal(readPage({ header, metadata }).head.path, '/@demo');
+  const malformed = { channelMetadataRenderer: { ...channelMetadataRenderer, vanityChannelUrl: 'https://[' } };
+  assert.equal(readPage({ header, metadata: malformed }).head.id, 'UCdemo');
+  assert.equal(readPage({ header }).head.kind, 'playlist');
+  assert.equal(readPage({ metadata: { channelMetadataRenderer: {} } }).head, null);
+});
+
+test('only direct missing channel pages or explicit channel errors offer recovery', () => {
+  const error = { alerts: [{ alertRenderer: { type: 'ERROR', text: 'This channel does not exist.' } }] };
+  for (const path of ['/@demo', '/channel/UCdemo/videos', '/user/demo?view=2', '/c/demo/']) {
+    for (const status of [404, 410, 200]) {
+      const page = unavailableChannel(path, status, error);
+      assert.equal(page.head.kind, 'missingChannel');
+      assert.equal(page.more, false);
+      assert.deepEqual(page.rows, []);
+    }
+    for (const status of [403, 429, 503]) assert.equal(unavailableChannel(path, status, error), null);
+    assert.equal(unavailableChannel(path, 200, {}), null);
+    assert.equal(unavailableChannel(path, 200, { ...error, metadata: { channelMetadataRenderer: { title: 'Demo' } } }), null);
+    assert.equal(unavailableChannel(path, 200, { alerts: [{ alertRenderer: { type: 'ERROR', text: 'Try again' } }] }), null);
+  }
+  for (const path of ['/watch?v=AAAAAAAAAAA', '/feed/channels', '/@demo/search', '/channel/', '/playlist?list=PLdemo'])
+    assert.equal(unavailableChannel(path, 404), null);
 });
 
 test('subscription shelves and continuations carry dates and explicit Short bylines', () => {

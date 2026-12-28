@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
 import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { initialData, type Answer } from './network.ts';
-import { readPage, type Page } from './normalize.ts';
+import { readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
 import { listIn, source, type Json } from './values.ts';
 
@@ -56,13 +56,18 @@ async function load(key: string, path: string) {
   let reply: Response;
   try { reply = await fetch(path, { credentials: 'same-origin' }); }
   catch { return reject(key, 'failed'); }
-  if (!reply.ok) return reject(key, reply.status === 429 ? 'limit' : 'failed');
+  if (!reply.ok) {
+    if (ownerId() !== owner) return reject(key, 'account');
+    const missing = !reply.redirected && unavailableChannel(path, reply.status);
+    if (missing) return publish(key, missing);
+    return reject(key, reply.status === 429 ? 'limit' : 'failed');
+  }
   const html = await reply.text();
   // The website may have changed account while this was on its way.
   if (ownerIn(html) !== owner || ownerId() !== owner) return reject(key, 'account');
   const data = initialData(html);
   if (!data) return reject(key, 'changed');
-  publish(key, readPage(data, key));
+  publish(key, unavailableChannel(path, reply.status, data) ?? readPage(data, key));
 }
 
 /** Lets the website ask for its next rows itself, by reaching the end of its own list. */
