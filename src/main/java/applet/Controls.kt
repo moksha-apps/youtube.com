@@ -325,8 +325,8 @@ private fun ShortsControls(desk: Desk, frame: Frame) {
                     val owner = value?.optJSONObject("owner")
                     val who = owner?.let(Read::owner)
                     if (player.by.isNotEmpty() || who != null) Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (!who?.avatar.isNullOrEmpty()) Picture(who!!.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), CircleShape)
-                        Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = who != null) { desk.follow(who!!.path, who.name) }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
+                        if (!who?.avatar.isNullOrEmpty()) Picture(who.avatar, 88, Modifier.padding(end = 10.dp).size(34.dp), CircleShape)
+                        Label(who?.name.orEmpty().ifEmpty { player.by }, Modifier.weight(1f, false).clickable(enabled = !who?.path.isNullOrEmpty()) { who?.let { desk.follow(it.path, it.name) } }.padding(vertical = 10.dp), 14, Color.White, FontWeight.Bold, 1)
                         if (who != null && who.id.isNotEmpty()) {
                             val was = owner.optBoolean("subscribed")
                             val on = desk.actions.chosen["subscribed ${who.id}"]?.let { it == "true" } ?: was

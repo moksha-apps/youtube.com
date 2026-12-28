@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun previewRestrictionsOverrideTheNetworkChoice() {
+        assertTrue(allowPreview("Always", false, false, false))
+        assertTrue(allowPreview("Wi-Fi only", true, false, false))
+        assertFalse(allowPreview("Wi-Fi only", false, false, false))
+        assertFalse(allowPreview("Off", true, false, false))
+        assertFalse(allowPreview("Always", true, true, false))
+        assertFalse(allowPreview("Always", true, false, true))
+    }
+
     @Test fun draftsStayBoundToTheirVideoAndComment() {
         val video = "AAAAAAAAAAA"
         val other = "BBBBBBBBBBB"

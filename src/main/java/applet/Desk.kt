@@ -70,6 +70,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var shorts by flag("shorts", true)
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
+    var previews by word("previews", "Wi-Fi only")
     var reducedMotion by flag("reducedMotion", false)
     var captionSize by word("captionSize", "Default")
     var contrast by flag("contrast", false)

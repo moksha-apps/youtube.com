@@ -29,6 +29,7 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
     /** Its own place in the playlist, which tells the same video twice apart. */ val entry: String,
     /** What YouTube offers for it in this list, as what it does and the name of the menu entry. */
     val acts: List<Pair<String, String>> = emptyList(),
+    val preview: String = "",
 ) : Entry {
     val path get() = "/watch?v=$id"
     val facts get() = meta.ifEmpty { listOf(views, age).filter(String::isNotEmpty).joinToString(" · ") }
@@ -66,7 +67,7 @@ object Read {
 
     fun video(key: String, it: JSONObject) = Video(key, it.getString("id"), it.optString("title"), it.optString("image"), who(it), it.optString("length"), it.optString("views"),
         it.optString("age"), it.optString("meta"), it.optBoolean("live"), it.optBoolean("upcoming"), it.optLong("startsAt"), it.optInt("seen"), it.optBoolean("unavailable"),
-        it.optString("note"), "", it.optString("entry"), it.optJSONArray("acts").let { all -> if (all == null) emptyList() else (0 until all.length()).mapNotNull { at -> all.optJSONArray(at)?.let { one -> one.optString(0) to one.optString(1) } } })
+        it.optString("note"), "", it.optString("entry"), it.optJSONArray("acts").let { all -> if (all == null) emptyList() else (0 until all.length()).mapNotNull { at -> all.optJSONArray(at)?.let { one -> one.optString(0) to one.optString(1) } } }, it.optString("preview"))
 
     private fun entry(key: String, kind: String, it: JSONObject): Entry? = when (kind) {
         "video" -> video(key, it)

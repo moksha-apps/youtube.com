@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, playerControls } from '../site/player.ts';
-import { readWatch, searchFilters } from '../site/normalize.ts';
+import { readWatch, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -129,4 +129,16 @@ test('feedback requires one matching response and ignores ambiguous results', ()
   assert.equal(settled(submissionId), false);
   settle(response);
   assert.equal(carried(submissionId), true);
+});
+
+test('a Home preview must be an offered animated thumbnail for the same video', () => {
+  const id = 'AAAAAAAAAAA';
+  const address = 'https://i.ytimg.com/an_webp/AAAAAAAAAAA/example.webp';
+  const offered = url => ({ movingThumbnailRenderer: { movingThumbnailDetails: { thumbnails: [{ width: 320, url }] } } });
+  assert.equal(previewFor(id, offered(address)), address);
+  assert.equal(previewFor('BBBBBBBBBBB', offered(address)), '');
+  assert.equal(previewFor(id, offered(address.replace('https:', 'http:'))), '');
+  assert.equal(previewFor(id, offered(address.replace('i.ytimg.com', 'example.invalid'))), '');
+  assert.equal(previewFor(id, offered(address.replace('.webp', '.mp4'))), '');
+  assert.equal(previewFor(id, {}), '');
 });

@@ -113,6 +113,21 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
         }
     }
 
+    /** One visible preview at a time. Never put the animation into the thumbnail cache. */
+    @androidx.annotation.RequiresApi(28)
+    suspend fun preview(url: String): android.graphics.drawable.AnimatedImageDrawable? = withContext(Dispatchers.IO) {
+        val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
+        ensureActive()
+        decoding.withPermit {
+            runCatching {
+                ImageDecoder.decodeDrawable(ImageDecoder.createSource(ByteBuffer.wrap(bytes))) { decoder, info, _ ->
+                    require(info.isAnimated && info.size.width in 1..1920 && info.size.height in 1..1080)
+                    if (info.size.width > 480) decoder.setTargetSize(480, (info.size.height * 480 / info.size.width).coerceAtLeast(1))
+                } as? android.graphics.drawable.AnimatedImageDrawable
+            }.getOrNull()
+        }
+    }
+
     private suspend fun fetch(url: String): ByteArray? {
         val uri = Uri.parse(url)
         if (uri.scheme != "https" || uri.userInfo != null || uri.host !in SERVERS) return null

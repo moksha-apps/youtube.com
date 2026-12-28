@@ -333,7 +333,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
 
+    var foreground by mutableStateOf(false)
+        private set
+
     fun visible(shown: Boolean) {
+        foreground = shown
         val now = live ?: return
         for (proof in listOf(now.main, now.playing)) {
             proof.resting = !shown || proof === now.main && now.website

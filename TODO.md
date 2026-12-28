@@ -19,6 +19,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 
 - [ ] Browse Home and open a video.
 - [ ] Refresh the feed.
+- [ ] Let a Home video with an animated thumbnail rest at center for a second. Scroll, open a menu and switch tabs to confirm playback stops. Check Wi-Fi only, data saver, reduced motion and unavailable previews.
 - [ ] Vote on a poll or open a post.
 - [ ] Add a video to the queue from the feed.
 - [ ] Save a video to Watch later.

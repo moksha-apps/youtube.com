@@ -350,8 +350,9 @@ private fun TitleRow(title: String, open: (() -> Unit)?) = Row(Modifier.fillMaxW
 
 /** The picture of a video with its length and how much was watched. */
 @Composable
-fun Thumb(video: Video, modifier: Modifier, corner: Dp = 12.dp, width: Int = 480) = Box(modifier.aspectRatio(16f / 9f)) {
+fun Thumb(video: Video, modifier: Modifier, corner: Dp = 12.dp, width: Int = 480, preview: Boolean = false) = Box(modifier.aspectRatio(16f / 9f)) {
     Picture(video.image, width, Modifier.fillMaxSize(), RoundedCornerShape(corner))
+    if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(RoundedCornerShape(corner)))
     val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
     if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp), if (video.live) Color(0xFFC2121F) else Color(0xCC000000))
     if (video.seen > 0) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 2.dp).height(3.dp).clip(CircleShape).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(accent)) }
@@ -364,12 +365,68 @@ internal fun Badge(text: String, modifier: Modifier = Modifier, back: Color = Co
 @OptIn(ExperimentalFoundationApi::class)
 internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit) = combinedClickable(onClickLabel = label, onLongClickLabel = "More", onLongClick = hold, onClick = tap)
 
+internal fun allowPreview(mode: String, unmeteredWifi: Boolean, dataSaver: Boolean, reducedMotion: Boolean): Boolean =
+    !reducedMotion && !dataSaver && (mode == "Always" || mode == "Wi-Fi only" && unmeteredWifi)
+
+@Composable
+private fun centered(desk: Desk, video: Video): Boolean {
+    val page = desk.place as? Place.Page ?: return false
+    if (page.path != "/" || LocalFrom.current?.path != "/" || desk.player.stage != Stage.HIDDEN ||
+        desk.sheet != null || !desk.app.foreground || desk.live.website || desk.app.checking ||
+        desk.live.person.privateViewing || desk.prefs.previews == "Off" || desk.prefs.dataSaver || desk.prefs.reducedMotion) return false
+    val held by desk.live.main.held.collectAsState()
+    if (held?.owner != desk.owner) return false
+    val centered by remember(page, video.key) { derivedStateOf {
+        val info = page.list.layoutInfo
+        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        !page.list.isScrollInProgress && info.visibleItemsInfo.firstOrNull {
+            middle >= it.offset.y && middle < it.offset.y + it.size.height
+        }?.key == video.key
+    } }
+    if (!centered) return false
+    val mode = desk.prefs.previews
+    var ready by remember(video.key, mode) { mutableStateOf(false) }
+    LaunchedEffect(video.key, mode) {
+        kotlinx.coroutines.delay(1_000)
+        val manager = desk.app.activity.getSystemService(android.net.ConnectivityManager::class.java)
+        val network = manager?.getNetworkCapabilities(manager.activeNetwork)
+        val wifi = network?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
+            network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+        ready = allowPreview(mode, wifi, desk.prefs.dataSaver, desk.prefs.reducedMotion)
+    }
+    return ready
+}
+
+@androidx.annotation.RequiresApi(28)
+@Composable
+private fun AnimatedPreview(url: String, modifier: Modifier) {
+    val images = LocalImages.current ?: return
+    var image by remember(url, images) { mutableStateOf<android.graphics.drawable.AnimatedImageDrawable?>(null) }
+    LaunchedEffect(url, images) { image = images.preview(url) }
+    val animated = image ?: return
+    key(animated) {
+        androidx.compose.ui.viewinterop.AndroidView(factory = { context ->
+            android.widget.ImageView(context).apply {
+                scaleType = android.widget.ImageView.ScaleType.CENTER_CROP
+                importantForAccessibility = android.view.View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                setImageDrawable(animated)
+            }
+        }, modifier = modifier)
+        DisposableEffect(animated) {
+            animated.start()
+            onDispose { animated.stop() }
+        }
+    }
+}
+
 @Composable
 fun VideoCard(desk: Desk, video: Video) {
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from) }.padding(bottom = 18.dp)) {
-        Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720)
+        val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
+            !video.upcoming && !video.unavailable && centered(desk, video)
+        Thumb(video, Modifier.fillMaxWidth().padding(horizontal = 12.dp), width = 720, preview = preview)
         Row(Modifier.padding(start = Gutter, top = 10.dp)) {
             if (video.by.avatar.isNotEmpty()) Picture(video.by.avatar, 88, Modifier.padding(end = 12.dp).size(38.dp).clip(CircleShape).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, CircleShape, "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {

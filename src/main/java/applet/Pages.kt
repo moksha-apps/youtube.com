@@ -110,6 +110,7 @@ fun SettingsScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.Settin
         for (theme in Theme.entries) Pick(theme.title, app.theme == theme) { app.theme = theme }
     }
     Group("Playback") {
+        if (android.os.Build.VERSION.SDK_INT >= 28) ChoiceLine(desk, "Muted Home previews", prefs.previews, listOf("Off", "Wi-Fi only", "Always"), "") { prefs.previews = it }
         ChoiceLine(desk, "Double-tap to seek", prefs.skip, listOf("5", "10", "15", "20", "30", "60"), " seconds") { prefs.skip = it }
         ChoiceLine(desk, "Hold speed", prefs.holdSpeed, listOf("0", "1.5", "2"), "×") { prefs.holdSpeed = it }
         ChoiceLine(desk, "Hide controls after", prefs.timeout, listOf("0", "3", "5", "10", "30"), " seconds") { prefs.timeout = it }

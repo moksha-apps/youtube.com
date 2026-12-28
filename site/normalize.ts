@@ -36,12 +36,26 @@ function acts(menu: Json): [string, string][] {
   });
 }
 
+/** Only an animated thumbnail supplied for this video can play while browsing. */
+export function previewFor(id: string, item: Json): string {
+  if (!isVideo(id) || !item) return '';
+  const animation = find(item, 'movingThumbnailRenderer')?.movingThumbnailDetails;
+  const address = picture(animation, 480);
+  if (!address) return '';
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^i[1-4]?\.ytimg\.com$/.test(url.hostname)) return '';
+    return url.pathname.startsWith('/an_webp/' + id + '/') && url.pathname.endsWith('.webp') ? url.href : '';
+  } catch { return ''; }
+}
+
 function classicVideo(it: Json): Json | null {
   if (!isVideo(it?.videoId)) return null;
   const state = overlay(it.thumbnailOverlays);
   const badge = overlay(it.badges);
   return trim({
     id: it.videoId,
+    preview: previewFor(it.videoId, it.richThumbnail),
     title: text(it.headline ?? it.title),
     image: picture(it.thumbnail, 480),
     ...byline(it.shortBylineText ?? it.longBylineText ?? it.bylineText),
@@ -83,7 +97,7 @@ function lockup(it: Json): Row | null {
     const named = facts.length > 2 || !!(who as Json).channel;
     const last = named ? facts.slice(1) : facts;
     return { key: id, kind: 'video', data: trim({
-      id, ...common, by: named ? facts[0] : '', ...who,
+      id, ...common, preview: previewFor(id, it.richThumbnail ?? thumb?.movingThumbnail), by: named ? facts[0] : '', ...who,
       avatar: picture(avatar?.avatar?.avatarViewModel?.image, 88),
       length: badges.find(badge => /^[\d:.]+$/.test(badge.text))?.text,
       views: last[0], age: last[1],
