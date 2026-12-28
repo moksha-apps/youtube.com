@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun aPollHasOneDiscussionDestinationOutsideIncognito() {
+        val choices = listOf(Choice("First", "50%", true, ""), Choice("Second", "50%", false, ""))
+        val post = Post("0", Who("Channel", "", ""), Words("Choose"), "", "", "", emptyList(),
+            choices, "2", null, "3", false, "post_A-1")
+        assertEquals(PostLink("View poll on YouTube", "/post/post_A-1"), post.discussion(false))
+        assertEquals(PostLink("View discussion on YouTube", "/post/post_A-1"), post.copy(poll = emptyList()).discussion(false))
+        assertNull(post.discussion(true))
+        assertNull(post.copy(poll = emptyList()).discussion(true))
+        assertNull(post.copy(id = "").discussion(false))
+        assertNull(post.copy(id = "../watch?v=AAAAAAAAAAA").discussion(false))
+    }
+
     @Test fun onlyPlayableRowsStartTheSecondBrowser() {
         val prompt = Remark("empty", "Search", "")
         val clips = Strip("shorts", "", "", true, listOf(ShortVideo("a", "a", "A", "", "")))

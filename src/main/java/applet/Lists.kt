@@ -196,6 +196,7 @@ private fun Entry.withShelfKey(parent: String): Entry = when (this) {
     is ShortVideo -> copy(key = "shelf $parent $key")
     is Channel -> copy(key = "shelf $parent $key")
     is Playlist -> copy(key = "shelf $parent $key")
+    is Post -> copy(key = "shelf $parent $key")
     else -> this
 }
 
@@ -558,6 +559,14 @@ fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 
     BasicText(text, modifier, TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.42f).sp), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
 }
 
+internal data class PostLink(val label: String, val path: String)
+
+// Shelves use the position as a row key. Only the post's own ID identifies the discussion.
+internal fun Post.discussion(privateViewing: Boolean): PostLink? {
+    if (privateViewing || !id.matches(Regex("[a-zA-Z0-9_-]{1,256}"))) return null
+    return PostLink(if (poll.isEmpty()) "View discussion on YouTube" else "View poll on YouTube", "/post/$id")
+}
+
 @Composable
 fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp).clip(RoundedCornerShape(16.dp)).background(card).border(1.dp, line, RoundedCornerShape(16.dp)).padding(bottom = 8.dp)) {
     Row(Modifier.clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -568,20 +577,22 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
-    if (post.poll.isNotEmpty() && !desk.live.person.privateViewing) {
-        Line(Glyph.WEB, "View poll on YouTube", "Check whether you can vote") {
-            desk.app.website("/post/${post.key.removePrefix("post ")}", "Poll")
-        }
-    }
-    for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp).border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp)) { Label(choice.text, Modifier.weight(1f), 14); if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted) }
-    if (post.poll.isNotEmpty()) Line(Glyph.WEB, "View poll on YouTube", "See voting options and discussion") {
-        desk.app.website("/post/${post.key.removePrefix("post ")}", "Poll")
+    for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+        .border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), RoundedCornerShape(6.dp))
+        Label(choice.text, Modifier.weight(1f), 14)
+        if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted)
+        if (choice.chosen) Icon(Glyph.CHECK, color = accent, size = 20.dp)
     }
     if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 14.dp), 12, muted)
     post.video?.let { VideoRow(desk, it) }
     Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Fact(Glyph.LIKE, post.likes, post.vote == "like")
-        Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { desk.app.website("/post/${post.key.removePrefix("post ")}", "Post") }) { Fact(Glyph.COMMENT, post.comments.ifEmpty { "Comments" }) }
+        if (post.comments.isNotEmpty()) Fact(Glyph.COMMENT, post.comments)
+    }
+    post.discussion(desk.live.person.privateViewing)?.let { link ->
+        Line(Glyph.WEB, link.label) { desk.app.website(link.path, link.label) }
     }
 }
 

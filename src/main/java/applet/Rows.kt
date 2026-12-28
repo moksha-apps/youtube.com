@@ -41,7 +41,7 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
 @Immutable data class Channel(override val key: String, val who: Who, val handle: String, val subscribers: String, val subscribed: Boolean) : Entry
 @Immutable data class Choice(val text: String, val share: String, val chosen: Boolean, val image: String)
 @Immutable data class Post(override val key: String, val by: Who, val body: Words, val age: String, val likes: String, val vote: String, val images: List<String>,
-                           val poll: List<Choice>, val total: String, val video: Video?, val comments: String, val members: Boolean) : Entry
+                           val poll: List<Choice>, val total: String, val video: Video?, val comments: String, val members: Boolean, val id: String) : Entry
 @Immutable data class Comment(override val key: String, val by: Who, val body: Words, val age: String, val likes: String, val vote: String, val replies: Int,
                               val owner: Boolean, val pinned: String, val hearted: Boolean, val mine: Boolean) : Entry
 /** The title of the rows that follow. */
@@ -77,7 +77,7 @@ object Read {
         "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), it.optBoolean("subscribed"))
         "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),
             it.optJSONObject("poll")?.optJSONArray("choices").objects().map { one -> Choice(one.optString("text"), one.optString("share"), one.optBoolean("chosen"), one.optString("image")) },
-            it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"))
+            it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"))
         "comment" -> Comment(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optInt("replies"),
             it.optBoolean("owner"), it.optString("pinned"), it.optBoolean("hearted"), it.optBoolean("mine"))
         "head" -> Title(key, it.optString("title"), it.optString("path"))

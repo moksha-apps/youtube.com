@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { transcriptRows, watchControls } from '../site/watch.ts';
 import { audioTracks, opened, playerControls } from '../site/player.ts';
-import { readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
+import { readPage, readWatch, readShort, searchFilters, previewFor } from '../site/normalize.ts';
 import { rowControls } from '../site/rows.ts';
 import { begin, carried, settled, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -168,4 +168,19 @@ test('Short sound links come from a single YouTube source and omit tracking para
   assert.equal(read(sound, '/source/CCCCCCCCCCC/shorts').sound, '');
   assert.equal(read('/watch?v=BBBBBBBBBBB', '/source/other/shorts').sound, '');
   assert.equal(readShort({ overlay: { reelPlayerOverlayRenderer: {} } }), null);
+});
+
+test('shelf polls retain the post ID and both text and picture choices', () => {
+  const item = { backstagePostRenderer: { postId: 'post_A-1', backstageAttachment: {
+    pollRenderer: { totalVotes: '2', choices: [
+      { text: 'First', selected: true },
+      { text: 'Second', image: { thumbnails: [{ url: 'https://example.invalid/choice', width: 160 }] } },
+    ] },
+  } } };
+  const result = readPage({ contents: { horizontalShelfViewModel: { items: [item, item] } } });
+  const posts = result.rows[0].data.items;
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].id, 'post_A-1');
+  assert.equal(posts[0].poll.choices[0].chosen, true);
+  assert.equal(posts[0].poll.choices[1].image, 'https://example.invalid/choice');
 });

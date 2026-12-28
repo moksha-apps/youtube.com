@@ -20,7 +20,7 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Browse Home and open a video.
 - [ ] Refresh the feed.
 - [ ] Let a Home video with an animated thumbnail rest at center for a second. Scroll, open a menu and switch tabs to confirm playback stops. Check Wi-Fi only, data saver, reduced motion and unavailable previews.
-- [ ] Vote on a poll or open a post.
+- [ ] Verify a poll has one link to the correct discussion on YouTube, including shelf posts. Check image choices, voting availability and Back. Incognito must hide the link.
 - [ ] Add a video to the queue from the feed.
 - [ ] Save a video to Watch later.
 - [ ] Undo recommendation feedback before dispatch and verify leaving the list cancels feedback. Check a confirmed reply on a controlled fixture.
@@ -181,6 +181,8 @@ Use the matching sections of the [product specification](SPEC.md) for scope. An 
 - [ ] Validate creator actions, live, purchases, downloads, incognito, actual notifications, limits and offline behavior before claiming coverage.
 
 ## Host checks
+
+- [x] ✅ Check shelf poll IDs, image choices and the single discussion destination. Reject invalid IDs and hide the action in Incognito.
 
 - [x] ✅ Decode all supported theme names and default an unset preference to Moksha theme.
 - [x] ✅ Check queue rotation with duplicates and invalid selections, transcript seek boundaries and daily bedtime prompts on the JVM.
