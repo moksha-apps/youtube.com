@@ -229,7 +229,7 @@ private fun CollectionTools(page: Place.Page, rows: List<Entry>, shorts: Boolean
         } else {
             BasicTextField(page.query, { page.query = it }, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp)
                 .background(surface, RoundedCornerShape(8.dp)).padding(14.dp).semantics { contentDescription = "Find in this list" },
-                singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(accent),
+                singleLine = true, textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent),
                 decorationBox = { inner -> Box { if (page.query.isEmpty()) Label("Find in this list", color = muted); inner() } })
         }
         val orders = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
@@ -327,7 +327,7 @@ private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable () -> 
 
 /** A turning arc. While a finger pulls, it follows the finger. */
 @Composable
-fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = accent, size: Dp = 28.dp) {
+fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = onSurfaceAccent, size: Dp = 28.dp) {
     val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, androidx.compose.animation.core.infiniteRepeatable(androidx.compose.animation.core.tween(900, easing = androidx.compose.animation.core.LinearEasing)), label = "spinner")
     Canvas(Modifier.size(size).semantics { contentDescription = "Loading" }) {
         val wide = 3.dp.toPx()
@@ -595,12 +595,12 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), RoundedCornerShape(12.dp)) } }
     for (choice in post.poll) Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-        .border(1.dp, if (choice.chosen) accent else line, RoundedCornerShape(10.dp)).padding(12.dp),
+        .border(1.dp, if (choice.chosen) onSurfaceAccent else line, RoundedCornerShape(10.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), RoundedCornerShape(6.dp))
         Label(choice.text, Modifier.weight(1f), 14)
         if (choice.share.isNotEmpty()) Label(choice.share, size = 13, color = muted)
-        if (choice.chosen) Icon(Glyph.CHECK, color = accent, size = 20.dp)
+        if (choice.chosen) Icon(Glyph.CHECK, color = onSurfaceAccent, size = 20.dp)
     }
     if (post.total.isNotEmpty()) Label(post.total, Modifier.padding(horizontal = 14.dp), 12, muted)
     post.video?.let { VideoRow(desk, it) }
@@ -615,7 +615,7 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
 
 @Composable
 private fun Fact(glyph: Glyph, text: String, on: Boolean = false) = Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-    Icon(glyph, color = if (on) accent else muted, size = 18.dp); Label(text, Modifier.padding(start = 6.dp), 13, muted)
+    Icon(glyph, color = if (on) onSurfaceAccent else muted, size = 18.dp); Label(text, Modifier.padding(start = 6.dp), 13, muted)
 }
 
 @Composable
@@ -636,7 +636,7 @@ fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = 
         var all by remember { mutableStateOf(open == null && !child) }
         Linked(desk, it.body, Modifier.clickable { all = !all }.padding(vertical = 3.dp), 14, if (all) Int.MAX_VALUE else 5)
         Row(Modifier.heightIn(min = if (open != null) 44.dp else 28.dp), verticalAlignment = Alignment.CenterVertically) {
-            Icon(Glyph.LIKE, color = if (it.vote == "like") accent else muted, size = 15.dp)
+            Icon(Glyph.LIKE, color = if (it.vote == "like") onSurfaceAccent else muted, size = 15.dp)
             Label(it.likes, Modifier.padding(start = 5.dp, end = 14.dp), 12, muted)
             if (it.hearted) Icon(Glyph.HEART, color = colors.error, size = 14.dp)
             if (!desk.live.guest && it.key.isNotEmpty() && commentPath(video, it.key) != null) {
@@ -711,7 +711,7 @@ private fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<
         Label(head.optString("title"), Modifier.padding(top = 14.dp), 22, weight = FontWeight.Bold)
         val by = head.optString("by")
         val maker = head.optString("handle").ifEmpty { head.optString("channel").let { if (it.isEmpty()) "" else "/channel/$it" } }
-        if (maker.isNotEmpty() && by.isNotEmpty()) Label(by, Modifier.clickable(role = Role.Button) { desk.follow(maker, by) }.padding(vertical = 6.dp), 14, accent, weight = FontWeight.Medium)
+        if (maker.isNotEmpty() && by.isNotEmpty()) Label(by, Modifier.clickable(role = Role.Button) { desk.follow(maker, by) }.padding(vertical = 6.dp), 14, onSurfaceAccent, weight = FontWeight.Medium)
         Label(listOf(if (maker.isEmpty()) by else "", head.optString("count"), head.optString("privacy").replaceFirstChar(Char::uppercase)).filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 4.dp), 13, muted)
         if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(top = 8.dp), 14, lines = 3)
         if (videos.any { !it.unavailable }) Row(Modifier.padding(top = 14.dp), Arrangement.spacedBy(10.dp)) {

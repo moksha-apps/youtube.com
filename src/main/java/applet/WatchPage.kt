@@ -114,7 +114,7 @@ private fun Head(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth(
                 if (this.value > 0) delay(1_000)
             } while (this.value > 0)
         }
-        Label(if (remaining > 0) "Starts in " + clock(remaining.toDouble()) else "Scheduled start time reached", color = accent)
+        Label(if (remaining > 0) "Starts in " + clock(remaining.toDouble()) else "Scheduled start time reached", color = onSurfaceAccent)
         if (remaining > 0 && !desk.live.person.privateViewing) {
             val start = scheduledMillis(video.id, video.startsAt)
             if (start != null) {

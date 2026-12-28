@@ -49,9 +49,9 @@ class Palette(val dark: Boolean, val paper: Color, val card: Color, val surface:
 internal val Light = Palette(false, Color(0xFFFFFFFF), Color(0xFFFFFFFF), Color(0xFFF2F2F2), Color(0xFF0F0F0F), Color(0xFF606060), Color(0xFFE5E5E5),
     Color(0xFFCC0000), Color.White, Color(0xFFCC0000), Color(0xFFFFD54A), Color(0xFF231A1D),
     Color(0xFFE5E5E5), Color(0xFFF1F1F1), Color(0xFF909090), Color(0xFFCC0000), Color(0xFFE9E9E9), Color(0x66000000))
-/** Classic Dark: the familiar YouTube near-black with a brighter red that stays legible on it. */
+/** Classic Dark: the familiar YouTube near-black. The fill red is deep enough for a white label; a brighter red (link) carries text on the dark. */
 internal val Dark = Palette(true, Color(0xFF0F0F0F), Color(0xFF1F1F1F), Color(0xFF272727), Color(0xFFFFFFFF), Color(0xFFAAAAAA), Color(0xFF303030),
-    Color(0xFFFF0000), Color.White, Color(0xFFFF5252), Color(0xFFFFD54A), Color(0xFF231A1D),
+    Color(0xFFCC0000), Color.White, Color(0xFFFF5252), Color(0xFFFFD54A), Color(0xFF231A1D),
     Color(0xFF383838), Color(0xFF272727), Color(0xFF717171), Color(0xFFFF5252), Color(0xFF272727), Color(0x99000000))
 /** Moksha's own beige, maroon, orange and yellow. */
 internal val MokshaLight = Palette(false, Color.White, Color(0xFFFBF7EF), Color(0xFFF1E8DA), Color(0xFF1E1419), Color(0xFF65585E), Color(0x1F3C1828),
@@ -72,6 +72,8 @@ internal val line: Color @Composable get() = palettes.current.line
 internal val accent: Color @Composable get() = palettes.current.accent
 internal val onAccent: Color @Composable get() = palettes.current.onAccent
 internal val link: Color @Composable get() = palettes.current.link
+/** The accent as a foreground on the page or a card. A dark page needs a brighter red than the fill that sits behind a white label. */
+internal val onSurfaceAccent: Color @Composable get() = palettes.current.let { if (it.dark) it.link else it.accent }
 
 @Composable
 fun Themed(palette: Palette, content: @Composable () -> Unit) =
@@ -151,7 +153,7 @@ enum class Tone { MAIN, SOFT, PLAIN }
 @Composable
 fun Action(text: String, modifier: Modifier = Modifier, tone: Tone = Tone.SOFT, enabled: Boolean = true, action: () -> Unit) {
     val fill by animateColorAsState(if (!enabled && tone != Tone.PLAIN) colors.disabled else when (tone) { Tone.MAIN -> accent; Tone.PLAIN -> Color.Transparent; Tone.SOFT -> surface }, Motion.quick())
-    val tint = if (!enabled) colors.onDisabled else when (tone) { Tone.MAIN -> onAccent; Tone.PLAIN -> accent; Tone.SOFT -> ink }
+    val tint = if (!enabled) colors.onDisabled else when (tone) { Tone.MAIN -> onAccent; Tone.PLAIN -> onSurfaceAccent; Tone.SOFT -> ink }
     Box(modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clip(RoundedCornerShape(14.dp)).background(fill)
         .clickable(enabled = enabled, role = Role.Button, onClick = action)
         .padding(horizontal = if (tone == Tone.PLAIN) 12.dp else 18.dp, vertical = 12.dp), contentAlignment = Alignment.Center) {

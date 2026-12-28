@@ -64,7 +64,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 Box(Modifier.weight(1f)) {
                     if (field.text.isEmpty()) Label(hint, color = muted)
                     BasicTextField(field, { field = it; place.text = it.text }, Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = hint }, singleLine = true,
-                        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(accent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
+                        textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { go(field.text) })
                 }
                 if (field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
             }
@@ -194,7 +194,7 @@ internal val QUALITIES = listOf("" to "Automatic", "hd2160" to "2160p", "hd1440"
 @Composable
 internal fun Pick(text: String, on: Boolean, detail: String = "", enabled: Boolean = true, press: () -> Unit) = Row(Modifier.fillMaxWidth().clickable(enabled = enabled, role = Role.RadioButton, onClick = press).semantics { selected = on }.heightIn(min = 50.dp).padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
     Column(Modifier.weight(1f)) { Label(text, color = if (enabled) ink else colors.onDisabled, weight = if (on) FontWeight.Bold else FontWeight.Normal); if (detail.isNotEmpty()) Label(detail, size = 13, color = muted) }
-    if (on) Icon(Glyph.CHECK, color = accent, size = 22.dp)
+    if (on) Icon(Glyph.CHECK, color = onSurfaceAccent, size = 22.dp)
 }
 
 @Composable
@@ -211,7 +211,7 @@ private fun Everyone(desk: Desk, edit: Boolean) = Group {
         Row(Modifier.fillMaxWidth().clickable(enabled = !here, role = Role.Button) { desk.sheet = null; app.switch(person) }.semantics { selected = here }.heightIn(min = 60.dp).padding(start = Gutter, end = if (edit) 4.dp else Gutter), verticalAlignment = Alignment.CenterVertically) {
             Face(person, size = 40.dp)
             Column(Modifier.weight(1f).padding(horizontal = 14.dp)) { Label(person.name.ifEmpty { "Google account" }, weight = if (here) FontWeight.Bold else FontWeight.Normal, lines = 1); Label(person.detail.ifEmpty { if (person.guest) "Without an account" else "" }, size = 13, color = muted, lines = 1) }
-            if (here) Icon(Glyph.CHECK, color = accent, size = 22.dp)
+            if (here) Icon(Glyph.CHECK, color = onSurfaceAccent, size = 22.dp)
             if (edit && !person.guest && app.people.all.size > 1) {
                 val index = app.people.all.indexOf(person)
                 IconButton(Glyph.PREVIOUS, "Move ${person.name} up", Modifier.rotate(90f), enabled = index > 0) {
@@ -478,7 +478,7 @@ private fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         BasicTextField(text, { if (it.length <= 10_000) { text = it; dirty = true; discard = false } },
             Modifier.fillMaxWidth().heightIn(min = 112.dp, max = 216.dp).background(surface, RoundedCornerShape(8.dp))
                 .padding(12.dp).semantics { contentDescription = if (reply) "Reply draft" else "Comment draft" },
-            textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans), cursorBrush = SolidColor(accent))
+            textStyle = TextStyle(color = ink, fontSize = 16.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent))
         Label(if (failed) "Could not save this draft" else "Draft kept on this phone. Paste it on YouTube and review it before posting.",
             Modifier.padding(vertical = 10.dp), 13, if (failed) colors.error else muted)
         if (discard) {

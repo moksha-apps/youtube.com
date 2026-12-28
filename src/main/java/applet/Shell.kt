@@ -27,6 +27,9 @@ import kotlinx.coroutines.delay
 import computer.nirvana.moksha.runtime.MokshaSettings
 
 internal val TopHeight = 56.dp
+/** The raised Create square and the gap it keeps above the bar below it. */
+private val FabSize = 56.dp
+private val FabLift = 16.dp
 
 @Composable
 internal fun px(value: Int): Dp = with(LocalDensity.current) { value.toDp() }
@@ -58,6 +61,8 @@ private fun BoxScope.Screens(desk: Desk) {
     val player = desk.player
     val small = player.stage == Stage.WATCH || player.stage == Stage.MINI
     val low = frame.bottom + frame.tabs
+    // The floating Create square shows over the feeds; the feed then needs room to clear it.
+    val fab = player.stage == Stage.HIDDEN && !desk.deep && !desk.live.guest && desk.place is Place.Page && desk.tab != Tab.SHORTS
     val content = @Composable {
         Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
             val place = desk.place
@@ -67,7 +72,8 @@ private fun BoxScope.Screens(desk: Desk) {
                 if (reduceMotion) EnterTransition.None togetherWith ExitTransition.None using null
                 else fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) using null
             }, label = "place") { at ->
-                val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + 12.dp)
+                val clear = if (fab && at is Place.Page) FabSize + FabLift + 12.dp else 12.dp
+                val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + clear)
                 when (at) {
                     is Place.Page -> if (desk.tab != Tab.SHORTS || at.path != "/shorts") PageScreen(desk, at, room) else Spacer(Modifier.fillMaxSize().background(Color.Black))
                     is Place.Search -> SearchScreen(desk, at, room)
@@ -90,8 +96,7 @@ private fun BoxScope.Screens(desk: Desk) {
     if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low)).graphicsLayer { alpha = ((away(player) - .4f) / .6f).coerceIn(0f, 1f); translationY = if (away(player) == 0f) size.height * 4 else 0f })
     TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height })
     // The raised Create button floats over the feeds, clear of the bar below it.
-    if (player.stage == Stage.HIDDEN && !desk.deep && !desk.live.guest && desk.place is Place.Page && desk.tab != Tab.SHORTS)
-        CreateButton(Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + 16.dp)) { desk.sheet = Sheets.Create }
+    if (fab) CreateButton(Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)) { desk.sheet = Sheets.Create }
 }
 
 /** A gold, gently raised square that opens the Create sheet. */
@@ -119,6 +124,8 @@ private fun TopBar(desk: Desk, place: Place) {
     Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
         Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 22, weight = FontWeight.Bold, lines = 1)
+        // While the player holds the lower-right corner the floating Create is hidden, so it rides here instead.
+        if (place is Place.Page && !desk.deep && !desk.live.guest && desk.player.stage != Stage.HIDDEN) IconButton(Glyph.ADD, "Create") { desk.sheet = Sheets.Create }
         if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         if (!desk.deep && desk.live.guest) BrowserSettings(desk.app)
         if (desk.live.person.privateViewing) Action("Incognito") { desk.sheet = Sheets.Private }
@@ -146,11 +153,11 @@ private fun TabBar(desk: Desk, modifier: Modifier) {
         Row(Modifier.fillMaxWidth().height(px(frame.tabs)).selectableGroup(), Arrangement.SpaceEvenly) {
             for (tab in desk.tabs) {
                 val on = tab == desk.tab
-                val tint = if (black) Color.White.copy(alpha = if (on) 1f else .65f) else if (on) accent else muted
+                val tint = if (black) Color.White.copy(alpha = if (on) 1f else .65f) else if (on) onSurfaceAccent else muted
                 Box(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }) {
                     // A slim marker along the top edge calls out the open tab.
                     if (on) Spacer(Modifier.align(Alignment.TopCenter).padding(top = 1.dp).size(32.dp, 3.dp)
-                        .background(if (black) Color.White else accent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
+                        .background(if (black) Color.White else onSurfaceAccent, RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp)))
                     Column(Modifier.align(Alignment.Center), Arrangement.Center, Alignment.CenterHorizontally) {
                         Icon(tab.glyph, color = tint)
                         Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
