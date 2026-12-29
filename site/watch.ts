@@ -27,7 +27,19 @@ export function partOf(id: string): Element | null {
 }
 
 /** The website's own filters over what is next to the open video, and what was told about that video. */
-let beside: { id: string; told: Json; filters: Json[]; /** Pressed, and its rows are not here yet. */ waits: boolean; /** Pressed without an answer that could be read, so new rows may belong to another filter. */ lost: boolean } | null = null;
+let beside: {
+  id: string;
+  told: Json;
+  filters: Json[];
+  /** The names of all of them in the website's order, with those that lead elsewhere. Only a row of buttons with just these is theirs. */
+  names: string[];
+  /** Pressed, and not known yet to be the one that is selected. */
+  waits: boolean;
+  /** What came since the press. It is shown once the website shows the filter as selected. */
+  came: { rows: Row[]; more: boolean }[];
+  /** Pressed without an answer that could be read, so new rows may belong to another filter. */
+  lost: boolean;
+} | null = null;
 const tellBeside = () => { if (beside) info(`watch:${beside.id}`, beside.filters.length ? { ...beside.told, filters: beside.filters } : beside.told); };
 
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
@@ -37,7 +49,7 @@ function opened(asked: string, data: Json) {
   if (!read) return;
   // One filter is no choice, and one that leads elsewhere is none either.
   const filters = read.related.chips.filter((one: Json) => !one.links);
-  beside = { id, told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], waits: false, lost: false };
+  beside = { id, told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), waits: false, came: [], lost: false };
   tellBeside();
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -138,8 +150,8 @@ function added(id: string, action: Json) {
   if (!page.rows.length && !page.more) return;
   const own = beside?.id === id ? beside : null;
   // Rows of another filter never join the ones on the screen. Only an answer that replaces them all shows a new filter.
-  if (!first && (own?.waits || own?.lost)) return;
-  if (first && own) own.waits = own.lost = false;
+  if (own?.waits) { if (first) own.came = []; if (first || own.came.length) own.came.push({ rows: page.rows, more: page.more }); return; }
+  if (own?.lost) return;
   accept(`related:${id}`, page.rows, page.more, !first);
 }
 
@@ -159,6 +171,22 @@ export function threadOf(commentId: string): Element | null {
   const start = plain(body?.text ?? '').slice(0, 24);
   const same = theirs.filter(thread => label(thread).includes(start));
   return same.length === 1 ? same[0]! : same.includes(all[at]!) ? all[at]! : null;
+}
+
+/** The filters of the open video in the order of its page. Null unless they are the very ones that page named. Another row of buttons with the same word is never meant. */
+function rail(id: string): HTMLElement[] | null {
+  const around = partOf(id)?.closest('ytm-single-column-watch-next-results-renderer, ytm-watch');
+  if (!around || beside?.id !== id) return null;
+  const seen = [...around.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].filter(one => !one.closest('[class*=engagement-panel]') && shownAt(one));
+  const chips = seen.filter(one => !seen.some(other => other !== one && one.contains(other)));
+  return chips.length === beside.names.length && chips.every((one, at) => plain(one.textContent ?? '') === beside!.names[at]) ? chips : null;
+}
+
+/** The names the website shows as selected. */
+function selected(chips: HTMLElement[]): string[] {
+  const marks = chips.map(one => ['aria-selected', 'aria-pressed', 'aria-checked'].map(name => one.getAttribute(name) ?? one.closest('ytm-chip-cloud-chip-renderer')?.getAttribute(name)).find(Boolean));
+  const on = marks.some(Boolean) ? marks.map(mark => mark === 'true') : chips.map(one => source(one.closest('ytm-chip-cloud-chip-renderer'))?.isSelected === true);
+  return chips.filter((_, at) => on[at]).map(one => plain(one.textContent ?? ''));
 }
 
 const buttonsIn = (root: ParentNode | null, label: RegExp) => [...root?.querySelectorAll<HTMLElement>('button') ?? []].filter(button => label.test(`${button.getAttribute('aria-label') ?? ''}`) || label.test((button.textContent ?? '').trim()));
@@ -290,20 +318,26 @@ export const watchControls = {
       const owner = ownerId();
       if (!owner) return reject(key, 'account');
       const own = beside;
-      // Only what this video's own page named, and only when one button can be meant.
-      const button = own?.id === id && partOf(id) && own.filters.filter(one => one.text === title).length === 1
-        ? only([...document.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].filter(one => plain(one.textContent ?? '') === title && !one.closest('[class*=engagement-panel]')))
-        : null;
+      const name = plain(title);
+      // Only what this video's own page named, in that page's own row, and only when one filter can be meant.
+      const button = own?.id === id && own.filters.filter(one => one.text === title).length === 1 && own.names.filter(one => one === name).length === 1
+        ? rail(id)?.[own.names.indexOf(name)] : null;
       if (!own || !button) return reject(key, 'changed');
-      const before = replies(key);
       own.waits = true;
+      own.came = [];
+      const still = () => current() === id && ownerId() === owner && beside === own;
+      const chosen = () => { const on = selected(rail(id) ?? []); return on.length === 1 && on[0] === name; };
       button.click();
-      for (let turn = 0; turn < 120 && own.waits && current() === id && ownerId() === owner; turn++) await wait(100);
-      const came = !own.waits && replies(key) > before;
+      for (let turn = 0; turn < 120 && !(own.came.length && chosen()) && still(); turn++) await wait(100);
+      const sure = own.came.length > 0 && still() && chosen();
+      const came = own.came;
       own.waits = false;
-      if (!came) own.lost = true;
+      own.came = [];
+      own.lost = !sure;
       if (ownerId() !== owner) return reject(key, 'account');
-      if (!came) return reject(key, 'changed');
+      // Whatever came is not shown under a name that the website does not confirm.
+      if (!sure) return reject(key, 'changed');
+      came.forEach((page, at) => accept(key, page.rows, page.more, at > 0));
       own.filters = own.filters.map(one => ({ ...one, on: one.text === title }));
       if (beside === own) tellBeside();
     });
