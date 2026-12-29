@@ -178,7 +178,9 @@ internal fun Desk.asks(sheet: Sheets) = when (sheet) {
 /** The short questions, each with a way out and one answer that acts. */
 @Composable
 internal fun AskOf(desk: Desk) {
-    Ask(desk.sheet?.takeIf(desk::asks), { if (desk.sheet?.let(desk::asks) == true) desk.sheet = null }) { ask ->
+    val asked = desk.sheet?.takeIf(desk::asks)
+    // A tap beside a question, or Back, is about the one that was on the screen.
+    Ask(asked, { if (asked != null && desk.sheet === asked) desk.sheet = null }) { ask ->
         // A question stays in sight for a moment after its answer. It cannot answer the next one, nor answer twice.
         fun answer(act: () -> Unit) { if (desk.sheet === ask) { desk.sheet = null; act() } }
         fun leave() = answer { }

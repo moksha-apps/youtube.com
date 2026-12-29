@@ -201,12 +201,10 @@ private fun List<Entry>.under(head: Entry): List<Entry> {
     return (getOrNull(at) as? Strip)?.items ?: if (at < 0) emptyList() else drop(at + 1).takeWhile { it is Video }
 }
 
-/** Whether all of [videos] are still there, in the same order, and can be watched as before. What came between them does not matter. */
+/** Whether these rows still begin with exactly [videos], and all of them can be watched as before. More may have come after them. */
 internal fun List<Entry>.keeps(videos: List<Video>): Boolean {
     fun Video.mark() = Triple(key, id, unavailable)
-    val asked = videos.map { it.mark() }
-    val any = asked.toSet()
-    return asked.isNotEmpty() && filterIsInstance<Video>().map { it.mark() }.filter { it in any } == asked
+    return videos.isNotEmpty() && filterIsInstance<Video>().take(videos.size).map { it.mark() } == videos.map { it.mark() }
 }
 
 /** Videos of a channel under their title, which [listed] reads anew. The rest of a long group is behind the title. */
