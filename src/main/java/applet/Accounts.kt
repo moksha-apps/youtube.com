@@ -33,29 +33,19 @@ internal fun AccountsSheet(desk: Desk) {
         }
     }
     Others(desk) { leave(); app.add() }
-    if (app.people.all.isNotEmpty() || app.people.unfinished.isNotEmpty() || app.people.older.isNotEmpty()) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
+    if (app.people.all.isNotEmpty() || app.people.leftover) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
     if (!desk.live.person.privateViewing) Line(Glyph.HIDE, "Turn on Incognito") { desk.sheet = Sheets.Private }
     Label("Each account keeps its own sign-in, drafts and settings inside the YouTube applet.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
-/** What comes after the accounts: a new one, and the profiles that are not accounts. */
+/** What comes after the accounts: a new one, and the one sign-in that did not end. */
 @Composable
 private fun Others(desk: Desk, add: () -> Unit) {
     val people = desk.app.people
-    if (people.unread) Label("The accounts saved on this phone could not be read. They were left as they are, and no account can be added until they can be read again.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
-    else if (people.unfinished.isEmpty()) Line(Glyph.ADD, "Add another account", press = add)
-    // Google's page was open for it, so it may hold a sign-in. Only the person can say that it may go.
-    for (one in people.unfinished) Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before. Choose to go on or remove it") { desk.sheet = Sheets.PersonMenu(one) }
-    for (one in people.older) when (one.past) {
-        Past.REMOVED -> Line(Glyph.LEAVE, "Finish removing an account", "You removed it before. Its sign-in may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
-        Past.PRIVATE -> Line(Glyph.HIDE, "Clear an Incognito session", "Its browser data may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
-        Past.UNSURE -> Line(Glyph.PERSON, "Profile from an earlier version", "It may be an account you removed, so it does not open again") { desk.sheet = Sheets.PersonMenu(one.person) }
-        Past.BEGUN -> Line(Glyph.PERSON, "Sign-in from an earlier version", "Google's page never opened in it. Choose to go on or remove it") { desk.sheet = Sheets.PersonMenu(one.person) }
-    }
+    if (people.unread) Label("${App.UNREAD} until they can be read again.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
+    else Line(Glyph.ADD, "Add another account", press = add)
+    people.unfinished?.let { one -> Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before") { desk.sheet = Sheets.PersonMenu(one) } }
 }
-
-/** What an earlier build said about this profile. Null for an account and for a sign-in of this one. */
-internal fun Desk.past(person: Person): Past? = app.people.older.find { it.person.handle == person.handle }?.past
 
 private fun Person.about() = detail.ifEmpty { if (guest) "Without an account" else "" }
 
@@ -121,6 +111,11 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
             })
     } }
     Others(desk, app::add)
+    if (app.people.leftover) {
+        var told by remember { mutableStateOf(false) }
+        Line(Glyph.INFO, "Saved data we can't match to an account") { told = !told }
+        if (told) Label("It is left as it is and can't be opened here. Android's settings for this app can clear all of its data, with every account.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
+    }
     Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
@@ -131,22 +126,18 @@ internal fun PersonMenu(desk: Desk, asked: Person) {
     val app = desk.app
     val here = person.handle == desk.live.person.handle
     fun leave() { desk.sheet = null }
-    val past = desk.past(person)
-    if (past == Past.UNSURE) {
-        SheetTitle("Profile from an earlier version", "It may be an account you removed. It does not open again.")
-        Line(Glyph.ADD, "Sign in with Google", "Starts anew. Nothing of the old profile is used") { leave(); app.add() }
-        Line(Glyph.LEAVE, "Remove from this phone", tint = colors.error) { desk.sheet = Sheets.Forget(person) }
+    if (app.people.unfinished?.handle == person.handle) {
+        SheetTitle("Unfinished sign-in", "Whoever began it goes on with it. If Google already signed them in, their account opens.")
+        Line(Glyph.CHECK, "Continue the sign-in") { leave(); app.resume(person) }
         return
     }
     SheetTitle(person.title, person.detail)
-    if (app.people.unfinished.any { it.handle == person.handle }) Line(Glyph.CHECK, "Continue the sign-in") { leave(); app.resume(person) }
-    else if (past != null) { if (past == Past.BEGUN) Line(Glyph.CHECK, "Continue the sign-in") { leave(); app.resume(person) } }
-    else if (!here) Line(Glyph.CHECK, "Use this channel") { leave(); app.switch(person) }
+    if (!here) Line(Glyph.CHECK, "Use this channel") { leave(); app.switch(person) }
     else {
         Line(Glyph.BELL, "Notifications") { leave(); desk.open(Place.Page(NOTICES, "Notifications")) }
         Line(Glyph.SWAP, "Switch channel", "Opens the original page") { leave(); desk.visit(Destination.SWITCH) }
         Line(Glyph.STATS, "YouTube Studio", "Opens the original page") { leave(); desk.visit(Destination.STUDIO) }
         Line(Glyph.OPEN, "Google Account", "Opens the original page") { leave(); desk.visit(Destination.GOOGLE) }
     }
-    Line(Glyph.LEAVE, "Remove from this phone", tint = colors.error) { desk.sheet = Sheets.Forget(person) }
+    if (app.removable(person)) Line(Glyph.LEAVE, "Remove from this phone", tint = colors.error) { desk.sheet = Sheets.Forget(person) }
 }

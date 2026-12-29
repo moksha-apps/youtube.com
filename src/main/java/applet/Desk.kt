@@ -95,8 +95,18 @@ internal fun recentQueries(values: List<String>): List<String> = values.asSequen
     .map { it.replace('\n', ' ').replace('\r', ' ').trim() }
     .filter(String::isNotEmpty).distinct().take(20).toList()
 
+/** A setting of another kind than expected counts as not set, so that it can't stop the app from opening. */
+internal class Lenient(private val from: SharedPreferences) : SharedPreferences by from {
+    private fun <T> read(start: T, from: () -> T): T = try { from() } catch (_: ClassCastException) { start }
+    override fun getString(name: String, start: String?) = read(start) { from.getString(name, start) }
+    override fun getBoolean(name: String, start: Boolean) = read(start) { from.getBoolean(name, start) }
+    override fun getInt(name: String, start: Int) = read(start) { from.getInt(name, start) }
+    override fun getLong(name: String, start: Long) = read(start) { from.getLong(name, start) }
+}
+
 /** The choices of one account on this phone. */
-class Prefs(private val store: SharedPreferences, private val vault: Vault) {
+class Prefs(from: SharedPreferences, private val vault: Vault) {
+    private val store = Lenient(from)
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
         private val state = mutableStateOf(store.getBoolean(name, start))
         override var value: Boolean
@@ -189,7 +199,9 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var saverPreviews by flag("saverPreviews", true)
     var saverAsks by flag("saverAsks", false)
     var rate by word("rate", "1")
-    private val kept: String? = store.getString("past", null).let { kept -> if (kept.isNullOrEmpty()) "" else runCatching { vault.unlock(kept) }.getOrNull()?.takeIf(String::isNotBlank) }
+    /** Empty when there is nothing. Null when something is there that does not open, which must not be written over. */
+    private fun sealed(name: String): String? = when (val kept = store.all[name]) { null, "" -> ""; is String -> runCatching { vault.unlock(kept) }.getOrNull(); else -> null }
+    private val kept: String? = sealed("past").let { if (store.all["past"].let { raw -> raw == null || raw == "" }) "" else it?.takeIf(String::isNotBlank) }
     /** The searches are there but could not be opened. New ones then last until the applet closes. Only clearing them all replaces those. */
     var unread by mutableStateOf(kept == null)
         private set
@@ -206,7 +218,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     fun visited(channel: String) = visits[channel] ?: store.getLong("seen ${digest(channel)}", since)
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; store.edit().putLong("seen ${digest(channel)}", it).apply() } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
-    fun draft(key: String): String? = store.getString(key, null).let { kept -> if (kept.isNullOrEmpty()) "" else runCatching { vault.unlock(kept) }.getOrNull() }
+    fun draft(key: String): String? = sealed(key)
     /** Waits for the disk, so it runs away from the screen. False when the text is not kept. */
     suspend fun saveDraft(key: String, text: String): Boolean = withContext(Dispatchers.IO) { runCatching {
         val edit = store.edit()
@@ -223,7 +235,7 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
      */
     suspend fun sent(effect: String, write: Submission): Boolean = withContext(Dispatchers.IO) { synchronized(store) {
         val name = place(effect)
-        store.getString(name, null).let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
+        store.all[name].let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
     } }
     /** Every write that is not settled yet. */
     fun unsettled(): List<Submission> = store.all.entries.filter { it.key.startsWith("write ") }.mapNotNull { (it.value as? String)?.split(' ', limit = 6)?.takeIf { it.size == 6 } }

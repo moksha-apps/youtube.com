@@ -30,6 +30,16 @@ fun Cover(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.unread) App.UNREAD else "Choose an account or watch as a guest. Nothing opens before that." }) {
+                Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
+                Accounts(app)
+                if (!app.people.unread) Action("Sign in") { app.add() }
+            }
+            is State.Found -> Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown unless you open it.") {
+                Accounts(app)
+                if (!app.people.unread) Action("Sign in") { app.add() }
+                Action("Open that account") { app.allow(state) }
+            }
             is State.Opening -> Waiting(app, state.person)
             is State.SigningIn -> Middle("Sign in with Google",
                 if (state.refused) "The sign-in page did not open. Try again or check Moksha Settings."
@@ -72,12 +82,16 @@ private fun Middle(title: String, detail: String, art: Art = Art.ARCH, actions: 
 
 @Composable
 internal fun Others(app: App, person: Person) {
-    val before = app.before.takeIf { app.attempt.adding && app.attempt.person.handle == person.handle && it.handle != person.handle }
+    val before = app.before.takeIf { app.attempt.adding && app.attempt.person.handle == person.handle && it?.handle != person.handle }
     // Nobody is proven here, so no account is named.
     when {
-        person.privateViewing -> Action("Leave Incognito", small = true) { app.switch(app.people.current) }
+        person.privateViewing -> Action("Leave Incognito", small = true) { app.leavePrivate() }
         before != null -> Action("Go back", small = true) { app.switch(before) }
         !person.guest -> Action("Use as guest", small = true) { app.switch(Person.GUEST) }
-        else -> app.people.all.let { all -> all.take(4).forEachIndexed { at, one -> Action(if (all.size == 1) "Use your account" else "Use account ${at + 1}", small = true) { app.switch(one) } } }
+        else -> Accounts(app)
     }
 }
+
+/** The accounts of this phone by their place in the list, since nobody is proven here. */
+@Composable
+private fun Accounts(app: App) = app.people.all.let { all -> all.forEachIndexed { at, one -> Action(if (all.size == 1) "Use your account" else "Use account ${at + 1}", small = true) { app.switch(one) } } }

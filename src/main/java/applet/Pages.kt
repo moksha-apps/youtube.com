@@ -39,7 +39,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         Sheets.Create -> CreatorOptions(desk, create = true)
         Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {
-            SheetTitle("Watch in Incognito", "Use a new signed-out profile. Searches and plays stay out of your account history. YouTube and your network can still see activity. Its browser data stays on this phone until you clear it. The app reminds you the next time it starts.")
+            SheetTitle("Watch in Incognito", "Use a new signed-out profile. Searches and plays stay out of your account history. YouTube and your network can still see activity. Its browser data stays on this phone.")
             Line(Glyph.PERSON, "Start Incognito") { close(); desk.app.privateViewing() }
             Line(null, "Cancel") { close() }
         }

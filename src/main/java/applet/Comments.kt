@@ -203,16 +203,17 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     }
     val scope = rememberCoroutineScope()
     val it = remember(draft.video, draft.parent) { desk.drafts.of(draft.video, draft.parent) }
+    var discard by remember(it) { mutableStateOf(false) }
     if (it.shut) {
-        SheetTitle("This draft could not be opened", if (it.failed) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
+        if (discard) SheetTitle("Discard this draft?", "Nobody has read what it says. Discarding it can't be undone.")
+        else SheetTitle("This draft could not be opened", if (it.failed) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
         return Row(Modifier.padding(Gutter, 10.dp), Arrangement.spacedBy(8.dp)) {
-            Action("Try again", tone = Tone.MAIN) { it.again() }
-            Action("Discard draft", tone = Tone.DANGER) { scope.launch { it.discard() } }
+            Action(if (discard) "Keep it" else "Try again", tone = Tone.MAIN) { if (discard) discard = false else it.again() }
+            Action("Discard draft", tone = Tone.DANGER) { if (discard) { discard = false; scope.launch { it.discard() } } else discard = true }
         }
     }
     val text = it.text
     val failed = it.failed
-    var discard by remember(it) { mutableStateOf(false) }
     val reply = draft.parent.isNotEmpty()
     var long by remember(it) { mutableStateOf(false) }
     fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }

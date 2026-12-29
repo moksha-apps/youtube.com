@@ -179,15 +179,10 @@ internal fun AskOf(desk: Desk) {
     fun leave() { desk.sheet = null }
     Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
         when (ask) {
-            is Sheets.Forget -> when (desk.past(ask.person)) {
-                Past.REMOVED -> Question("Finish removing this account?", "What is left of its sign-in, lists, drafts and settings leaves this phone now. Nothing changes at Google.", "Not now", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
-                Past.PRIVATE -> Question("Clear this Incognito session?", "What is left of it leaves this phone now.", "Not now", ::leave, "Clear", true) { leave(); desk.app.remove(ask.person) }
-                Past.UNSURE, Past.BEGUN -> Question("Remove this profile?", "Its sign-in, if it has one, and its lists, drafts and settings leave this phone. Nothing changes at Google.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
-                null -> Question("Remove ${desk.named(ask.person).title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
-            }
+            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
-            Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. After the app has started again, you can clear its browser data under Accounts.", "Stay", ::leave, "Turn off") { leave(); desk.app.switch(desk.app.people.current) }
+            Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { leave(); desk.app.leavePrivate() }
             is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { leave(); ask.play() }
             Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
             Sheets.Bedtime -> Question("Time for bed?", "It's past the bedtime you set. Playback is paused.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
