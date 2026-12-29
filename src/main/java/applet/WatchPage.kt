@@ -47,17 +47,19 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     }
     // Not every video is everybody's. Whether this one is cannot be told, so all of it waits for the account.
     val hidden = !desk.following
-    val lost = value == null && player.now.id == player.id && player.now.state == "failed"
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Night.page))
         Spacer(Modifier.fillMaxWidth().height(px(rest.height)).background(Color.Black))
         if (player.advert) Spacer(Modifier.height(px(frame.beside)))
         PlayerStuck(desk)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
-            if (lost) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Blank("This video isn't available", "It may be private, removed or blocked where you are.", Art.STRATA) {
+            if (player.untold) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                val why = Refusal(player)
+                val known = why.ended || why.age || why.members
+                Blank(if (known) why.title else "This video isn't available", if (known) why.detail else "It may be private, removed or blocked where you are.", Art.STRATA) {
                     Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
-                    Action("Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
+                    if (!known) Action("Try again") { player.again() }
+                    Action(if (why.age) "Continue on YouTube" else if (why.members) "See membership" else "Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
                 }
             } else Veil(hidden, lines = true) { Box(Modifier.fillMaxSize().inert(player.panel != Panel.NONE), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
                 item("title") { Head(desk, value) }

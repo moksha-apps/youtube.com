@@ -292,7 +292,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
             if (finished) Finished(desk, Modifier.then(fade))
             player.countdown?.let { left -> Countdown(desk, player, left) }
-            if (waits) Trouble(desk, Modifier.then(fade))
+            if (waits && !player.untold) Trouble(desk, Modifier.then(fade))
             if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
                 .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
         }
@@ -358,25 +358,29 @@ private fun BoxScope.Jumped(ahead: Boolean, seconds: Int, at: Long) {
     }
 }
 
-/** Why there is no picture, said on the left as the page does, and what can be done about it. */
-@Composable
-private fun Trouble(desk: Desk, modifier: Modifier) {
-    val player = desk.player
-    val now = player.now
-    val said = player.problem.ifEmpty { now.error }
-    val site = { desk.app.website(player.path, player.title) }
-    val ended = now.broadcast?.status == "ended"
-    // Only the words of the website tell these apart.
+/** Why a video does not play. Only the words of the website tell its age limit and its members apart. */
+internal class Refusal(player: Player) {
+    val said = player.problem.ifEmpty { player.now.error }
+    val ended = player.now.broadcast?.status == "ended"
     val age = said.contains("age", true) && (said.contains("confirm", true) || said.contains("restrict", true)) || said.contains("inappropriate", true)
     val members = said.contains("member", true) && player.problem.isEmpty()
-    val (title, detail) = when {
+    private val words = when {
         ended -> "This stream has ended" to "A replay may appear on the channel later."
         age -> "This video may not suit some viewers" to "YouTube asks for proof of age on its own page."
         members -> "For members of ${player.by.ifEmpty { "this channel" }}" to "Join the channel to watch this video."
         player.problem.isNotEmpty() -> said to ""
         else -> "This video cannot be played" to said
     }
-    Over(title, detail, modifier) {
+    val title = words.first
+    val detail = words.second
+}
+
+/** Why there is no picture, said on the left as the page does, and what can be done about it. */
+@Composable
+private fun Trouble(desk: Desk, modifier: Modifier) {
+    val player = desk.player
+    val site = { desk.app.website(player.path, player.title) }
+    with(Refusal(player)) { Over(title, detail, modifier) {
         when {
             ended -> Unit
             age -> Action("Continue on YouTube", tone = Tone.NIGHT, action = site)
@@ -389,11 +393,10 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
                     if (said == OVER && player.offered != null) Action("Play next", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.skip() }
                     Action(if (said == OVER) "Watch again" else "Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
                 }
-                // Without a page below, that says what is wrong and leads to the website by itself.
-                if (player.about.value != null || player.problem.isNotEmpty()) Action("Original page", tone = Tone.NIGHT, action = site)
+                Action("Original page", tone = Tone.NIGHT, action = site)
             }
         }
-    }
+    } }
 }
 
 @Composable

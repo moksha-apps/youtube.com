@@ -86,7 +86,7 @@ private fun AllSettings(desk: Desk) {
             OriginalLine(desk, Destination.SETTINGS, Glyph.LOCK, "Privacy")
             OriginalLine(desk, Destination.CONNECTED, Glyph.LINK)
             OriginalLine(desk, Destination.BILLING, Glyph.CARD, "Billing and payments")
-            OriginalLine(desk, Destination.FAMILY, Glyph.PEOPLE, "Family Center")
+            OriginalLine(desk, Destination.FAMILY, Glyph.PEOPLE)
         }
     }
     Group("This phone") {
