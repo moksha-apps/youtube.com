@@ -25,11 +25,15 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
 /** The window in pixels, and what the system draws over it. */
-@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0) {
+@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0, val fontScale: Float = 1f) {
     val phone get() = min(width, height) < 600 * density
     val wide get() = width > height
     val tabs get() = (56 * density).roundToInt()
+    /** The picture of the small bar. */
     val mini get() = (60 * density).roundToInt()
+    /** Large text has no room beside that picture, so the title stands above it. */
+    val title get() = if (fontScale >= LARGE) (58 * density).roundToInt() else 0
+    val bar get() = mini + title
 }
 @Immutable data class Box4(val x: Float, val y: Float, val width: Int, val height: Int)
 @Immutable data class Move(val rest: Box4, val scale: Float, val x: Float, val y: Float)
@@ -72,7 +76,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
         val bars = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0)
+        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0, resources.configuration.fontScale)
     }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); measured() }
 
@@ -261,7 +265,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             val end = min(frame.mini / rest.height.coerceAtLeast(1).toFloat(), frame.mini * 16f / 9f / rest.width.coerceAtLeast(1))
             val low = (frame.height - frame.bottom - frame.tabs - frame.mini).toFloat()
             val scale = 1f + (end - 1f) * t
-            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else player.dropped.value * frame.mini)
+            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else player.dropped.value * frame.bar)
         }
     }
 }

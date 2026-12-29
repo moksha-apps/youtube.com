@@ -302,15 +302,15 @@ internal fun LiveChat(desk: Desk, close: () -> Unit) = Column(Modifier.fillMaxSi
     val player = desk.player
     val value = player.about.value
     Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 11.dp)) {
-        Label(value?.optString("title").orEmpty().ifEmpty { player.title }, size = 17, color = colors.title, weight = FontWeight.Bold, lines = 2)
+        Label(value?.optString("title").orEmpty().ifEmpty { player.title }, size = 17, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
         val facts = listOf(value?.optString("views").orEmpty(), value?.optString("age").orEmpty()).filter(String::isNotEmpty).joinToString(" · ")
-        if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 3.dp), 13, muted, lines = 1)
+        if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 3.dp), 13, muted, lines = roomy(1))
     }
     Divider()
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp).padding(end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         val name = VIEWS.find { it.first == chat.view }?.second ?: "Live chat"
         Row(Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Choose what the chat shows") { desk.sheet = Sheets.Chat }.heightIn(min = 48.dp).padding(horizontal = Gutter), Arrangement.spacedBy(5.dp), Alignment.CenterVertically) {
-            Label(name, Modifier.semantics { heading() }, 15, colors.title, FontWeight.Bold, 1)
+            Label(name, Modifier.semantics { heading() }, 15, colors.title, FontWeight.Bold, roomy(1))
             Icon(Glyph.DOWN, color = muted, size = 16.dp)
         }
         Spacer(Modifier.weight(1f))

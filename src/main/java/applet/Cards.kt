@@ -148,11 +148,24 @@ fun VideoCard(desk: Desk, video: Video) {
             Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
                 Label(video.title, size = 15, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
-                Label(video.line(), Modifier.padding(top = 3.dp), 13, muted, lines = 2)
+                Label(video.line(), Modifier.padding(top = 3.dp), 13, muted, lines = roomy(2))
                 if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = roomy(1))
             }
             More(video.title, menu)
         }
+    }
+}
+
+/** Words beside a picture, with something to press at the end. Large text goes below the picture, over the whole width. */
+@Composable
+internal fun Beside(modifier: Modifier, picture: @Composable () -> Unit, end: @Composable () -> Unit, middle: Boolean = false, words: @Composable ColumnScope.() -> Unit) {
+    if (large) Column(modifier) {
+        Row(Modifier.fillMaxWidth()) { picture(); Spacer(Modifier.weight(1f)); end() }
+        Column(Modifier.fillMaxWidth().padding(end = Gutter, top = 8.dp), content = words)
+    } else Row(modifier, verticalAlignment = if (middle) Alignment.CenterVertically else Alignment.Top) {
+        picture()
+        Column(Modifier.weight(1f).padding(start = 12.dp), content = words)
+        end()
     }
 }
 
@@ -162,21 +175,18 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
     val spot = remember { Spotting() }
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Row(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 8.dp, bottom = 8.dp)) {
-        Thumb(video, Modifier.width(150.dp), width = 384, spot = spot)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+    Beside(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 8.dp, bottom = 8.dp),
+        { Thumb(video, Modifier.width(150.dp), width = 384, spot = spot) }, { if (end != null) end() else More(video.title, menu) }) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
             if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12.5f, muted, lines = roomy(1))
             if (video.facts.isNotEmpty()) Label(video.facts, size = 12.5f, color = muted, lines = roomy(1))
-        }
-        if (end != null) end() else More(video.title, menu)
     }
 }
 
 @Composable
 fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Column(modifier.clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
     Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
-    Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
+    Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
     if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
 }
 
@@ -202,21 +212,17 @@ private fun Playlist.facts(): List<String> {
 @Composable
 internal fun PlaylistCard(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.show(list) }.padding(bottom = 16.dp)) {
     Cover(list, Modifier.fillMaxWidth(), 720, RectangleShape)
-    Label(list.title, Modifier.padding(horizontal = Gutter).padding(top = 12.dp), 15, colors.title, FontWeight.Bold, 2)
-    Label(list.facts().joinToString(" · "), Modifier.padding(horizontal = Gutter).padding(top = 3.dp), 13, muted, lines = 2)
+    Label(list.title, Modifier.padding(horizontal = Gutter).padding(top = 12.dp), 15, colors.title, FontWeight.Bold, roomy(2))
+    Label(list.facts().joinToString(" · "), Modifier.padding(horizontal = Gutter).padding(top = 3.dp), 13, muted, lines = roomy(2))
 }
 
 @Composable
 fun PlaylistRow(desk: Desk, list: Playlist) = Column(Modifier.fillMaxWidth()) {
     val open = LocalFrom.current?.path.orEmpty()
     val menu = { desk.sheet = Sheets.ListMenu(list, list.privacy.ifEmpty { if (open.startsWith("/feed/")) "" else "public" }) }
-    Row(Modifier.fillMaxWidth().pressing("Open", menu) { desk.show(list) }.padding(start = Gutter, top = 11.dp, bottom = 11.dp), verticalAlignment = Alignment.CenterVertically) {
-        Cover(list, Modifier.width(96.dp), 384)
-        Column(Modifier.weight(1f).padding(start = 12.dp)) {
+    Beside(Modifier.fillMaxWidth().pressing("Open", menu) { desk.show(list) }.padding(start = Gutter, top = 11.dp, bottom = 11.dp), { Cover(list, Modifier.width(96.dp), 384) }, { More(list.title, menu) }, true) {
             Label(list.title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = roomy(2))
             Label(list.facts().joinToString(" · "), Modifier.padding(top = 2.dp), 13.5f, muted, lines = roomy(2))
-        }
-        More(list.title, menu)
     }
     Divider()
 }
@@ -255,13 +261,13 @@ internal fun StripRow(desk: Desk, strip: Strip, more: String = "See all") = Colu
                 is ShortVideo -> ShortCard(desk, one, Modifier.width(150.dp))
                 is Video -> { val spot = remember { Spotting() }; Column(Modifier.width(200.dp).pressing("Play", { desk.sheet = Sheets.VideoMenu(one, from) }) { desk.play(one, from, spot.now()) }) {
                     Thumb(one, Modifier.fillMaxWidth(), width = 480, spot = spot)
-                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
-                    Label(one.line(), Modifier.padding(top = 2.dp), 12, muted, lines = 1)
+                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
+                    Label(one.line(), Modifier.padding(top = 2.dp), 12, muted, lines = roomy(1))
                 } }
                 is Playlist -> Column(Modifier.width(180.dp).clickable(role = Role.Button) { desk.show(one) }) {
                     Cover(one, Modifier.fillMaxWidth(), 384)
-                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, 2)
-                    one.facts().firstOrNull()?.let { Label(it, size = 12, color = muted, lines = 1) }
+                    Label(one.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
+                    one.facts().firstOrNull()?.let { Label(it, size = 12, color = muted, lines = roomy(1)) }
                 }
                 is Channel -> ChannelTile(one.who) { desk.follow(one.who.path, one.who.name) }
                 is Post -> Box(Modifier.width(300.dp)) { PostCard(desk, one) }
@@ -273,12 +279,12 @@ internal fun StripRow(desk: Desk, strip: Strip, more: String = "See all") = Colu
 
 /** A channel as a square with its name below, and a point when it has something new. */
 @Composable
-internal fun ChannelTile(who: Who, fresh: Boolean = false, press: () -> Unit) = Column(Modifier.width(76.dp).clip(Corner).clickable(role = Role.Button, onClick = press).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+internal fun ChannelTile(who: Who, fresh: Boolean = false, press: () -> Unit) = Column(Modifier.width(if (large) 132.dp else 76.dp).clip(Corner).clickable(role = Role.Button, onClick = press).padding(vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     Box {
         Avatar(who.avatar, who.name, 50.dp)
         if (fresh) Box(Modifier.align(Alignment.TopEnd).offset(5.dp, (-5).dp).size(14.dp).background(paper, CircleShape).semantics { contentDescription = "New videos" }, Alignment.Center) { Fresh(Modifier.size(10.dp)) }
     }
-    Label(who.name, Modifier.padding(top = 6.dp).padding(horizontal = 3.dp), 11.5f, colors.body, lines = 1)
+    Label(who.name, Modifier.padding(top = 6.dp).padding(horizontal = 3.dp), 11.5f, colors.body, lines = roomy(1), align = androidx.compose.ui.text.style.TextAlign.Center)
 }
 
 /** One notification. A new one lies on a warmer ground, and its words and time stand out. */
@@ -290,8 +296,9 @@ private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().
         Column(Modifier.weight(1f)) {
             Label(alert.text, size = 15, color = colors.title, weight = if (alert.fresh) FontWeight.Bold else FontWeight.Normal, lines = roomy(4))
             if (alert.age.isNotEmpty()) Label(alert.age, Modifier.padding(top = 3.dp), 13, if (alert.fresh) colors.error else muted, lines = 1)
+            if (large && alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.padding(top = 8.dp).size(150.dp, 84.dp), Corner)
         }
-        if (alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.size(86.dp, 48.dp), Corner)
+        if (!large && alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.size(86.dp, 48.dp), Corner)
         IconButton(Glyph.MORE, "Options for ${alert.text}", color = muted, size = 20.dp) { desk.sheet = Sheets.AlertMenu(alert) }
     }
     Divider()

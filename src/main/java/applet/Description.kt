@@ -38,8 +38,8 @@ internal fun Facts(value: JSONObject?, modifier: Modifier) {
     val facts = remember(value) { listOf("likes" to "Likes", "views" to "Views", "date" to "Published").mapNotNull { (key, name) -> value?.optString(key)?.takeIf(String::isNotEmpty)?.let { splitFact(it, name) } } }
     if (facts.isNotEmpty()) Row(Modifier.fillMaxWidth().then(modifier)) {
         for ((big, small) in facts) Column(Modifier.weight(1f).semantics(mergeDescendants = true) {}, horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(big, size = 16, color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(small, size = 12, color = muted, lines = 1)
+            Label(big, size = 16, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
+            Label(small, size = 12, color = muted, lines = roomy(1))
         }
     } else Spacer(Modifier.height(14.dp))
 }
@@ -68,7 +68,7 @@ internal fun ColumnScope.AboutSheet(desk: Desk) {
             items(chapters) { one ->
                 Column(Modifier.width(134.dp).clip(Corner).clickable(role = Role.Button) { player.seek(one.optDouble("at")) }) {
                     Picture(one.optString("image"), 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), Corner)
-                    Label(one.optString("title"), Modifier.padding(top = 7.dp), 13.5f, colors.title, FontWeight.Bold, 1)
+                    Label(one.optString("title"), Modifier.padding(top = 7.dp), 13.5f, colors.title, FontWeight.Bold, roomy(1))
                     Label(one.optString("time"), size = 12, color = colors.error)
                 }
             }

@@ -325,7 +325,7 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
 private fun Over(title: String, detail: String, modifier: Modifier = Modifier, eyebrow: String = "", actions: @Composable RowScope.() -> Unit) =
     Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = 20.dp, end = 20.dp, top = 28.dp), Arrangement.Center) {
         if (eyebrow.isNotEmpty()) Label(eyebrow, Modifier.padding(bottom = 6.dp), 13, Night.mark, FontWeight.Bold)
-        Label(title, size = 17, color = Night.ink, weight = FontWeight.Bold, lines = 2)
+        Label(title, size = 17, color = Night.ink, weight = FontWeight.Bold, lines = roomy(2))
         if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 4.dp), 13.5f, Night.muted, lines = 2)
         Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), content = actions)
     }

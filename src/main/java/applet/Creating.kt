@@ -12,7 +12,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -90,9 +89,9 @@ private fun Desk.finish(place: Place.Make) {
 internal fun RowScope.MakeActions(desk: Desk, place: Place.Make) {
     if (!desk.proven || desk.making(place).let { it.shut || !it.ready || it.going }) return
     val further = !place.post && !place.audience
-    // Beside large text the whole name leaves no room for the title.
-    val name = if (further) "Next" else if (LocalDensity.current.fontScale >= 1.5f) "Open" else "Open YouTube"
-    Action(name, Modifier.padding(horizontal = 8.dp), Tone.MAIN, small = true) { if (further) place.audience = true else desk.finish(place) }
+    // Beside large text the whole name leaves no room for the title, so it stands below the page's words then.
+    if (!further && large) return
+    Action(if (further) "Next" else "Open YouTube", Modifier.padding(horizontal = 8.dp), Tone.MAIN, small = true) { if (further) place.audience = true else desk.finish(place) }
 }
 
 @Composable
@@ -118,6 +117,7 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
             Pick("It includes altered or generated scenes", it["altered"] == "yes") { it["altered"] = "yes" }
         }
         Label("$kept Open YouTube copies the ${if (place.short) "caption" else "title and the description"}. You choose the video there and set these answers again, because YouTube does not take them from here.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
+        if (large) Action("Open YouTube", Modifier.fillMaxWidth().padding(horizontal = Gutter), Tone.MAIN) { desk.finish(place) }
         return@Paper
     }
     @Composable fun words(name: String, title: String, hint: String, most: Int, lines: Int, trail: @Composable RowScope.() -> Unit = {}) = Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp)) {
@@ -162,6 +162,7 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
     }
     Label(kept + if (place.post) " Open YouTube copies the text. You paste and post it there, and a post is visible to everyone." else " You choose the video itself on YouTube, and set these choices again there.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
     if (it.failed) Action("Try to save again", Modifier.padding(horizontal = Gutter)) { it.save() }
+    if (place.post && large) Action("Open YouTube", Modifier.fillMaxWidth().padding(horizontal = Gutter), Tone.MAIN) { desk.finish(place) }
 } }
 
 /** A poll or a quiz in a post. YouTube takes every choice in a field of its own, so each can be copied by itself. */

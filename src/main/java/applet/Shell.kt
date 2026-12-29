@@ -62,7 +62,7 @@ private fun BoxScope.Screens(desk: Desk) {
     val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
     // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
-        Travel(desk, low + if (small) frame.mini else 0)
+        Travel(desk, low + if (small) frame.bar else 0)
     }
     if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere) { WatchPage(desk, Modifier.inert(!player.spread || covering(player, frame)).graphicsLayer {
         // The page stays under the picture on every way it takes.
@@ -71,7 +71,7 @@ private fun BoxScope.Screens(desk: Desk) {
     }) }
     // The Create square rests above the bars and rises with the small player.
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
-        val lift = animateFloatAsState(if (small) frame.mini.toFloat() else 0f, Motion.quick(), label = "lift")
+        val lift = animateFloatAsState(if (small) frame.bar.toFloat() else 0f, Motion.quick(), label = "lift")
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
     }

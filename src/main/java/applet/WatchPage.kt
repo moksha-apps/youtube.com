@@ -114,18 +114,20 @@ private fun Head(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth(
     .padding(start = Gutter, end = Gutter, top = 13.dp, bottom = 8.dp)) {
     val player = desk.player
     val title = value?.optString("title").orEmpty().ifEmpty { player.title }
-    if (title.isEmpty()) Loading { Bone(.95f, size = 18); Bone(.6f, size = 18) } else Label(title, Modifier.semantics { heading() }, 18, colors.title, FontWeight.Bold, 3)
+    if (title.isEmpty()) Loading { Bone(.95f, size = 18); Bone(.6f, size = 18) } else Label(title, Modifier.semantics { heading() }, 18, colors.title, FontWeight.Bold, roomy(3))
     val facts = if (value == null) player.seed?.facts.orEmpty() else listOf(value.optString("views"), value.optString("age")).filter(String::isNotEmpty).joinToString(" · ")
     Row(Modifier.padding(top = 5.dp)) {
-        Label(facts.ifEmpty { " " }, Modifier.weight(1f, false), 13, muted, lines = 1)
+        Label(facts.ifEmpty { " " }, Modifier.weight(1f, false), 13, muted, lines = roomy(1))
         if (value != null) Label("more", Modifier.padding(start = if (facts.isEmpty()) 0.dp else 6.dp), 13, link, FontWeight.Bold, 1)
     }
 }
 
 @Composable
-private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp).heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun Owner(desk: Desk, value: JSONObject?) = Column(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 6.dp)) {
     val told = value?.optJSONObject("owner")
     val who = told?.let(Read::owner) ?: desk.player.seed?.by ?: Who(desk.player.by, "", "")
+    val follow: @Composable (Modifier) -> Unit = { if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, desk.follows(told, desk.provenHere), value.optLong("at"), it, name = who.name) }
+    Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), verticalAlignment = Alignment.CenterVertically) {
     Row(Modifier.weight(1f).clip(Corner).clickable(enabled = who.path.isNotEmpty(), role = Role.Button) { desk.follow(who.path, who.name) }, verticalAlignment = Alignment.CenterVertically) {
         if (who.name.isNotEmpty() || who.avatar.isNotEmpty()) Avatar(who.avatar, who.name, 40.dp)
         Column(Modifier.padding(horizontal = 12.dp)) {
@@ -134,7 +136,9 @@ private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().
             if (count.isNotEmpty()) Label(count, size = 12.5f, color = muted, lines = roomy(1))
         }
     }
-    if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, desk.follows(told, desk.provenHere), value.optLong("at"), name = who.name)
+    if (!large) follow(Modifier)
+    }
+    if (large) follow(Modifier.fillMaxWidth().padding(top = 8.dp))
 }
 
 @Composable
@@ -209,5 +213,5 @@ private fun TalkCard(name: String, count: String, remark: String, press: () -> U
             Label(name, size = 14, color = colors.title, weight = FontWeight.Bold)
             if (count.isNotEmpty()) Label(count, Modifier.padding(start = 6.dp), 14, muted)
         }
-        if (remark.isNotEmpty()) Label(remark, Modifier.padding(top = 6.dp), 14, colors.body, lines = 2)
+        if (remark.isNotEmpty()) Label(remark, Modifier.padding(top = 6.dp), 14, colors.body, lines = roomy(2))
     }

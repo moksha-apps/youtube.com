@@ -45,8 +45,8 @@ internal fun PageBar(title: String, detail: String = "", back: (() -> Unit)? = n
         Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(start = if (back != null) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (back != null) IconButton(Glyph.BACK, "Back", color = tint, action = back)
             Column(Modifier.weight(1f).then(touch).padding(horizontal = if (back != null) 4.dp else 0.dp)) {
-                if (title.isNotEmpty()) Label(title, Modifier.semantics { heading() }, if (back != null) 18 else 24, tint, FontWeight.Bold, 1, spacing = if (back != null) androidx.compose.ui.unit.TextUnit.Unspecified else TITLE)
-                if (detail.isNotEmpty()) Label(detail, size = 12.5f, color = if (night) Night.muted else muted, lines = 1)
+                if (title.isNotEmpty()) Label(title, Modifier.semantics { heading() }, if (back != null) held(18f, 1.5f) else held(24f, 1.15f), tint, FontWeight.Bold, roomy(1), spacing = if (back != null) androidx.compose.ui.unit.TextUnit.Unspecified else TITLE)
+                if (detail.isNotEmpty()) Label(detail, size = 12.5f, color = if (night) Night.muted else muted, lines = roomy(1))
             }
             actions()
         }
@@ -259,25 +259,26 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
     val mark = onSurfaceAccent
     val rail = line
     // The touch area stays where it is while the bar in it moves, so a finger is measured from one place.
-    Box(modifier.fillMaxWidth().height(px(frame.mini)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier)) { Row(Modifier.fillMaxSize().inert(!player.docked).graphicsLayer(move).background(surface).drawWithContent {
+    Box(modifier.fillMaxWidth().height(px(frame.bar)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier)) { Column(Modifier.fillMaxSize().inert(!player.docked).graphicsLayer(move).background(surface).drawWithContent {
         drawContent()
         drawRect(rail, size = size.copy(height = 1.dp.toPx()))
         if (!now.live && now.duration > 0) drawRect(mark, size = Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
-    }.semantics { onClick("Open the video") { player.unfold(); true } }, verticalAlignment = Alignment.CenterVertically) {
-        // The picture itself lies above this.
-        Spacer(Modifier.width(px(frame.mini * 16 / 9)))
-        // With large text one short line says too little of the title, so it takes the line of the channel as well.
+    }.semantics { onClick("Open the video") { player.unfold(); true } }) {
         val title = (left?.title ?: player.title).ifEmpty { "Video" }
         val press = left?.let { if (it.ran) Act.PAUSE else Act.PLAY } ?: player.control.press
         val control = player.control
         val by = if (press == Act.CANCEL) "Preparing…" else left?.by ?: player.by
-        if (LocalDensity.current.fontScale >= 1.5f) Label(if (press == Act.CANCEL) "$by $title" else title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = listOf(title, by).filter(String::isNotEmpty).joinToString(", ") }, held(14f), colors.title, FontWeight.Bold, lines = 2)
-        else Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
+        if (frame.title > 0) Label(title, Modifier.fillMaxWidth().height(px(frame.title)).padding(start = 12.dp, end = 12.dp, top = 7.dp), held(14f), colors.title, FontWeight.Bold, 2)
+        Row(Modifier.fillMaxWidth().height(px(frame.mini)), verticalAlignment = Alignment.CenterVertically) {
+        // The picture itself lies above this.
+        Spacer(Modifier.width(px(frame.mini * 16 / 9)))
+        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            if (frame.title == 0) Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
             Label(by, size = held(12f), color = muted, lines = 1)
         }
         Box(Modifier.size(44.dp).clip(Corner).clickable(role = Role.Button) { player.act(control) }.semantics { contentDescription = press.said(); if (press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) { PressMark(press, colors.title, 22.dp) }
         IconButton(Glyph.CLOSE, "Close the video", room = 44.dp) { player.dismiss() }
+        }
     } }
 }
 
@@ -291,7 +292,7 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
     LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
     // What it tells about the account goes with the account, even while it fades out.
     if (last?.open == false && !desk.proven) return
-    val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
+    val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.bar else 0
     // Over a full screen it stays clear of the time and the bar to seek with.
     val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp
     AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + lift), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quickOut())) {

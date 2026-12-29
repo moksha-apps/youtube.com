@@ -169,9 +169,13 @@ fun Label(text: String, modifier: Modifier = Modifier, size: Float, color: Color
         fontFamily = family, letterSpacing = spacing))
 }
 
-/** How many lines a row gives its text. Large text gets twice as many, so that a name is still a name. */
+/** Text as large as this leaves no room beside a picture, so rows put it below and grow. */
+internal val LARGE = 1.5f
+internal val large @Composable get() = LocalDensity.current.fontScale >= LARGE
+
+/** How many lines a row gives its text. Large text gets all it needs, because a title cut short says nothing. */
 @Composable
-internal fun roomy(lines: Int) = if (LocalDensity.current.fontScale >= 1.5f) lines * 2 else lines
+internal fun roomy(lines: Int) = if (large) Int.MAX_VALUE else lines
 
 /** The size of text in a bar that keeps its height. It grows with the phone's setting only while it still fits. */
 @Composable

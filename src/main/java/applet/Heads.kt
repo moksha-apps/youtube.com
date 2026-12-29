@@ -19,7 +19,7 @@ internal fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWid
     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (person.detail.startsWith("@")) desk.open(Place.Page("/${person.detail}", person.name)) else desk.visit(Destination.CHANNEL) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(person, size = 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
-            Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, 1)
+            Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, roomy(1))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Label(listOf(person.detail, "View channel").filter(String::isNotEmpty).joinToString(" · "), Modifier.weight(1f, false), 13.5f, muted, lines = roomy(1))
                 Icon(Glyph.FORWARD, color = muted, size = 14.dp)
@@ -70,11 +70,11 @@ internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List
 private fun SoundHead(desk: Desk, head: JSONObject) = Row(Modifier.fillMaxWidth().padding(Gutter), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Picture(head.optString("image"), 480, Modifier.size(96.dp), Corner)
     Column(Modifier.weight(1f)) {
-        Label(head.optString("title"), Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, 3)
+        Label(head.optString("title"), Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, roomy(3))
         val by = head.optString("by")
         val maker = head.optString("handle").ifEmpty { by.takeIf { it.matches(Regex("@[^/?#\\s]+")) }?.let { "/$it" }.orEmpty() }
-        if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = 1)
-        Label(head.optString("count"), size = 13, color = muted, lines = 1)
+        if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = roomy(1))
+        Label(head.optString("count"), size = 13, color = muted, lines = roomy(1))
     }
 }
 
@@ -89,8 +89,8 @@ private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: L
     Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 10.dp), Arrangement.spacedBy(16.dp)) {
         if (image.isNotEmpty()) Picture(image, 480, Modifier.size(128.dp), Corner)
         Column(Modifier.weight(1f)) {
-            Label(head.optString("title"), Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, 4)
-            if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = 1)
+            Label(head.optString("title"), Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, roomy(4))
+            if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = roomy(1))
             Label(listOf(head.optString("privacy").replaceFirstChar(Char::uppercase), head.optString("count")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted)
         }
     }
@@ -126,7 +126,7 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
     Row(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(head.optString("avatar"), name, 66.dp, Modifier.padding(end = 13.dp), people = desk.owns(head))
         Column(Modifier.weight(1f)) {
-            Label(name, Modifier.semantics { heading() }, 21, colors.title, FontWeight.Bold, 2)
+            Label(name, Modifier.semantics { heading() }, 21, colors.title, FontWeight.Bold, roomy(2))
             val facts = listOf(head.optString("handle")) + head.optJSONArray("lines").words()
             Label(facts.filter(String::isNotEmpty).joinToString(" · "), Modifier.padding(top = 3.dp), 13, muted, lines = roomy(2))
         }
@@ -136,7 +136,7 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
     if (words.isNotEmpty() || links.isNotEmpty()) Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = "About this channel") { desk.sheet = Sheets.ChannelAbout(head) }.padding(horizontal = Gutter, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f)) {
             if (words.isNotEmpty()) Label(words, size = 14, color = colors.body, lines = if (links.isEmpty()) 2 else 1)
-            if (links.isNotEmpty()) Label(links, size = 14, color = colors.body, lines = 1)
+            if (links.isNotEmpty()) Label(links, size = 14, color = colors.body, lines = roomy(1))
         }
         Icon(Glyph.FORWARD, Modifier.padding(start = 12.dp), muted, 16.dp)
     }
@@ -148,7 +148,7 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
         Action("Manage videos", Modifier.weight(1f)) { if (desk.hasDraft(false) || desk.hasDraft(true)) desk.sheet = Sheets.Studio else desk.visit(Destination.VIDEOS) }
         Action("Edit channel", Modifier.weight(1f)) { desk.visit(Destination.CUSTOMIZE) }
     } else if (follows || head.optBoolean("join")) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-        if (follows) Follow(desk, channel, desk.follows(head, desk.proven), head.optLong("at"), Modifier.weight(1f), page.path, name)
+        if (follows) Follow(desk, channel, desk.follows(head, desk.proven), head.optLong("at"), Modifier.weight(if (large) 1.7f else 1f), page.path, name)
         if (head.optBoolean("join")) Action("Join", Modifier.weight(1f)) { desk.app.website(page.path, "Membership") }
     }
 }

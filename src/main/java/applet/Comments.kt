@@ -228,7 +228,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     } }
     Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(desk.face, size = 28.dp)
-        Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = 1)
+        Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = roomy(1))
     }
     Column(Modifier.padding(horizontal = Gutter)) {
         val focus = remember { FocusRequester() }

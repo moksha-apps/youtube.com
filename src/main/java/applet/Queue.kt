@@ -118,15 +118,15 @@ internal fun QueueSheet(desk: Desk) {
 
 @Composable
 private fun QueueRow(video: Video, detail: String, modifier: Modifier, grip: @Composable () -> Unit, tap: (() -> Unit)?, end: @Composable () -> Unit = {}) =
-    Row(modifier.fillMaxWidth().clickable(enabled = tap != null, onClickLabel = "Play", role = Role.Button) { tap?.invoke() }.padding(top = 6.dp, bottom = 6.dp, end = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+    Beside(modifier.fillMaxWidth().clickable(enabled = tap != null, onClickLabel = "Play", role = Role.Button) { tap?.invoke() }.padding(top = 6.dp, bottom = 6.dp, end = 2.dp), {
         Box(Modifier.width(48.dp), Alignment.Center) { grip() }
         Thumb(video, Modifier.width(116.dp), width = 256)
-        Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
-            if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 2.dp), 12.5f, muted, lines = roomy(1))
-            if (detail.isNotEmpty()) Label(detail, size = 12.5f, color = muted, lines = roomy(1))
-        }
-        end()
+    }, end, true) {
+        // Below the picture the words start where the picture does.
+        val inset = Modifier.padding(start = if (large) 48.dp else 0.dp)
+        Label(video.title.ifEmpty { "Unavailable video" }, inset, 14, colors.title, FontWeight.Bold, roomy(2))
+        if (video.by.name.isNotEmpty()) Label(video.by.name, inset.padding(top = 2.dp), 12.5f, muted, lines = roomy(1))
+        if (detail.isNotEmpty()) Label(detail, inset, 12.5f, muted, lines = roomy(1))
     }
 
 /** The queue in one line on the page of the open video. */
@@ -135,7 +135,7 @@ internal fun QueueCard(desk: Desk) = Row(Modifier.fillMaxWidth().padding(horizon
     .clickable(role = Role.Button) { desk.sheet = Sheets.Queue }.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
     Icon(Glyph.QUEUE, color = muted, size = 20.dp)
     Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-        Label("Next: ${desk.player.next()?.title.orEmpty()}", size = 14, color = colors.title, weight = FontWeight.Bold, lines = 1)
+        Label("Next: ${desk.player.next()?.title.orEmpty()}", size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
         Label("Your queue · ${desk.player.queue.size}", size = 12.5f, color = muted, lines = 1)
     }
     Icon(Glyph.FORWARD, color = muted, size = 18.dp)
@@ -156,7 +156,7 @@ internal fun PlaylistBlock(desk: Desk) {
         Divider()
         Row(Modifier.fillMaxWidth().clickable(role = Role.Button, onClickLabel = if (open) "Close" else "Open") { open = !open }.padding(start = Gutter, end = 4.dp).heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Label(list.optString("title").ifEmpty { "Playlist" }, size = 16, color = colors.title, weight = FontWeight.Bold, lines = 1)
+                Label(list.optString("title").ifEmpty { "Playlist" }, size = 16, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
                 Label(if (at >= 0) "${at + 1} of ${items.size}" else "${items.size} videos", size = 13, color = muted)
             }
             IconButton(Glyph.SHUFFLE, "Shuffle what is left", size = 20.dp, enabled = at in 0 until items.lastIndex - 1) {
