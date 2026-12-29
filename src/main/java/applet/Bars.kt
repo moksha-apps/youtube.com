@@ -226,13 +226,13 @@ internal fun Modifier.miniTouch(player: Player): Modifier {
         var moved = 0f
         detectVerticalDragGestures(
             onDragStart = { moved = 0f; speed.resetTracking() },
-            onDragCancel = { player.rest(); scope.launch { player.dropped.animateTo(0f, Motion.settle()) } },
+            onDragCancel = { player.rest(); player.stays() },
             onDragEnd = {
                 val y = speed.calculateVelocity().y
                 when {
                     moved < 0 && (y < -600 || y < 300 && moved < -way * .25f) -> player.unfold(y / way)
                     moved > 0 && (y > 600 || y > -300 && moved > size.height * .5f) -> player.dismiss()
-                    else -> { player.rest(y / way); scope.launch { player.dropped.animateTo(0f, Motion.settle()) } }
+                    else -> { player.rest(y / way); player.stays() }
                 }
             }) { change, by ->
             change.consume()
@@ -248,10 +248,12 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
     val frame = LocalFrame.current
     val player = desk.player
     val now = player.now
+    // A bar on its way out is only a picture.
+    val left = player.parting.takeIf { player.stage == Stage.HIDDEN }
     val mark = onSurfaceAccent
     val rail = line
     // The touch area stays where it is while the bar in it moves, so a finger is measured from one place.
-    Box(modifier.fillMaxWidth().height(px(frame.mini)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier)) { Row(Modifier.fillMaxSize().graphicsLayer(move).background(surface).drawWithContent {
+    Box(modifier.fillMaxWidth().height(px(frame.mini)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier).inert(left != null)) { Row(Modifier.fillMaxSize().graphicsLayer(move).background(surface).drawWithContent {
         drawContent()
         drawRect(rail, size = size.copy(height = 1.dp.toPx()))
         if (!now.live && now.duration > 0) drawRect(mark, size = Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
@@ -259,10 +261,11 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         // The picture itself lies above this.
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label(player.title.ifEmpty { "Video" }, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(player.by, size = held(12f), color = muted, lines = 1)
+            Label((left?.title ?: player.title).ifEmpty { "Video" }, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(left?.by ?: player.by, size = held(12f), color = muted, lines = 1)
         }
-        IconButton(if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", room = 44.dp) { player.toggle() }
+        val ran = left?.ran ?: (now.playing || now.busy)
+        IconButton(if (ran) Glyph.PAUSE else Glyph.PLAY, if (ran) "Pause" else "Play", room = 44.dp) { player.toggle() }
         IconButton(Glyph.CLOSE, "Close the video", room = 44.dp) { player.dismiss() }
     } }
 }

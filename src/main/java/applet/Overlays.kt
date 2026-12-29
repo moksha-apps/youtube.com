@@ -14,6 +14,8 @@ import androidx.compose.ui.draw.*
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
@@ -26,6 +28,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // What opens over a page: a sheet for choices and a question in the middle.
+
+/** What is only a picture on its way out. It keeps its look, and takes no touch, no key and nothing from a screen reader. */
+@Composable
+internal fun Modifier.inert(on: Boolean): Modifier = if (!on) this else
+    onPreviewKeyEvent { true }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }.clearAndSetSemantics { }
 
 /** Where something that opens and closes is. The last value stays on screen until it is out of sight. */
 private class Opening<T : Any> {
@@ -55,11 +62,11 @@ private fun <T : Any> opening(value: T?): Opening<T> {
 
 /** A window of its own, without a dim or a movement from Android. */
 @Composable
-private fun Over(leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
-    Dialog(leave, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+    Dialog({ if (!ending) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect { window?.setDimAmount(0f); window?.setWindowAnimations(0) }
-        Box(Modifier.fillMaxSize(), content = content)
+        Box(Modifier.fillMaxSize().inert(ending), content = content)
     }
 
 @Composable
@@ -77,10 +84,10 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
     val dismiss by rememberUpdatedState(close)
     val leave by rememberUpdatedState(back)
     val wanted by rememberUpdatedState(value)
-    Over({ leave() }) {
+    Over(value == null, { leave() }) {
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
-        fun drag(by: Float) { if (height > 0) scope.launch { open.snapTo((open.value - by / height).coerceIn(0f, 1f)) } }
+        fun drag(by: Float) { if (height > 0 && wanted != null) scope.launch { open.snapTo((open.value - by / height).coerceIn(0f, 1f)) } }
         suspend fun release(speed: Float) {
             if (wanted == null) return
             if (speed > 900f || open.value < .7f && speed > -300f) {
@@ -141,7 +148,7 @@ fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope
     val state = opening(value)
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
-    Over({ dismiss() }) {
+    Over(value == null, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
         Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .95f + part * .05f; scaleY = scaleX }

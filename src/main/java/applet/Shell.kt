@@ -49,7 +49,7 @@ fun Shell(app: App) {
 internal fun covering(player: Player, frame: Frame) = player.stage == Stage.SHORTS || Stand.filling(player, frame)
 
 /** 1 when the video's page is away, 0 when it fills the window. Read it only while drawing. */
-private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> 1f }
+private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> if (player.parting != null) player.folded.value else 1f }
 
 @Composable
 private fun BoxScope.Screens(desk: Desk) {
@@ -76,7 +76,7 @@ private fun BoxScope.Screens(desk: Desk) {
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }) { desk.sheet = Sheets.Create }
     }
-    if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+    if (small || player.parting != null && desk.following) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
         alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
         translationY = if (away(player) == 0f) size.height * 4 else player.dropped.value * size.height
     }

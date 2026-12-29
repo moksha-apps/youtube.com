@@ -37,7 +37,8 @@ fun Controls(app: App) {
     val frame = LocalFrame.current
     // The window gives its whole size to what is directly in it, and touches beside the picture belong to the page.
     Box(Modifier.fillMaxSize()) { when (player.stage) {
-        Stage.HIDDEN -> Unit
+        // The small bar's picture on its way out. The page that played has let go of the video already.
+        Stage.HIDDEN -> player.parting?.takeIf { player.pictured }?.let { left -> val rest = Stand.place(player, frame); Box(Modifier.size(px(rest.width), px(rest.height)).placed(player, frame).background(Color.Black)) { Picture(left.image, 720, Modifier.fillMaxSize(), bed = Color.Transparent) } }
         Stage.MINI, Stage.WATCH -> {
             Poster(player, frame)
             if (player.stage == Stage.WATCH) WatchControls(desk, frame)
@@ -49,15 +50,18 @@ fun Controls(app: App) {
     }
 }
 
+/** Where the picture is on its way between its place, the small bar and out of sight. */
+private fun Modifier.placed(player: Player, frame: Frame) = graphicsLayer {
+    val at = Stand.move(player, frame)
+    transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y; alpha = 1f - player.dropped.value
+}
+
 /** The still picture of the video, over the player until it has one of its own. */
 @Composable
 private fun Poster(player: Player, frame: Frame) {
     AnimatedVisibility(!player.shown || player.veiled, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
         val rest = Stand.place(player, frame)
-        Box(Modifier.size(px(rest.width), px(rest.height)).graphicsLayer {
-            val at = Stand.move(player, frame)
-            transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y; alpha = 1f - player.dropped.value
-        }.background(Color.Black)) {
+        Box(Modifier.size(px(rest.width), px(rest.height)).placed(player, frame).background(Color.Black)) {
             // The thumbnail that was tapped is already here, and the sharper picture comes over it.
             // Without proof of the account it stays black, since the picture may be one that only this account can see.
             if (player.pictured) {
