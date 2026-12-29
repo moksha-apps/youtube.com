@@ -21,9 +21,13 @@ internal object Stores {
     private val sound = HashSet<String>()
     /** Where Android reads the copy of a spare. It is gone again when the answer is there. */
     private const val TRIAL = "trial"
+    /** Whether that copy is known to be gone. An applet that was stopped in the middle can have left one. */
+    private var clear = false
+    private fun clear(context: Context) = context.deleteSharedPreferences(TRIAL).also { clear = it }
 
     /** [Unreadable] when something was there before that can't be read now, and [Fixed] when it can only be read. */
     @Synchronized fun open(context: Context, name: String): SharedPreferences {
+        if (!clear) clear(context)
         if (name in sound) return context.getSharedPreferences(name, Context.MODE_PRIVATE)
         return try { read(context, name) } catch (_: Exception) { null }?.also { if (it !is Fixed) sound += name } ?: Unreadable
     }
@@ -31,9 +35,8 @@ internal object Stores {
     /** Only for a removal that the person asked for. A change that is still on its way would put the file back, so it goes first. */
     fun erase(context: Context, name: String): Boolean {
         if (synchronized(this) { sound.remove(name) }) runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().commit() }
-        // An applet that was stopped in the middle can have left a copy of it.
-        synchronized(this) { context.deleteSharedPreferences(TRIAL) }
-        return context.deleteSharedPreferences(name)
+        val clean = synchronized(this) { clear || clear(context) }
+        return context.deleteSharedPreferences(name) && clean
     }
 
     private fun read(context: Context, name: String): SharedPreferences? {
@@ -57,11 +60,11 @@ internal object Stores {
     }
 
     /** Whether Android itself reads all of [held] in a copy of the [spare]. The two real files are not touched for that. */
-    private fun taken(context: Context, spare: File, held: Map<String, Any?>): Boolean = try {
-        context.deleteSharedPreferences(TRIAL)
-        spare.copyTo(File(spare.parentFile, "$TRIAL.xml"), overwrite = true)
+    private fun taken(context: Context, spare: File, held: Map<String, Any?>): Boolean = clear && try {
+        clear = false
+        spare.copyTo(File(spare.parentFile, "$TRIAL.xml"))
         context.getSharedPreferences(TRIAL, Context.MODE_PRIVATE).all == held
-    } catch (_: Exception) { false } finally { context.deleteSharedPreferences(TRIAL) }
+    } catch (_: Exception) { false } finally { clear(context) }
 
     /**
      * Everything in the file. Null when any of it is not what Android writes there: another kind of value, a name used
