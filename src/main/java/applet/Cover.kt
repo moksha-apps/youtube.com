@@ -8,7 +8,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
-import computer.nirvana.moksha.runtime.MokshaSettings
 import kotlinx.coroutines.delay
 
 /** How long the first page may take before the wait is explained. */
@@ -86,7 +85,7 @@ private fun ColumnScope.Waiting(app: App, person: Person) {
 }
 
 @Composable
-private fun BrowserSettings(app: App) = IconButton(Glyph.SETTINGS, "Moksha Settings") { MokshaSettings.show(app.activity) }
+private fun BrowserSettings(app: App) = IconButton(Glyph.SETTINGS, "Moksha Settings") { app.mokshaSettings() }
 
 @Composable
 private fun Middle(title: String, detail: String, art: Art = Art.ARCH, actions: @Composable RowScope.() -> Unit) =

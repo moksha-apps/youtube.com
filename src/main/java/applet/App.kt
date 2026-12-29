@@ -383,8 +383,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val proof = desk?.live?.main?.now
         val video = player?.id
         val shown = desk?.showing
+        val covered = checking
         fun same() = this.desk === desk && desk?.place === place && desk?.live?.main?.now == proof && player?.id == video &&
-            desk?.showing === shown && !checking && foreground && still()
+            desk?.showing === shown && checking == covered && foreground && still()
         val own = scope.launch(start = CoroutineStart.LAZY) {
             val silent = withTimeoutOrNull(5_000) {
                 player?.settle()
@@ -397,6 +398,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         own.invokeOnCompletion { if (exiting === own) exiting = null }
         own.start()
     }
+    /** Moksha's own settings are a window over everything too. A button of [from] opens them only while that is still what is open. */
+    internal fun mokshaSettings(from: Desk? = desk) = leaves({ desk === from }) { MokshaSettings.show(activity) }
     /** Ends what is open while its session stays. The button that stops its sound outlives it, until the browser confirms silence or ends the page. */
     private fun retire(now: Live) {
         val player = desk?.player
@@ -836,7 +839,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             if (!opened && desk === source) {
                 if (!silent) tell(LOUD, open = true)
                 else if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
-                else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { MokshaSettings.show(activity) }
+                else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { mokshaSettings(source) }
             }
         }
     }

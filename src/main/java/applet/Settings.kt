@@ -19,7 +19,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import computer.nirvana.moksha.runtime.MokshaSettings
 import java.net.URLEncoder
 import java.time.LocalDate
 import java.time.LocalTime
@@ -280,7 +279,7 @@ private fun HelpSettings(desk: Desk) {
     Line(Glyph.HELP, "YouTube Help", "Opens in your browser") { desk.app.browse("https://support.google.com/youtube/") }
     if (!desk.live.guest) Line(Glyph.CHAT, "Send feedback", "Opens YouTube's account page. Look for Send feedback in its menu.") { desk.visit(Destination.FEEDBACK) }
     Line(Glyph.OPEN, "Show the original page", if (desk.live.guest) "youtube.com" else "youtube.com, with your sign-in") { desk.app.website("/", "YouTube") }
-    Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(desk.app.activity) }
+    Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { desk.app.mokshaSettings(desk) }
 }
 
 @Composable
