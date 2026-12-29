@@ -96,6 +96,12 @@ private fun DrawScope.bone(at: Offset, room: Size, tint: Color, part: Float) {
 internal fun Desk.personal(place: Place.Page, head: JSONObject?): Boolean = !live.guest && (place.path == "/" || place.path.startsWith("/feed/") || place.kept ||
     place.isList && (head == null || head.optBoolean("editable") || !canSharePlaylist(head.optString("id"), head.optString("privacy"), head.optBoolean("keepable"))))
 
+/**
+ * Whether these rows of a post's own page may be the account's alone: its words, pictures and answers are then for
+ * members. While the post itself has not come, nobody can tell, and that counts the same.
+ */
+internal fun Desk.reserved(page: Place.Page, rows: List<Entry>?): Boolean = page.isPost && !live.guest && !rows.isNullOrEmpty() && rows.firstOrNull { it is Post }.let { it !is Post || !it.open }
+
 /** How the account rates it: "like", "dislike" or "none". Null when that is not known now. */
 internal fun Desk.vote(told: JSONObject?): String? = if (live.guest) "none" else if (!provenHere) null else when (told?.optString("like")) {
     "LIKE" -> "like"; "DISLIKE" -> "dislike"; "INDIFFERENT" -> "none"; else -> null

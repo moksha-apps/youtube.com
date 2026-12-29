@@ -73,13 +73,14 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
-        val hidden = !desk.proven && desk.personal(page, info.value?.optJSONObject("head"))
+        // The rows on the screen can be older than the list, and either may be private.
+        val hidden = !desk.proven && (desk.personal(page, info.value?.optJSONObject("head")) || desk.reserved(page, list.rows) || desk.reserved(page, page.laid?.rows))
         // Shapes tell nothing about anybody, so they stay as they are until there is something to hide.
         val shapes = list.rows.isEmpty() && page.awaits(list) && page.path != "/feed/library" && info.value.plain
         Veil(hidden && !shapes && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
             Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
         }
-        if (page.isPost && list.known && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
+        if (page.isPost && list.known && !hidden && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
             Divider()
             Action("Add a comment", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) { if (desk.live.guest) desk.app.add() else desk.app.website(page.path, "Add a comment") }
         }

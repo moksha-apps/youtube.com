@@ -149,7 +149,8 @@ function post(it: Json): Row | null {
     poll: poll ? trim({ total: text(poll.totalVotes), choices: (poll.choices ?? []).map((choice: Json) => trim({ text: text(choice.text), share: text(choice.votePercentage), chosen: choice.selected, image: picture(choice.image, 320) })) }) : null,
     video: video ? classicVideo(video) : null,
     comments: text(find(it.actionButtons, 'replyButton')?.buttonRenderer?.text),
-    members: !!it.sponsorsOnlyBadge,
+    // Said on purpose, so that a post nobody could tell is not taken for one that everybody may read.
+    members: !!it.sponsorsOnlyBadge, open: !it.sponsorsOnlyBadge,
   }) };
 }
 

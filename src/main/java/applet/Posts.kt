@@ -40,8 +40,12 @@ internal fun Post.discussion(privateViewing: Boolean): PostLink? {
     return PostLink(if (poll.isEmpty()) "View discussion on YouTube" else "View poll on YouTube", "/post/$id")
 }
 
+/** What only members may read shows while the account is proven, like everything else that is the account's. */
 @Composable
-fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner).padding(bottom = 6.dp)) {
+fun PostCard(desk: Desk, post: Post) = Veil(!post.open && !desk.live.guest && !LocalProven.current, Modifier.fillMaxWidth()) { PostBody(desk, post) }
+
+@Composable
+private fun PostBody(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner).padding(bottom = 6.dp)) {
     val discussion = post.discussion(desk.live.person.privateViewing)
     val open = { discussion?.let { desk.app.website(it.path, it.label) } ?: Unit }
     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
