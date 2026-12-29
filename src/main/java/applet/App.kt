@@ -288,7 +288,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun files(handle: String): Boolean {
         // When nobody can say which channels there were, something may be left. What is known goes all the same.
         val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null
-        val kept = (owners(handle) + traced(handle)).flatMap { 
+        val kept = (owners(handle) + traced(handle)).flatMap {
             // An earlier change may still be on its way to the disk, and would put the file back.
             runCatching { activity.getSharedPreferences(settings(it, handle), Context.MODE_PRIVATE).edit().commit() }
             listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
