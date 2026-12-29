@@ -78,7 +78,7 @@ function opened(asked: string, data: Json) {
   const main = data.contents?.singleColumnWatchNextResults;
   const marks = marksOf(main);
   const filters = read.related.chips.filter((one: Json) => !one.links && (one.on || marks.has(plain(one.text))));
-  beside = { id, rail: crypto.randomUUID(), owner: ownerId(), told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), marks, ends: new Set(endsOf(main)), past: new Set(), used: new Set(), waits: false, came: [], mark: '', lost: false };
+  beside = { id, rail: crypto.randomUUID(), owner: ownerId(), told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), marks, ends: new Set(read.related.ends), past: new Set(), used: new Set(), waits: false, came: [], mark: '', lost: false };
   tellBeside();
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -158,7 +158,8 @@ function added(id: string, action: Json, mark: string) {
   const part = first ?? action.appendContinuationItemsAction;
   if (!part) return;
   const target = String(part.targetId ?? '');
-  const items: Json[] = part.continuationItems ?? [];
+  const given = Array.isArray(part.continuationItems);
+  const items: Json[] = given ? part.continuationItems : [];
   const head = items.map(item => item.commentsHeaderRenderer).find(Boolean);
   if (head) info(`comments:${id}`, trim({
     count: text(head.countText) || text(head.commentsCount), mine: find(head.createRenderer, 'authorThumbnail') ? true : undefined,
@@ -180,9 +181,9 @@ function added(id: string, action: Json, mark: string) {
     return accept(`comments:${id}`, page.rows, page.more, !fresh, endsOf(items));
   }
   const own = beside?.id === id ? beside : null;
-  // Nothing at all is the end of this list only when it names the list and answers what the list asks for next. Anything else without rows says nothing about it.
+  // An empty batch is the end of this list only when it names the list and answers what the list asks for next. One without any batch, or with rows that can't be read, says nothing about it.
   const over = !page.rows.length && !page.more;
-  if (over && (first || items.length || !BESIDE.includes(target) || !own || !mark || own.used.has(mark))) return;
+  if (over && (first || !given || items.length || !BESIDE.includes(target) || !own || !mark || own.used.has(mark))) return;
   // Rows of another filter never join the ones on the screen. Only an answer that replaces them all shows a new filter.
   const ends = endsOf(items);
   if (own?.waits) {

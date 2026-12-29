@@ -1,5 +1,5 @@
 import { publicationClock } from './publication.ts';
-import { all, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
+import { all, endsOf, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
 
 /** One row of a list. `key` is unique within its list. */
 export interface Row { key: string; kind: string; data: Json }
@@ -522,8 +522,9 @@ export function readWatch(data: Json): Json | null {
       const reader = new Reader();
       // Shorts and what is watched next can each be a section of their own.
       const sections = main.filter((part: Json) => /related-items/.test(JSON.stringify(part?.itemSectionRenderer?.sectionIdentifier ?? part?.itemSectionRenderer?.targetId ?? '')));
-      reader.walk(sections.length ? sections : main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer));
-      return { rows: reader.rows, more: reader.more, chips: chips(main) };
+      const own = sections.length ? sections : main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer);
+      reader.walk(own);
+      return { rows: reader.rows, more: reader.more, chips: chips(main), ends: endsOf(own) };
     })(),
     list: list ? trim({ title: text(list.title), id: list.playlistId, at: list.currentIndex, items: all(list.contents, 'playlistPanelVideoRenderer').map(classicVideo).filter(Boolean).slice(0, 100) }) : null,
   };
