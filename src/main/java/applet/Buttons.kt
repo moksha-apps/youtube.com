@@ -176,22 +176,31 @@ class Wish(open: Boolean = true) {
     fun ask() { open = true }
 }
 
-/** Gives the field the focus once [wish] is there, its window is in front and it can be written in. The keyboard comes only to a field that has the focus. */
+/**
+ * Gives the field the focus once [wish] is there, its window is in front and it can be written in. The wish ends with the
+ * request that is granted, so a focus that moves on is never taken back. It also ends when the window loses the front
+ * meanwhile, and when the field goes away.
+ */
 @Composable
 fun Modifier.wished(wish: Wish, ready: Boolean): Modifier {
     val focus = remember { FocusRequester() }
     val window = LocalWindowInfo.current
     val keyboard = LocalSoftwareKeyboardController.current
-    var has by remember { mutableStateOf(false) }
+    DisposableEffect(wish) { onDispose { wish.open = false } }
     LaunchedEffect(wish, wish.open, ready) {
         if (!wish.open || !ready) return@LaunchedEffect
         snapshotFlow { window.isWindowFocused }.first { it }
-        // A page that is still coming in may refuse it for some frames.
-        withTimeoutOrNull(1_000) { while (!has) { withFrameNanos { }; runCatching { focus.requestFocus() }; withFrameNanos { } } }
-        if (has) keyboard?.show()
+        // A page that is still coming in refuses it for some frames. Only a refusal is followed by another request.
+        withTimeoutOrNull(1_000) {
+            while (true) {
+                withFrameNanos { }
+                if (!window.isWindowFocused) break
+                if (runCatching { focus.requestFocus() }.getOrDefault(false)) { keyboard?.show(); break }
+            }
+        }
         wish.open = false
     }
-    return focusRequester(focus).onFocusChanged { has = it.isFocused }
+    return focusRequester(focus)
 }
 
 /** A line to write in. [trail] sits at its end, such as a button that empties it. */
