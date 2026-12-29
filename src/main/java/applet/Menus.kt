@@ -39,6 +39,10 @@ internal fun PostMenu(desk: Desk, post: Post) {
     Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
     if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
+    if (!desk.live.guest) {
+        Line(Glyph.HIDE, "Not interested", "Opens the original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
+        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
+    }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
 }
 
@@ -51,6 +55,7 @@ internal fun ChannelMenu(desk: Desk, sheet: Sheets.ChannelMenu) {
     if (id.isChannel) Line(Glyph.SHARE, "Share channel") { leave(); desk.send("https://www.youtube.com/channel/$id", name) }
     Line(Glyph.INFO, "About") { desk.sheet = Sheets.ChannelAbout(sheet.head) }
     Line(Glyph.WEB, "Open original page", "Membership and channel options are there") { leave(); desk.app.website(sheet.path, name) }
+    if (!desk.live.guest) Line(Glyph.HIDE, "Hide channel from my comments", "Your own channel only. Opens the original page") { leave(); desk.app.website(sheet.path, name) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report channel", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
 }
 

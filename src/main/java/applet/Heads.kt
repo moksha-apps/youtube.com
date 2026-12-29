@@ -67,7 +67,7 @@ internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List
 }
 
 @Composable
-private fun SoundHead(desk: Desk, head: JSONObject) = Row(Modifier.fillMaxWidth().padding(Gutter), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
+private fun SoundHead(desk: Desk, head: JSONObject) = Column(Modifier.fillMaxWidth()) { Row(Modifier.fillMaxWidth().padding(Gutter), Arrangement.spacedBy(16.dp), Alignment.CenterVertically) {
     Picture(head.optString("image"), 480, Modifier.size(96.dp), Corner)
     Column(Modifier.weight(1f)) {
         Label(head.optString("title"), Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, roomy(3))
@@ -75,6 +75,11 @@ private fun SoundHead(desk: Desk, head: JSONObject) = Row(Modifier.fillMaxWidth(
         val maker = head.optString("handle").ifEmpty { by.takeIf { it.matches(Regex("@[^/?#\\s]+")) }?.let { "/$it" }.orEmpty() }
         if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = roomy(1))
         Label(head.optString("count"), size = 13, color = muted, lines = roomy(1))
+    }
+}
+    if (!desk.live.guest) (desk.place as? Place.Page)?.let { place ->
+        Action("Use sound", Modifier.fillMaxWidth().padding(horizontal = Gutter), icon = Glyph.MUSIC) { desk.app.website(place.path, "Sound") }
+        Label("YouTube makes Shorts in its own app. This opens the original page, where the button may be missing.", Modifier.padding(start = Gutter, end = Gutter, top = 8.dp, bottom = 12.dp), 13, muted)
     }
 }
 

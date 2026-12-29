@@ -340,7 +340,7 @@ private fun Finished(desk: Desk, modifier: Modifier) {
         Row(Modifier.weight(1f, false).padding(horizontal = 36.dp), Arrangement.spacedBy(10.dp)) {
             for (video in more) Column(Modifier.weight(1f, false).widthIn(max = 260.dp).clip(Corner).clickable(role = Role.Button) { player.play(video) }) {
                 Thumb(video, Modifier.weight(1f, false), width = 320)
-                Label(video.title, Modifier.padding(top = 4.dp), 12.5f, Night.ink, FontWeight.Bold, 1)
+                Label(video.title, Modifier.padding(top = 4.dp), 12.5f, Night.ink, FontWeight.Bold, 2)
             }
         }
         Action("Watch again", Modifier.fillMaxWidth(), Tone.NIGHT, icon = Glyph.REFRESH) { player.play() }

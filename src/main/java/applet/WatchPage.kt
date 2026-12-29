@@ -60,8 +60,8 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 }
             } else Veil(hidden, lines = true) { Box(Modifier.fillMaxSize().inert(player.panel != Panel.NONE), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
                 item("title") { Head(desk, value) }
-                item("broadcast") { key(player.id) { BroadcastStatus(desk) } }
                 item("owner") { Owner(desk, value) }
+                item("broadcast") { key(player.id) { BroadcastStatus(desk) } }
                 item("buttons") { Buttons(desk, value) }
                 item("talk") { Talk(desk, value) }
                 if (player.queue.isNotEmpty()) item("queue") { QueueCard(desk) }
@@ -199,7 +199,7 @@ private fun Pill(glyph: Glyph, text: String, enabled: Boolean = true, press: () 
 
 @Composable
 private fun Talk(desk: Desk, value: JSONObject?) = Column {
-    if (value?.optBoolean("chat") == true && desk.player.now.let { it.live || it.broadcast?.status == "waiting" }) TalkCard("Live chat", "", "Read what people say now") { desk.player.panel = Panel.CHAT }
+    if (value?.optBoolean("chat") == true && desk.player.now.let { it.live || it.broadcast?.status == "waiting" }) TalkCard(if (desk.player.now.live) "Live chat" else "Chat while you wait", "", "Read what people say now") { desk.player.panel = Panel.CHAT }
     val closed = value?.optString("closed").orEmpty()
     if (closed.isNotEmpty()) Label(closed, Modifier.padding(horizontal = Gutter, vertical = 12.dp), 13, muted)
     else if (value?.optBoolean("comments") == true) TalkCard("Comments", value.optString("commentCount"), value.optString("remark")) { desk.player.panel = Panel.COMMENTS }

@@ -196,6 +196,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
     Side(Glyph.SAVE, "Save", "Save") { desk.actions.save(player.id, player.title, short = true) }
     Side(Glyph.SHARE, "Share", "Share") { if (desk.following) desk.share(player.id, player.title) }
+    if (!desk.live.guest) Side(Glyph.REMIX, "Remix", "Remix") { desk.sheet = Sheets.Remix }
     if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
         Box(Modifier.size(38.dp).clip(Corner).background(Night.ink), Alignment.Center) {
             Icon(Glyph.MUSIC, color = Night.page, size = 20.dp)
@@ -209,7 +210,7 @@ private fun Side(glyph: Glyph, text: String, name: String, on: Boolean = false, 
     Column(Modifier.fillMaxWidth().heightIn(min = 56.dp).alpha(if (enabled) 1f else .5f).clip(Corner).clickable(enabled = enabled, role = Role.Button, onClick = press).semantics(true) { contentDescription = name; selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
         val tint = if (on) Night.mark else Night.ink
         Icon(glyph, Modifier.pop(on), tint, 25.dp, if (on) tint else Color.Transparent)
-        // Six buttons have to fit beside the picture, so their words grow only a little with the phone's text.
+        // Seven buttons have to fit beside the picture, so their words grow only a little with the phone's text.
         Rolling(text, Modifier.padding(top = 3.dp), held(12f), tint, FontWeight.Bold)
     }
 
@@ -234,6 +235,18 @@ internal fun ColumnScope.ShortMenu(desk: Desk) {
         Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(player.path, "Report") }
         Line(Glyph.CHAT, "Send feedback", original) { leave(); desk.visit(Destination.FEEDBACK) }
     } else Line(Glyph.WEB, "Open on YouTube") { leave(); desk.app.website(player.path, "Short") }
+}
+
+/** YouTube makes these in its own app. The page of the Short is the nearest place that a browser reaches. */
+@Composable
+internal fun ColumnScope.Remix(desk: Desk) {
+    val player = desk.player
+    fun original() { desk.sheet = null; desk.app.website(player.path, "Short") }
+    SheetTitle("Remix this short", "YouTube makes these in its own app. Each choice opens the original page, where they may be missing.")
+    Line(Glyph.MUSIC, "Use this sound") { original() }
+    Line(Glyph.PICTURE, "Green screen", "Put it behind you") { original() }
+    Line(Glyph.CUT, "Cut", "Use 1 to 5 seconds of it") { original() }
+    Line(Glyph.GRID, "Collab", "Side by side") { original() }
 }
 
 @Composable

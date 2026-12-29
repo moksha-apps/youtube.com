@@ -21,6 +21,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         }
         Sheets.ShortDetails -> ShortDetails(desk)
         Sheets.ShortMenu -> ShortMenu(desk)
+        Sheets.Remix -> Remix(desk)
         is Sheets.VideoMenu -> VideoMenu(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)

@@ -147,6 +147,7 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
                 Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
                 Label(it.likes, Modifier.padding(start = 6.dp), 13, muted)
             }
+            if (reachable && !desk.live.guest && !desk.live.person.privateViewing) IconButton(Glyph.DISLIKE, "Dislike on YouTube", color = muted, size = 17.dp, room = 44.dp) { if (video == desk.player.id) commentPath(video, comment.key)?.let { path -> desk.app.website(path, "Comment") } }
             if (reachable && !desk.live.person.privateViewing) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) {
                 if (desk.live.guest) desk.app.add() else if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }

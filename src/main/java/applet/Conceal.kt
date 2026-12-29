@@ -102,7 +102,7 @@ internal fun Desk.follows(told: JSONObject?, proven: Boolean): Boolean? = if (li
 
 /** The sheets of the open video. They ask the page that plays, and the rest ask the main one. */
 internal val Sheets.around get() = when (this) {
-    Sheets.About, Sheets.Chapters, Sheets.Queue, Sheets.QueueOptions, Sheets.ClearQueue, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Talk, Sheets.Chat, Sheets.More,
+    Sheets.About, Sheets.Chapters, Sheets.Queue, Sheets.QueueOptions, Sheets.ClearQueue, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Remix, Sheets.Talk, Sheets.Chat, Sheets.More,
     Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft, is Sheets.Share -> true
     is Sheets.Subscription -> page.isEmpty()
     else -> false
