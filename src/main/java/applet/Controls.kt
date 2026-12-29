@@ -445,7 +445,8 @@ private fun Countdown(desk: Desk, player: Player, left: Int) {
     var whole by remember { mutableStateOf(false) }
     val front = next.takeIf { whole && LocalWindowInfo.current.isWindowFocused && player.spread && !player.picture }
     DisposableEffect(front) { player.faced = front; onDispose { player.faced = null } }
-    Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
+    // At large text the title needs the room of the channel's name, which would be cut through its letters.
+    Over(next?.title.orEmpty(), if (large) "" else next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", Modifier.onGloballyPositioned { val seen = it.boundsInWindow(); whole = it.size.height > 0 && seen.width >= it.size.width - 1 && seen.height >= it.size.height - 1 }, Tone.NIGHT) { player.stay() }
         if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten(next) }
     }
