@@ -471,6 +471,18 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
 
+    /** The page that browses is covered again, so a video that the person started in it stops. */
+    private fun still(now: Live, visible: Boolean = false) = now.scope.launch { repeat(12) {
+        if (now.website != visible || live !== now) return@launch
+        try { now.session.control(MAIN, "visit", args("on" to false), Json) { }; return@launch } catch (_: ClientFailure) { delay(250) }
+    } }
+
+    /** The headphones are gone, or a call comes in. Whatever has sound stops, and nothing goes on by itself. */
+    fun quiet() {
+        desk?.player?.pause()
+        live?.let { if (it.website) still(it, true) }
+    }
+
     private suspend fun react(now: Live, signal: SessionSignal) {
         if (live !== now) return
         when (signal) {
@@ -479,7 +491,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             is SessionSignal.Website -> {
                 // Both pages share one browser profile, so either can change the account of the other.
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
-                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.yields(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) }
+                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.yields(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) else if (!signal.visible) still(now) }
                 now.visits++
                 if (signal.visible) { if (desk != null) hide() }
                 else if (now.asked && signal.context == MAIN) returned(now)
@@ -595,8 +607,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else { desk?.drafts?.flush(); desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
-    /** Cover the previous account before navigation can replace its document. The [context] shows the page, and [going] runs once nothing speaks against it. */
-    fun website(path: String, title: String, context: String = MAIN, going: () -> Unit = {}, shown: () -> Unit = {}) {
+    /** Cover the previous account before navigation can replace its document. The [context] shows the page. */
+    fun website(path: String, title: String, context: String = MAIN, shown: () -> Unit = {}) {
         val source = desk ?: return
         val now = source.live
         if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave", open = true) { leavePrivate() }
@@ -604,9 +616,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again", open = true)
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
-        // Each step can lead to something else opening, and then this visit has nothing to do any more.
-        going()
-        if (current()) source.player.yields()
+        // The pause can lead to something else opening, and then this visit has nothing to do any more.
+        source.player.yields()
         if (!current()) { if (context == CHAT) source.chat.stayed(); return }
         hide()
         now.main.resting = true

@@ -49,7 +49,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
                 if (!waits) { if (player.pictured && player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Night.page); if (!blank) Slow { Spinner(color = Night.ink, size = 44.dp) } }
             }
         }
-        if (ad) return@Box
+        if (ad) { if (!waits) StoppedAd(player, Modifier.align(Alignment.Center)); return@Box }
         val plain = player.id.isEmpty() || player.gone == player.id
         var fast by remember(player.id) { mutableStateOf(false) }
         if (!plain) {

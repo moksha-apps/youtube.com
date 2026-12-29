@@ -82,8 +82,6 @@ class Chat(private val desk: Desk) {
     private var doc by mutableStateOf("")
     private var after = 0L
     private var tries by mutableIntStateOf(0)
-    /** The stream that really played when the person left for YouTube's chat page. */
-    private var left: Player.Ticket? = null
 
     private sealed interface Want
     private data class Follow(val video: String, val offline: Boolean, val tries: Int) : Want
@@ -264,26 +262,15 @@ class Chat(private val desk: Desk) {
     }
 
     /** YouTube's own chat page, to write, react or pay. */
-    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT, going = { left = desk.player.interrupt() })
+    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT)
 
     /** The page did not open, so there is nothing to come back from. */
-    internal fun stayed() { left = null; leave() }
+    internal fun stayed() { leave() }
 
-    /**
-     * Back from that page the stream goes on at its live edge, once both pages are proven again. A pause, the sleep
-     * timer or another video in the meantime ends that.
-     */
+    /** Back from that page the stream stays paused until the person presses Play. */
     internal fun visited(shown: Boolean) {
         visiting = shown
-        if (shown) return
-        leave()
-        val ticket = left ?: return
-        left = null
-        desk.scope.launch {
-            val player = desk.player
-            snapshotFlow { !player.holds(ticket) || desk.provenHere && desk.app.foreground && !desk.live.website }.first { it }
-            if (player.holds(ticket)) { player.play(); player.edge() }
-        }
+        if (!shown) leave()
     }
 
     private companion object {

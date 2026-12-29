@@ -206,9 +206,17 @@ private fun WatchControls(desk: Desk, frame: Frame) {
         if (finished) Finished(desk, Modifier.then(fade))
         player.countdown?.let { left -> Countdown(desk, player, left) }
         if (waits) Trouble(desk, Modifier.then(fade))
-        if (shown || finished || waits || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
+        else if (ad) StoppedAd(player, Modifier.align(Alignment.Center).then(fade))
+        if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
             .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
     }
+}
+
+/** While an ad plays its page has every touch. Once it is paused only this Play goes on, since the page starts nothing by itself. */
+@Composable
+internal fun StoppedAd(player: Player, modifier: Modifier) {
+    if (player.now.state == "paused") Box(modifier.size(64.dp).clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
+        .clickable(role = Role.Button) { player.play() }.semantics { contentDescription = "Play the ad" }, Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 28.dp) }
 }
 
 /** The part that was watched, on the lower edge of the picture while the controls are away. */
