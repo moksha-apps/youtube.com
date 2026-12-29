@@ -118,13 +118,14 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
 private fun WriteBar(desk: Desk, video: String, to: Comment?) {
     if (desk.live.person.privateViewing || commentPath(video) == null) return Spacer(Modifier.height(px(LocalFrame.current.bottom)))
     val guest = desk.live.guest
+    val unsaved = !guest && desk.provenHere && desk.drafts.unsaved(video, to?.key.orEmpty())
     Column(Modifier.fillMaxWidth().background(card)) {
         Divider()
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 9.dp, bottom = 9.dp + if (desk.player.stage == Stage.SHORTS) 0.dp else px(LocalFrame.current.bottom)), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Face(desk.face, size = 30.dp)
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(Corner).background(paper).border(1.dp, colors.edge, Corner).clickable(role = Role.Button) {
                 when { guest -> desk.app.add(); to == null -> desk.sheet = Sheets.Draft(video); else -> desk.sheet = Sheets.Draft(video, to.key, to.by.name) }
-            }.padding(horizontal = 12.dp, vertical = 8.dp), Alignment.CenterStart) { Label(if (guest) "Sign in to comment" else if (to == null) "Add a comment" else "Add a reply", color = muted, lines = 1) }
+            }.padding(horizontal = 12.dp, vertical = 8.dp), Alignment.CenterStart) { Label(if (guest) "Sign in to comment" else if (unsaved) "Your draft isn't saved. Open it" else if (to == null) "Add a comment" else "Add a reply", color = if (unsaved) colors.error else muted, lines = 1) }
         }
     }
 }
@@ -241,7 +242,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         key(primary, playing) { Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
             Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && desk.provenHere, lines = 9, high = 88.dp) }
-        Label(if (failed) "This phone could not save the draft. It stays here until it is saved or you discard it." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
+        Label(if (failed) "This phone could not save the draft. You can close this and come back, but it is lost when the app closes." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
             Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {
             Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)

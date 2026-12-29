@@ -24,7 +24,7 @@ class Drafts(private val prefs: Prefs, private val file: String, private val sco
         /** What an account wrote goes with the account. */
         fun forget(file: String) { owed.remove(file) }
     }
-    private val open = HashMap<String, Draft>()
+    private val open = mutableStateMapOf<String, Draft>()
     private var over = false
     /** They were in a file that could not be read, or not written. Once it can be, others take their place. */
     val lost get() = prefs.lost || prefs.fixed
@@ -32,6 +32,12 @@ class Drafts(private val prefs: Prefs, private val file: String, private val sco
 
     /** A draft that belongs to no video. Its name can't be that of a comment, which starts with a video of eleven letters. */
     fun own(name: String): Draft = "comment ${digest(name)}".let { key -> open.getOrPut(key) { Draft(key) } }
+
+    /** Something was written there that the disk did not take. Only memory has it. */
+    fun unsaved(video: String, parent: String): Boolean = commentPath(video, parent) != null && open[draftKey(video, parent)]?.let { it.failed && it.unkept } == true
+
+    // What an earlier window could not save is tried again and shown, before anybody opens it.
+    init { owed[file]?.keys?.toList()?.forEach { key -> open[key] = Draft(key) } }
 
     /** Whatever the disk has not taken yet is tried once more. */
     fun flush() { for (draft in open.values) draft.save() }

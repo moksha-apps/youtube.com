@@ -289,7 +289,7 @@ fun Sheet(value: Showing?, shut: () -> Unit, close: () -> Unit, back: () -> Unit
             if (wanted === held && !hand.cancelled && (speed > 900f || hand.part < .7f && speed > -300f)) {
                 state.thrown = -(speed / height.coerceAtLeast(1)).coerceAtLeast(1f)
                 dismiss()
-                // Something may keep it open, such as text that is not saved yet.
+                // Something else may be open by now.
                 delay(60)
                 if (wanted == null) return
                 state.thrown = 0f

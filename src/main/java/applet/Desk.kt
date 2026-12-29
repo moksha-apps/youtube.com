@@ -384,14 +384,20 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         get() = showing?.sheet
         set(next) { if (next != showing?.sheet) showing = next?.let(::Showing) }
     /**
-     * The person closes the sheet. A draft in sight that this phone cannot keep stays open and says so, with a way to try
-     * again and one to discard it.
+     * The person closes the sheet, and nothing keeps it open. A draft that this phone could not save stays in memory. That
+     * is said, with a way back to it, and the place to write under those comments says it too.
      */
     fun dismiss() {
-        val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
-        if (draft == null || draft.shut || !draft.unkept) { sheet = null; return }
-        val asked = showing
-        scope.launch { if (draft.store() && !draft.unkept && showing === asked) sheet = null }
+        val left = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }
+        val draft = left?.let { drafts.of(it.video, it.parent) }
+        sheet = null
+        if (left == null || draft == null || draft.shut || !draft.unkept) return
+        scope.launch {
+            if (draft.store() || !draft.unkept || app.desk !== this@Desk || sheet == left) return@launch
+            app.tell("This phone could not save your draft. It is lost when the app closes", "Open draft", open = true) {
+                if (player.id == left.video && provenHere) sheet = left else app.tell("The draft is under the comments of its video", open = true)
+            }
+        }
     }
 
     fun show(next: Tab) {
