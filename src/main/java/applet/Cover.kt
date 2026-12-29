@@ -30,16 +30,17 @@ fun Cover(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
-            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.unread) App.UNREAD else "Choose an account or watch as a guest. Nothing opens before that." }) {
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.frozen) app.stuck else "Choose an account or watch as a guest. Nothing opens before that." }) {
                 Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
                 Accounts(app)
-                if (!app.people.unread) Action("Sign in") { app.add() }
+                if (!app.people.frozen) Action("Sign in") { app.add() }
             }
-            is State.Found -> if (state.person.guest) Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown" + if (app.people.unread) ", and it can't be opened while saved account data on this phone can't be identified." else " unless you open it.") {
+            is State.Found -> if (state.person.guest) Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown" + if (app.allowed(state)) " unless you open it." else ", and it can't be opened while something saved about an account on this phone doesn't fit together.") {
                 Accounts(app)
-                if (!app.people.unread) { Action("Sign in") { app.add() }; Action("Open that account") { app.allow(state) } }
-            } else Middle("A different channel is open here", "This account was used with another YouTube channel on this phone before. Nothing of the channel that is open now is shown unless you open it.") {
-                if (!app.people.unread) Action("Open this channel") { app.allow(state) }
+                if (!app.people.frozen) Action("Sign in") { app.add() }
+                if (app.allowed(state)) Action("Open that account") { app.allow(state) }
+            } else Middle("A different channel is open here", "This account was used with another YouTube channel on this phone before. Nothing of the channel that is open now is shown" + if (app.allowed(state)) " unless you open it." else ", and it can't be opened while something saved about an account on this phone doesn't fit together.") {
+                if (app.allowed(state)) Action("Open this channel") { app.allow(state) }
                 Action("Use as guest") { app.switch(Person.GUEST) }
                 if (app.people.all.size > 1) Accounts(app)
             }

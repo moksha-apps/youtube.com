@@ -89,7 +89,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun wear(value: Theme, asked: Boolean = false) { look.value = value; if (asked || store.fits("theme", value.name)) store.edit().putString("theme", value.name).apply() }
     val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
-    var state by mutableStateOf(initialScreen(people.chosen ?: Person.GUEST, people.all.isNotEmpty() || people.unread,
+    var state by mutableStateOf(initialScreen(people.chosen ?: Person.GUEST, people.all.isNotEmpty() || people.frozen,
         owners(Person.GUEST.handle).isNotEmpty(), store.getBoolean("choseEntry", false)).let { if (it is State.Opening && people.chosen == null) State.Choosing() else it })
         private set
     val desk: Desk? get() = (state as? State.Open)?.desk
@@ -140,19 +140,21 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun privateViewing() = leave {
         val guest = people.privateGuest()
         // Leave the regular profile selected. A killed process can never restore this one.
-        if (people.started(guest)) enter(guest) else tell("Could not create an isolated browser profile", open = true)
+        if (people.started(guest)) enter(guest) else tell(if (people.frozen) stuck else "Could not create an isolated browser profile", open = true)
     }
     fun leavePrivate() = leave { home() }
     /** Always in a profile that nobody has used. Only [resume] goes on with an earlier one. */
     fun add() = leave {
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { leavePrivate() }
-        if (people.unread) return@leave refuse()
+        if (people.frozen) return@leave refuse()
         val fresh = people.spare() ?: people.fresh().takeIf(people::started) ?: return@leave refuse("This phone could not write down a new account")
         before = people.chosen
         enter(fresh, adding = true)
     }
-    /** A new account would have to be written over the list that is there. */
-    private fun refuse(why: String = UNREAD) { if (desk == null) choose(why) else tell(why, open = true) }
+    /** Why nothing about the accounts can be changed now. */
+    val stuck get() = if (people.unread) UNREAD else FROZEN
+    /** A new account would have to be written next to what can't be explained. */
+    private fun refuse(why: String = stuck) { if (desk == null) choose(why) else tell(why, open = true) }
     fun switch(person: Person) {
         if (person.handle != live?.person?.handle || state !is State.Open) leave {
             // It may have been removed while the last change was finished.
@@ -192,7 +194,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     /** Goes on with a sign-in that was begun earlier. */
     fun resume(person: Person) = leave {
-        if (people.unread) return@leave refuse()
+        if (people.frozen) return@leave refuse()
         if (people.unfinished?.handle == person.handle) { before = people.chosen; enter(person, adding = true) }
     }
     /** Google's page once more, in the session that is open. */
@@ -207,7 +209,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     internal val drafts = HashMap<String, Drafts>()
 
     /** Only an account that is open and proven at this moment can be removed, so nobody removes what is somebody else's. */
-    fun removable(person: Person) = desk.let { it != null && it.proven && !person.guest && it.live.person.handle == person.handle } && known(person)
+    fun removable(person: Person) = desk.let { it != null && it.proven && !person.guest && it.live.person.handle == person.handle } && known(person) && !people.frozen
 
     /** Forgets the open account on this phone. Nothing changes at Google. */
     fun remove(person: Person) {
@@ -229,8 +231,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             val erased = erase(person.handle) && closed
             val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
             // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
-            if (gone && store.edit().remove(People.OWNERS + person.handle).commit()) people.erased(person.handle)
+            val forgotten = gone && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
             val text = when {
+                gone && !forgotten -> "The account and its saved data are gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
                 gone -> "The account is gone from this phone"
                 erased -> "Its lists, drafts and settings are erased. Its browser sign-in is still on this phone, but it does not open here again. You can end it in your Google Account under Your devices"
                 else -> "Some of its saved data could not be erased. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
@@ -253,12 +256,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** The scopes that were ever used in a profile: one for each channel. */
     private fun owners(handle: String) = scopes(handle).orEmpty()
+    /** The channels that are written down for somebody, in the list as well. */
+    private fun channels(person: Person) = owners(person.handle) + people.all.filter { it.handle == person.handle && it.owner.isNotEmpty() }.map { it.owner }
     /** Null when it is there but can't be read. */
     private fun scopes(handle: String): Set<String>? = try { store.getStringSet(People.OWNERS + handle, null).orEmpty() } catch (_: ClassCastException) { null }
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
     private fun enter(person: Person, adding: Boolean = false, approved: String = "") {
-        if (person.handle in removed || people.closed(person.handle) || people.unread && person.handle.isNotEmpty()) return choose()
+        if (person.handle in removed || !people.opens(person)) return choose()
         attempt = Attempt(person, adding)
         val last = shut(State.Opening(person))
         // Their own look from the start, when it is clear which of their channels opens.
@@ -294,20 +299,22 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** The person said to open the one that was found. It counts for the session that opens now, and never for a later one. */
-    fun allow(found: State.Found) { if (state === found && !people.unread) enter(found.person, attempt.adding, found.owner) }
+    fun allow(found: State.Found) { if (state === found && allowed(found)) enter(found.person, attempt.adding, found.owner) }
+    /** Another channel has to be written down before it opens, so while nothing can be, only one that already is may open. */
+    fun allowed(found: State.Found) = !people.frozen || found.owner in channels(found.person)
 
     /** Opens a session and stays with it. A phone that is only slow to start its browser gets a few more tries before the person is asked. */
     private suspend fun connect(person: Person, adding: Boolean, approved: String) {
-        var approval = approved
         var pause = 500L
         var tries = 0
         while (true) {
             var opened: Session? = null
+            // The yes is for this one try, also when no session comes of it.
+            val approval = approved.takeIf { tries == 0 }.orEmpty()
             try {
                 opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
                 val session = opened
                 val now = Live(session, person, scope, approval)
-                approval = ""
                 live = now
                 session.onSignal { signal -> now.scope.launch { react(now, signal) } }
                 stand().hold(now)
@@ -380,7 +387,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun strange(now: Live, owner: String, phase: String): Boolean {
         if (phase != "ready" || now.person.privateViewing) return false
         if (now.person.guest) return true
-        val before = scopes(now.person.handle).orEmpty() + people.all.filter { it.handle == now.person.handle && it.owner.isNotEmpty() }.map { it.owner }
+        val before = channels(now.person)
         return before.isNotEmpty() && owner !in before
     }
 
@@ -523,10 +530,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             return
         }
         now.approves("")
-        val scopes = scopes(person.handle) ?: if (people.unread) emptySet() else return broken(now, unkept = true)
+        // What is written down about this profile may have changed since it opened.
+        if (!people.opens(person)) return choose()
+        // Google's page never opened here, so nobody can say who signed in. It is not used for a new sign-in any more.
+        if (!now.guest && people.unused(person)) { people.shown(person); return choose("Somebody is already signed in to YouTube in a browser that was meant for a new account. Nothing of that account is shown") }
+        val scopes = channels(person)
+        // While something can't be explained nothing is written down, not even a guest. A channel that nobody wrote down stays closed then.
+        if (people.frozen) { if (!now.guest && owner !in scopes) return choose(FROZEN) }
         // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
-        // While the accounts can't be read, not even a guest is written down.
-        if (owner !in scopes && !people.unread && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
+        else if (owner !in owners(person.handle) && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
         if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); people.choose(person) }
         attempt = Attempt(person, false)
         now.admitted = true
@@ -542,7 +554,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 snapshotFlow { page.value?.optJSONObject("head") }.collect { head ->
                     val name = head?.optString("title").orEmpty()
                     if (name.isNotEmpty() && !named) { named = true; tell("You're using YouTube as $name") }
-                    if (name.isNotEmpty() && !person.guest) people.keep(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar"), owner = owner))
+                    if (name.isNotEmpty() && !person.guest) people.name(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar"), owner = owner))
                 }
             }
             // The name and picture of a new account or another channel are on this page. The first rows are not kept waiting for it.
@@ -643,6 +655,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
         private const val TRIES = 5
-        const val UNREAD = "Some account data saved on this phone can't be read or identified. All of it was left as it is. You can watch as a guest for now, but no account can be opened or added"
+        const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can watch as a guest for now, but no account can be opened or added"
+        const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. The accounts in the list still open, but none can be added, changed or removed, and Incognito is off"
     }
 }

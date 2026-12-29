@@ -34,7 +34,7 @@ internal fun AccountsSheet(desk: Desk) {
     }
     Others(desk) { leave(); app.add() }
     if (app.people.all.isNotEmpty() || app.people.leftover) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
-    if (!desk.live.person.privateViewing) Line(Glyph.HIDE, "Turn on Incognito") { desk.sheet = Sheets.Private }
+    if (!desk.live.person.privateViewing && !app.people.frozen) Line(Glyph.HIDE, "Turn on Incognito") { desk.sheet = Sheets.Private }
     Label("Each account keeps its own sign-in, drafts and settings inside the YouTube applet.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
@@ -42,7 +42,7 @@ internal fun AccountsSheet(desk: Desk) {
 @Composable
 private fun Others(desk: Desk, add: () -> Unit) {
     val people = desk.app.people
-    if (people.unread) Label("${App.UNREAD}.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
+    if (people.frozen) Label("${desk.app.stuck}.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
     else Line(Glyph.ADD, "Add another account", press = add)
     people.unfinished?.let { one -> Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before") { desk.sheet = Sheets.PersonMenu(one) } }
 }
@@ -91,7 +91,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
                 scaleX = 1f + lifted * .02f; scaleY = scaleX
             }.background(if (mine) surface else paper).clickable(role = Role.Button, onClickLabel = "Options") { desk.sheet = Sheets.PersonMenu(person) },
             end = {
-                if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
+                if (order.size > 1 && !app.people.frozen) Box(Modifier.size(48.dp, 64.dp).semantics {
                     contentDescription = "Move ${person.title}"
                     customActions = listOfNotNull(if (at > 0) CustomAccessibilityAction("Move up") { move(person, at - 1) } else null, if (at < order.lastIndex) CustomAccessibilityAction("Move down") { move(person, at + 1) } else null)
                 }.pointerInput(person.handle, all) {
@@ -114,7 +114,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
     if (app.people.leftover) {
         var told by remember { mutableStateOf(false) }
         Line(Glyph.INFO, "Saved data we can't match to an account") { told = !told }
-        if (told) Label("It is left as it is and can't be opened here. Android's settings for this app can clear all of its data, with every account.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
+        if (told) Label("It is left as it is and can't be opened here. Your accounts are not affected by it", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
     }
     Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google, and YouTube's site may stay signed in to it on this phone.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
