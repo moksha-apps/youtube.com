@@ -151,8 +151,15 @@ internal fun TranslateSheet(desk: Desk) {
     SheetTitle("Auto-translate", "A machine translates the captions.")
     if (choices == null || choices.track.isEmpty()) return
     fun choose(code: String) { desk.sheet = null; player.translate(code) }
-    Pick("Off", choices.into.isEmpty()) { choose("") }
-    for ((code, name) in names) Pick(name, code == choices.into) { choose(code) }
+    // YouTube offers more than a hundred of them.
+    var sought by remember { mutableStateOf("") }
+    if (names.size > 12) Field(sought, { sought = it }, "Search languages", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), icon = Glyph.SEARCH) {
+        if (sought.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { sought = "" }
+    }
+    val found = remember(names, sought) { sought.trim().let { text -> names.filter { (code, name) -> name.contains(text, true) || code.equals(text, true) || java.util.Locale.forLanguageTag(code).let { it.getDisplayName(it).contains(text, true) } } } }
+    if (sought.isBlank()) Pick("Off", choices.into.isEmpty()) { choose("") }
+    if (found.isEmpty()) Label("No language matches.", Modifier.padding(horizontal = Gutter, vertical = 16.dp), color = muted)
+    for ((code, name) in found) Pick(name, code == choices.into) { choose(code) }
 }
 
 @Composable
