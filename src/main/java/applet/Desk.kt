@@ -129,7 +129,8 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var shorts by flag("shorts", true)
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
-    var previews by word("previews", "Wi-Fi only")
+    /** Moving pictures cost data, so they wait until the person turns them on. Choices from before this was so stay, also the one that was never written down. */
+    var previews by word("previews", if (store.all.isEmpty()) "Off".also { note("previews" to it) } else "Wi-Fi only")
     var reducedMotion by flag("reducedMotion", false)
     var captionSize by word("captionSize", "Default")
     var captionColour by word("captionColour", "Default")
