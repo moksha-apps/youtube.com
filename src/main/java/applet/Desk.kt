@@ -429,6 +429,9 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         return stacks.values.none { stack -> stack.any { (it as? Place.Page)?.path == key } } && roots.values.none { it.path == key }
     }
 
+    /** For everything that deletes. Whose it is must be proven at the very moment it goes. */
+    internal fun deletes(act: () -> Unit) { if (proven) act() else app.tell("Wait for YouTube to verify this page and try again", open = true) }
+
     /** Takes [page] away if it is still the open one. */
     internal fun leave(page: Place) { val stack = stacks.getValue(tab); if (stack.lastOrNull() === page) stack.removeAt(stack.lastIndex) }
 

@@ -180,9 +180,17 @@ private fun Within(state: Opening, asked: Any?, shut: () -> Unit, content: @Comp
     DisposableEffect(state) { onDispose { state.there = false; state.turn = null } }
     Box(Modifier.fillMaxSize().inert(asked == null)) {
         val keys = remember { HashMap<Key, Any>() }
+        val scope = rememberCoroutineScope()
+        DisposableEffect(state) { onDispose { app?.touch?.left(state) } }
         Box(Modifier.fillMaxSize().drawBehind { if (state.part.value >= PLAIN) turn?.drawn?.complete(Unit) }
             .pointerInput(state) { touches(state, app?.touch) { close() } }
-            .onPreviewKeyEvent { state.refuses(it, keys) }
+            .onPreviewKeyEvent {
+                val code = it.nativeKeyEvent.keyCode
+                if (code in PRESSING) if (it.type == KeyEventType.KeyDown) { if (it.nativeKeyEvent.repeatCount == 0) app?.touch?.began(state, code) }
+                    // What it presses hears of this same event after this.
+                    else if (it.type == KeyEventType.KeyUp) scope.launch { app?.touch?.ended(state, code) }
+                state.refuses(it, keys)
+            }
             .then(if (turn == null || turn.seen) Modifier else Modifier.clearAndSetSemantics { if (state.stuck) { contentDescription = "Close"; onClick { close(); true } } })) { content() }
         // The page below cannot be reached from here, so what stops its sound is here too.
         app?.sounding?.let { player -> CompositionLocalProvider(LocalGrip provides Grip.FREE) { StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) } }
@@ -210,7 +218,7 @@ private suspend fun PointerInputScope.touches(state: Opening, touch: Touch?, clo
     while (true) {
         val all = awaitPointerEvent(PointerEventPass.Initial).changes
         if (all.all { it.changedToDownIgnoreConsumed() }) {
-            touch?.began()
+            touch?.began(state)
             turn = state.turn.takeIf { state.ready }
             from = all.first().position
             beside = state.wanted.takeIf { state.stuck && all.size == 1 && state.panel?.takeIf { it.isAttached }?.boundsInRoot()?.contains(from) != true }
@@ -218,7 +226,7 @@ private suspend fun PointerInputScope.touches(state: Opening, touch: Touch?, clo
         if (turn == null || turn !== state.turn || !state.ready) all.forEach { it.consume() }
         if (all.size > 1 || (all.first().position - from).getDistance() > viewConfiguration.touchSlop) beside = null
         if (all.none { it.pressed }) {
-            awaitPointerEvent(PointerEventPass.Final); touch?.ended()
+            awaitPointerEvent(PointerEventPass.Final); touch?.ended(state)
             if (beside != null && beside === state.wanted && state.stuck) close()
             beside = null
         }

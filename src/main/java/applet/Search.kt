@@ -90,7 +90,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Glyph.CLOCK, color = muted, size = 20.dp)
                         Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = roomy(1))
-                        IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.prefs.unsearched(one) }
+                        IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.deletes { desk.prefs.unsearched(one) } }
                     }
                 } }
             }

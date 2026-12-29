@@ -193,15 +193,22 @@ class MainActivity : ComponentActivity() {
     /** A press acts while its last event is passed on, and what it began on is known until then. */
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) app.touch.began()
-        try { return super.dispatchTouchEvent(event) }
+        try { return app.touch.during(0) { super.dispatchTouchEvent(event) } }
         finally { if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) app.touch.ended() }
     }
 
     // Every activity may override this. The lint rule means a method of the library with the same name.
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) app.touch.began()
-        try { return super.dispatchKeyEvent(event) } finally { if (event.action == KeyEvent.ACTION_UP) app.touch.ended() }
+        val code = event.keyCode
+        if (code !in PRESSING) return super.dispatchKeyEvent(event)
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) app.touch.began(code = code)
+        try { return app.touch.during(code) { super.dispatchKeyEvent(event) } } finally { if (event.action == KeyEvent.ACTION_UP) app.touch.ended(code = code) }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) app.touch.left()
     }
 
     override fun onStart() {

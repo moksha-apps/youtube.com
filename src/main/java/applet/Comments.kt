@@ -211,7 +211,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         else SheetTitle("This draft could not be opened", if (it.failed) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
         return Row(Modifier.padding(Gutter, 10.dp), Arrangement.spacedBy(8.dp)) {
             Action(if (discard) "Keep it" else "Try again", tone = Tone.MAIN) { if (discard) discard = false else scope.launch { it.read() } }
-            Action("Discard draft", tone = Tone.DANGER) { if (discard) { discard = false; scope.launch { it.discard() } } else discard = true }
+            Action("Discard draft", tone = Tone.DANGER) { if (discard) desk.deletes { discard = false; scope.launch { it.discard() } } else discard = true }
         }
     }
     val text = it.text
@@ -242,7 +242,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Keep") { discard = false }
-                Action("Discard", tone = Tone.DANGER) { scope.launch { if (it.discard()) desk.sheet = null else discard = false } }
+                Action("Discard", tone = Tone.DANGER) { if (mine()) scope.launch { if (it.discard()) desk.sheet = null else discard = false } }
             }
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }

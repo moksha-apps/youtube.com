@@ -122,11 +122,11 @@ internal fun QueueSheet(desk: Desk) {
                 if (at < above.size) { if (player.above.getOrNull(at) == video) { player.above.removeAt(at); player.editQueue { add(0, video) }; player.advance() } }
                 else { val here = player.queue.indexOf(video); if (player.queue.getOrNull(turn) == video) player.advance(turn) else if (here >= 0) player.advance(here) }
             } }) {
-                IconButton(Glyph.CLOSE, "Take ${video.title} out", color = muted, size = 20.dp) {
+                IconButton(Glyph.CLOSE, "Take ${video.title} out", color = muted, size = 20.dp) { desk.deletes {
                     if (playing) { if (player.queue.isEmpty()) desk.sheet = null; if (player.id == video.id) player.leaveOut() }
                     else if (at < above.size) player.above.remove(video)
                     else player.editQueue { if (getOrNull(turn) == video) removeAt(turn) else remove(video) }
-                }
+                } }
             }
         }
         if (waiting.isEmpty()) item("empty") { Label("Nothing waits yet. Add videos from their menu.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, muted) }
