@@ -228,6 +228,10 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     /** Every write that is not settled yet. */
     fun unsettled(): List<Submission> = store.all.entries.filter { it.key.startsWith("write ") }.mapNotNull { (it.value as? String)?.split(' ', limit = 6)?.takeIf { it.size == 6 } }
         .map { Submission(it[3], it[4], it[5], it[0], it[1], it[2]) }
+    /** Tries whose note the person does not want to see. They are still unconfirmed. */
+    private var quiet by mutableStateOf(store.getString("quiet", "").orEmpty().split(' ').filter(String::isNotEmpty).toSet())
+    fun hidden(write: Submission) = write.submissionId in quiet
+    fun hide(write: Submission) { quiet = quiet + write.submissionId; store.edit().putString("quiet", quiet.joinToString(" ")).apply() }
     /** Forgets this write, and never a newer one about the same thing. */
     fun settled(write: Submission) = synchronized(store) {
         val edit = store.edit()

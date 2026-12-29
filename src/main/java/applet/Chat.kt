@@ -257,7 +257,7 @@ class Chat(private val desk: Desk) {
     }
 
     /** YouTube's own chat page, to write, react or pay. */
-    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT) { left = desk.player.interrupt() }
+    fun join() = desk.app.website("/live_chat?is_popout=1&v=${desk.player.id}", "Live chat", CHAT, going = { left = desk.player.interrupt() })
 
     /** The page did not open, so there is nothing to come back from. */
     internal fun stayed() { left = null; leave() }

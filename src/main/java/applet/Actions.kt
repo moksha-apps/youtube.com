@@ -1,7 +1,9 @@
 package applet
 
-import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
@@ -33,17 +35,22 @@ class Actions(private val desk: Desk) {
     /** Something that was sent has not reached its end yet. */
     val busy get() = running.isNotEmpty()
 
-    /** What is newer than what the page said until then. Empty when the person was on the website and YouTube has not said since. */
-    private data class Picked(val to: String, val over: String)
+    /** What YouTube said at [at], when it was asked again. Empty when the person was on the website and YouTube has not said since. */
+    private data class Picked(val to: String, val at: Long)
     private val chosen = mutableStateMapOf<String, Picked>()
-    /** How something is now, when [told] is what the page last said about it. Empty when that is not known. */
-    fun now(key: String, told: String) = chosen[key]?.takeIf { it.over == told }?.to ?: told
-    /** Whether the person follows the channel, as far as is known. */
-    fun follows(channel: String, told: Boolean?): Boolean? = if (told == null) null else now("subscribed $channel", "$told").toBooleanStrictOrNull()
+    /** How something is now, when the page said [told] at [at]. The newer one counts. Empty when that is not known. */
+    fun now(key: String, told: String, at: Long) = chosen[key]?.takeIf { it.at >= at }?.to ?: told
+    /** When the person last went to the website to change what they follow. */
+    private var followed by mutableLongStateOf(0L)
+    /** Whether the person follows the channel, as far as is known. Only its id says which channel it is. A handle can move. */
+    fun follows(channel: String, told: Boolean?, at: Long): Boolean? = when {
+        told == null -> null
+        channel.startsWith("@") -> told.takeIf { at > followed }
+        else -> now("subscribed $channel", "$told", at).toBooleanStrictOrNull()
+    }
 
-    /** What the person went to the website for, and what they have been back from. */
+    /** What the person is on the website for. */
     private val visiting = HashMap<String, Change>()
-    private val looked = mutableStateListOf<String>()
 
     fun like(id: String, now: String, to: String, short: Boolean = false) {
         val kind = if (short) "Short" else "video"
@@ -80,31 +87,34 @@ class Actions(private val desk: Desk) {
         if (through == null) desk.sheet = Sheets.There(change) else send(change, through.first, through.second)
     }
 
-    /** Opens YouTube at the thing itself. What the person did there is read again afterwards. */
+    /**
+     * Opens YouTube at the thing itself. Once that page is in front, what was known about the thing may be over. Having
+     * been there says nothing about an earlier try.
+     */
     fun visit(change: Change) {
         desk.sheet = null
-        desk.app.website(change.path, change.name) {
+        desk.app.website(change.path, change.name, shown = {
             visiting[change.key] = change
-            if (change.effect in READ) chosen[change.key] = Picked("", change.now)
-        }
+            val now = System.currentTimeMillis()
+            if (change.effect == "subscribed") followed = now
+            if (change.effect in READ) chosen[change.key] = Picked("", now)
+        })
     }
 
     /** Back from the website, with the same account. Until YouTube says how something is now, nothing is claimed about it. */
     fun returned() {
         val back = visiting.values.toList()
         visiting.clear()
-        for (change in back) {
-            if (change.key !in looked) looked += change.key
-            if (change.lists.isNotEmpty()) desk.changed(*change.lists.toTypedArray())
-        }
-        for (key in chosen.filterValues { it.to.isEmpty() }.keys) desk.scope.launch {
+        for (change in back) if (change.lists.isNotEmpty()) desk.changed(*change.lists.toTypedArray())
+        for ((key, asked) in chosen.filter { it.value.to.isEmpty() && !it.key.startsWith("subscribed @") }) desk.scope.launch {
             val question = args("effect" to key.substringBefore(' '), "id" to key.substringAfter(' '), "turn" to UUID.randomUUID().toString())
             val said = withTimeoutOrNull(20_000) {
                 var said = ""
                 while (said.isEmpty()) { said = desk.feeds.tell("look", question)?.optString("said").orEmpty(); if (said.isEmpty()) delay(300) }
                 said
             } ?: return@launch
-            chosen[key]?.takeIf { it.to.isEmpty() }?.let { chosen[key] = it.copy(to = said) }
+            // Another visit since then makes this answer an old one.
+            if (chosen[key] == asked) chosen[key] = Picked(said, System.currentTimeMillis())
         }
     }
 
@@ -120,13 +130,8 @@ class Actions(private val desk: Desk) {
         }
         effect == change.effect && (id == change.id || id.substringBefore(' ') == change.id)
     }
-    /** Only somebody who has seen the thing on YouTube since can say what became of the last try. */
-    fun looked(change: Change) = change.key in looked
-
-    /** The person has looked and closes these very tries, and no newer one. */
-    fun settle(tries: List<Submission>) { desk.scope.launch {
-        if (!tries.all { settled(it) }) tell("This cannot be closed yet. Try again in a moment")
-    } }
+    /** The person wants to hear no more of this very try. It stays unconfirmed, and nothing about it is sent again. */
+    fun hide(attempt: Submission) = desk.prefs.hide(attempt)
 
     /** Tells the host that a write is over, and forgets it only then. */
     private suspend fun settled(write: Submission): Boolean {
@@ -147,7 +152,7 @@ class Actions(private val desk: Desk) {
         desk.scope.launch {
             val result = try { submit(change, context, command) } finally { running -= change.key }
             // Only what YouTube confirmed is shown as done.
-            if (result == Outcome.DONE) chosen[change.key] = Picked(change.to, change.now)
+            if (result == Outcome.DONE) chosen[change.key] = Picked(change.to, System.currentTimeMillis())
             if (result != Outcome.FAILED) desk.changed(*change.lists.toTypedArray())
             if (result == Outcome.FAILED) tell("YouTube did not change this")
             if (result == Outcome.UNSURE && desk.app.desk === desk) desk.sheet = Sheets.There(change)

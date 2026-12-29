@@ -152,7 +152,7 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
         }
         if (who != null && who.id.isNotEmpty()) {
             val was = desk.follows(owner, desk.provenHere)
-            val on = desk.actions.follows(who.id, was)
+            val on = desk.actions.follows(who.id, was, value.optLong("at"))
             if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
                 if (on == false) desk.actions.subscribe(who.id, who.name, was, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, was)
             }.padding(horizontal = 6.dp), Alignment.Center) {
@@ -183,7 +183,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     val player = desk.player
     val value = player.told
     val told = desk.vote(value)
-    val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told)
+    val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told, value?.optLong("at") ?: 0)
     fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to, short = true)
     Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null) { turn("like") }
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }

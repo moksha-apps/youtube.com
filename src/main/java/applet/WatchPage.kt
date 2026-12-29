@@ -119,7 +119,7 @@ private fun Owner(desk: Desk, value: JSONObject?) = Row(Modifier.fillMaxWidth().
             if (count.isNotEmpty()) Label(count, size = 12.5f, color = muted, lines = roomy(1))
         }
     }
-    if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, desk.follows(told, desk.provenHere), name = who.name)
+    if (told != null && who.id.isNotEmpty()) Follow(desk, who.id, desk.follows(told, desk.provenHere), value.optLong("at"), name = who.name)
 }
 
 @Composable
@@ -151,7 +151,7 @@ private fun Votes(desk: Desk, value: JSONObject?) {
     val id = desk.player.id
     val told = if (value == null) null else desk.vote(value)
     // A rating that is not known is shown as none, but it cannot be pressed.
-    val vote = if (told == null) "none" else desk.actions.now("like $id", told)
+    val vote = if (told == null) "none" else desk.actions.now("like $id", told, value!!.optLong("at"))
     val quiet = if (told == null) colors.onDisabled else ink
     Row(Modifier.height(44.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner), verticalAlignment = Alignment.CenterVertically) {
         val liked = vote == "like"

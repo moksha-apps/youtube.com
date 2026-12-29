@@ -137,15 +137,15 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
         Action("Manage videos", Modifier.weight(1f)) { desk.visit(Destination.VIDEOS) }
         Action("Edit channel", Modifier.weight(1f)) { desk.visit(Destination.CUSTOMIZE) }
     } else if (follows || head.optBoolean("join")) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-        if (follows) Follow(desk, channel, desk.follows(head, desk.proven), Modifier.weight(1f), page.path, name)
+        if (follows) Follow(desk, channel, desk.follows(head, desk.proven), head.optLong("at"), Modifier.weight(1f), page.path, name)
         if (head.optBoolean("join")) Action("Join", Modifier.weight(1f)) { desk.app.website(page.path, "Membership") }
     }
 }
 
-/** Subscribe, or what can be changed once subscribed. It waits while [now] is not known. [page] is the channel's page, when that is what is open. */
+/** Subscribe, or what can be changed once subscribed. It waits while [now] is not known. It was said at [at]. [page] is the channel's page, when that is what is open. */
 @Composable
-fun Follow(desk: Desk, channel: String, now: Boolean?, modifier: Modifier = Modifier, page: String = "", name: String = "") {
-    val on = desk.actions.follows(channel, now)
+fun Follow(desk: Desk, channel: String, now: Boolean?, at: Long, modifier: Modifier = Modifier, page: String = "", name: String = "") {
+    val on = desk.actions.follows(channel, now, at)
     if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
     // After a visit to the website it is not known until YouTube says so, and what can be done stays within reach.
     Action(when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null) {

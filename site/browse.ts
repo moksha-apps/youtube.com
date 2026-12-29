@@ -23,7 +23,9 @@ function publish(key: string, page: Page) {
   const { head, chips, tabs, searchFilters } = page;
   const query = new URL(key, ORIGIN).searchParams.get('search_query');
   const options = query ? searchFilters.filter(one => new URL(one.path, ORIGIN).searchParams.get('search_query') === query) : [];
-  facts.set(key, { head, chips, tabs, searchFilters: options });
+  // When the website said this, so that an older answer never stands above it.
+  const at = Date.now();
+  facts.set(key, { at, head: head && { ...head, at }, chips, tabs, searchFilters: options });
   filters.delete(key);
   replaced.delete(key);
   begun.set(key, Date.now());

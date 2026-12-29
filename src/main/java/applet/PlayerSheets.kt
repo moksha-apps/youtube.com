@@ -158,9 +158,10 @@ internal fun SleepSheet(desk: Desk) {
 internal fun There(desk: Desk, change: Change) {
     val open = desk.actions.unsettled(change)
     SheetTitle(change.title, change.how)
-    if (open.isNotEmpty()) {
-        Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
-        if (desk.actions.looked(change)) Line(Glyph.CHECK, "I have looked", "Closes the earlier try. It changes nothing on YouTube.") { desk.actions.settle(open); desk.sheet = null }
-    }
+    val noted = open.filterNot(desk.prefs::hidden)
+    if (noted.isNotEmpty()) Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
+    else if (open.isNotEmpty()) Note("An earlier try is not confirmed.")
+    // Each try by itself, because they can be about different playlists or directions.
+    noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { desk.actions.hide(attempt) } }
     Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN) { desk.actions.visit(change) }
 }

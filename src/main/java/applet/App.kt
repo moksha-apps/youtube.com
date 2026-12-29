@@ -542,7 +542,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** Cover the previous account before navigation can replace its document. The [context] shows the page, and [going] runs once nothing speaks against it. */
-    fun website(path: String, title: String, context: String = MAIN, going: () -> Unit = {}) {
+    fun website(path: String, title: String, context: String = MAIN, going: () -> Unit = {}, shown: () -> Unit = {}) {
         val source = desk ?: return
         val now = source.live
         if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave", open = true) { switch(people.current) }
@@ -562,6 +562,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
+            // The page that came to the front counts as a visit of its own, so only the account is compared.
+            if (opened && live === now && desk === source && !now.over) shown()
             if (!opened && context == CHAT) source.chat.stayed()
             if (!opened && current()) {
                 now.main.resting = !foreground

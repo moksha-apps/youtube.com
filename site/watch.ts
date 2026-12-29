@@ -33,7 +33,7 @@ function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
-  info(`watch:${id}`, { id, ...read.about, list: read.list });
+  info(`watch:${id}`, { id, ...read.about, list: read.list, at: Date.now() });
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
 
@@ -41,7 +41,7 @@ function opened(asked: string, data: Json) {
 function shown(data: Json) {
   const read = readShort(data);
   if (!read) return;
-  info(`watch:${read.id}`, trim(read));
+  info(`watch:${read.id}`, { ...trim(read), at: Date.now() });
 }
 
 /** The threads whose replies were asked for last, with the one on the screen at the end. */

@@ -57,8 +57,8 @@ export const commands: Record<string, Command<any>> = {
   setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
 
-/** A channel by its id, or by its handle as a Short knows it. */
-const CHANNEL = /^(UC[\w-]{22}|@[^/?#\s]{1,60})$/;
+/** A channel by its id. A handle can move to another channel, so nothing is read again by it. */
+const CHANNEL = /^UC[\w-]{22}$/;
 const VOTES: Record<string, string> = { LIKE: 'like', DISLIKE: 'dislike', INDIFFERENT: 'none' };
 const side = (state: unknown) => state === 'on' ? 'true' : state === 'off' ? 'false' : '';
 
@@ -66,8 +66,8 @@ const side = (state: unknown) => state === 'on' ? 'true' : state === 'off' ? 'fa
 async function told(effect: string, id: string): Promise<string> {
   if (effect === 'like' && isVideo(id)) return VOTES[(await videoNow(id))?.like] ?? '';
   if (effect === 'subscribed' && CHANNEL.test(id)) {
-    const head = await headNow(id.startsWith('@') ? `/${id}` : `/channel/${id}`);
-    return head && (id.startsWith('@') || head.id === id) ? side(head.state) : '';
+    const head = await headNow(`/channel/${id}`);
+    return head?.id === id ? side(head.state) : '';
   }
   if (effect === 'kept' && /^[\w-]{2,80}$/.test(id)) {
     const head = await headNow(`/playlist?list=${id}`);
