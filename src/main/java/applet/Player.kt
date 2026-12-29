@@ -8,6 +8,7 @@ import computer.nirvana.moksha.runtime.PagePlace
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -139,7 +140,10 @@ class Player(private val desk: Desk) {
     fun previous() {
         val item = previous.lastOrNull() ?: inOrder()?.let { (items, at) -> items.getOrNull(at - 1) }
         if (item == null) return seek(0.0)
+        if (!free) return
+        val from = id
         consent(item.id) {
+            if (!free || id != from) return@consent
             if (previous.lastOrNull() === item) previous.removeAt(previous.lastIndex)
             seed?.takeIf { it.id == id }?.let {
                 if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
@@ -179,13 +183,19 @@ class Player(private val desk: Desk) {
     /** The open playlist, while it plays in the order it has. */
     private fun inOrder() = ofList().takeIf { shuffled.isEmpty() || shuffled != playlistId(path) }
 
+    /** Whether what the account left to play may start now. Before anything plays, the page that plays has nothing to prove. */
+    private val free get() = if (stage == Stage.HIDDEN) desk.live.guest || desk.proven else desk.following
+
     fun advance(at: Int = 0) {
-        if (asleep || picture) return
         val waiting = queue.getOrNull(at)
-        val item = waiting ?: next() ?: return
+        val item = if (asleep || picture || !free) null else waiting ?: next()
+        if (item == null) { if (countdown != null) stay(); return }
+        val from = id
+        // While the person is asked, no countdown stands still. A no leaves the finished video as it is.
+        if (asks && item.id != from && (countdown != null || now.id == from && now.state == "ended")) stay()
         consent(item.id) {
-            // The queue may have changed while the person was asked.
-            if (queue.getOrNull(at) !== waiting) return@consent
+            // The account, the video or the queue may have changed while the person was asked.
+            if (asleep || picture || !free || id != from || queue.getOrNull(at) !== waiting || waiting == null && next()?.id != item.id) return@consent
             val current = seed?.takeIf { it.id == id }
             if (current != null) {
                 previous.add(current)
@@ -625,12 +635,16 @@ class Player(private val desk: Desk) {
         // A playlist in a new order goes on in that order. The website only knows its own.
         val spent = shuffled.isNotEmpty() && shuffled == playlistId(path)
         val goes = runs && !asleep && !picture && over != id && desk.following
-        if (goes && queue.isNotEmpty() || goes && spent && desk.prefs.autoplay && next() != null) { hush(); return advance() }
+        if (goes && queue.isNotEmpty() || goes && spent && desk.prefs.autoplay && next() != null) {
+            if (asks) { ends(); problem = "This video has ended" }
+            hush()
+            return advance()
+        }
         if (!goes || spent || !desk.prefs.autoplay) { ends(); problem = "This video has ended"; return hush() }
         val list = playlistId(path)
         val there = "/watch?v=$next" + if (list.isEmpty()) "" else "&list=$list"
         // On mobile data nothing changes until the person has said yes.
-        if (asks) { ends(); problem = "This video has ended"; hush(); return consent(next) { begin(next, there, null) } }
+        if (asks) { ends(); problem = "This video has ended"; hush(); val from = id; return consent(next) { if (free && id == from) begin(next, there, null) } }
         begins()
         clip = null; repeatVideo = false
         id = next; path = there
@@ -662,16 +676,18 @@ class Player(private val desk: Desk) {
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return ends() }
         if (stage == Stage.SHORTS) return
         if (repeatVideo && !now.live) { play(); return }
-        if (!desk.prefs.autoplay && queue.isEmpty() || next() == null) return
+        if (!desk.prefs.autoplay && queue.isEmpty() || !desk.following || next() == null) return
+        val from = id
         counting = desk.scope.launch {
+            // Whose list this is has to stay proven all the way.
+            launch { snapshotFlow { desk.following }.first { !it }; stay() }
             for (left in 5 downTo 1) { countdown = left; delay(1_000) }
-            countdown = null
-            if (!asleep && runs && (desk.prefs.autoplay || queue.isNotEmpty())) advance()
+            if (id == from && !asleep && runs && desk.following && (desk.prefs.autoplay || queue.isNotEmpty())) advance() else stay()
         }
     }
     fun stay() { ends(); over = id }
-    /** Starts the next one before the countdown is over. While the person is asked about mobile data everything stays as it is. */
-    fun hasten() { counting?.cancel(); advance() }
+    /** Starts the next one before the countdown is over. */
+    fun hasten() = advance()
 
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
     fun next(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
@@ -745,7 +761,13 @@ class Player(private val desk: Desk) {
         // Home does not always hold Shorts.
         begin(first.orEmpty(), "/shorts/${first.orEmpty()}", null)
     }
-    fun nextShort(forward: Boolean) { if (asleep) return; begins(); problem = ""; swipes++; tell(if (forward) "nextShort" else "previousShort") }
+    fun nextShort(forward: Boolean) { if (asleep) return; begins(); problem = ""; swipes++; val from = id; desk.scope.launch { step(forward, from) } }
+    /** False when the website stays where it is, as it does at either end of the row. */
+    private suspend fun step(forward: Boolean, from: String): Boolean {
+        val said = desk.around.tell(if (forward) "nextShort" else "previousShort")
+        if (said?.optBoolean("missing") == true && id == from) desk.app.tell("This Short's page has no button the app knows", "Open YouTube") { desk.app.website("/shorts/$from", "Short", PLAYER) }
+        return said?.optBoolean("done") != false
+    }
     fun swiped(forward: Boolean) {
         if (asleep) return
         begins()
@@ -755,7 +777,7 @@ class Player(private val desk: Desk) {
         swipes++
         desk.scope.launch {
             // At either end of the row the website stays where it is.
-            val moves = desk.around.tell(if (forward) "nextShort" else "previousShort")?.optBoolean("done") != false
+            val moves = step(forward, from)
             if (moves) delay(8_000)
             if (gone == from) gone = ""
         }

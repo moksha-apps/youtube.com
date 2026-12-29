@@ -73,7 +73,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         Divider()
         val told = remember { desk.feeds.info("suggest") }
         val typed = field.text.trim()
-        LaunchedEffect(typed) { if (typed.isNotEmpty()) { delay(120); desk.feeds.tell("suggest", args("text" to typed)) } }
+        LaunchedEffect(typed, proven) { if (typed.isNotEmpty() && proven) { delay(120); if (desk.proven) desk.feeds.tell("suggest", args("text" to typed)) } }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
             if (past.isNotEmpty() && field.text.isBlank()) item("recent-header") {
