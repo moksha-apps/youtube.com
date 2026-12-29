@@ -65,7 +65,10 @@ class MainActivity : ComponentActivity() {
     fun listen(search: Place.Search) {
         if (voiceTarget != null) return
         voiceTarget = search
-        app.desk?.player?.yields()
+        scope.launch { if (app.settles() && app.desk?.place === search) speak() else voiceTarget = null }
+    }
+
+    private fun speak() {
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
             .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube")

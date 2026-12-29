@@ -353,6 +353,19 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private set
     /** Whatever may be heard now, or in a moment. Every screen has a button that stops it. */
     internal val sounding: Player? get() = desk?.player?.takeIf { it.sounding } ?: retiring
+    /**
+     * Makes room for a window of Android, which covers the button that stops the sound. True when nothing can be heard any
+     * more and the person is still where they asked for it, with the same proof.
+     */
+    internal suspend fun settles(): Boolean {
+        val desk = desk ?: return false
+        val place = desk.place
+        val proof = desk.live.main.now
+        val silent = desk.player.settle() && withTimeoutOrNull(3_000) { snapshotFlow { sounding }.first { it == null }; true } == true
+        if (this.desk !== desk || desk.place !== place || desk.live.main.now != proof || checking || !foreground || desk.sheet != null) return false
+        if (!silent) tell("The video could not be stopped yet. Try again in a moment.", open = true)
+        return silent
+    }
     /** Ends what is open while its session stays. The button that stops its sound outlives it, until the browser confirms silence or ends the page. */
     private fun retire(now: Live) {
         val player = desk?.player

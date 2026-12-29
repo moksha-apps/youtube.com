@@ -333,6 +333,12 @@ class Player(private val desk: Desk) {
 
     /** Pauses for something that comes between. */
     internal fun yields() { if (runs) pause() }
+    /** Stops for a window of Android, which has no button for that. True once the browser confirms the silence, or the page that played is gone. */
+    internal suspend fun settle(): Boolean {
+        if (runs || preparing || starting?.isActive == true) pause()
+        if (!audio.quiet && withTimeoutOrNull(3_000) { audio.silent() } != true) drop()
+        return audio.quiet
+    }
     val queue = mutableStateListOf<Video>()
     /** Videos the person has put before the open one in the queue. They have had their turn, unless the queue goes round. */
     val above = mutableStateListOf<Video>()
