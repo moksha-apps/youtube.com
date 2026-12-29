@@ -79,7 +79,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun wear(value: Theme) { look.value = value; store.edit().putString("theme", value.name).apply() }
     val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
-    var state by mutableStateOf(initialScreen(people.current, people.all.isNotEmpty(),
+    var state by mutableStateOf(initialScreen(people.current, people.all.isNotEmpty() || people.unread,
         owners(Person.GUEST.handle).isNotEmpty(), store.getBoolean("choseEntry", false)))
         private set
     val desk: Desk? get() = (state as? State.Open)?.desk
@@ -127,18 +127,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     private fun start(signIn: Boolean) {
         scope.launch {
-            if (first) { first = false; sweep() }
             if (signIn) add() else enter(people.current)
         }
     }
 
-    /** Removes what removed accounts left. The browser lets go of a profile only before it has opened any. */
-    private suspend fun sweep() {
-        for (handle in people.gone) try {
-            if (!erase(handle)) Log.w("applet", "files stay until the next start")
-            else if (Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) && people.erased(handle)) store.edit().remove("owners $handle").commit()
-        } catch (failure: ClientFailure) { Log.w("applet", "profile stays until the next start ${failure.code}") }
-    }
     fun privateViewing() = leave {
         val guest = people.privateGuest()
         // Leave the regular profile selected. A killed process can never restore this one.
@@ -148,7 +140,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { switch(people.current) }
         if (people.unread) return@leave refuse()
         // A sign-in that was begun goes on where it was. If Google finished it, the account opens and is kept.
-        val begun = people.unfinished.lastOrNull()
+        val begun = people.unfinished.lastOrNull() ?: people.spare()
         val fresh = begun ?: people.fresh()
         if (begun == null && !people.started(fresh)) {
             return@leave refuse("This phone could not write down a new account")
@@ -222,14 +214,21 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (before.handle == person.handle) before = people.current
         val last = live?.takeIf { it.person.handle == person.handle }
         val pictures = listOfNotNull(desk?.images?.takeIf { last != null }, albums.remove(person.handle))
-        if (last != null) { leaving?.cancel(); (people.all.firstOrNull() ?: Person.GUEST).let { people.current = it; enter(it) } }
+        if (last != null) { leaving?.cancel(); enter(Person.GUEST) }
         scope.launch {
             // What is still open would write again what is erased here.
             for (owner in owners(person.handle)) drafts.remove(settings(owner, person.handle))?.end()
             val closed = last == null || withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
             pictures.forEach { it.close() }
-            // Both are tried again at the next start, before the browser has opened any profile.
-            tell(if (erase(person.handle) && closed) "Its lists, drafts and settings are erased. Its sign-in goes when the app starts next" else "Some of its files could not be erased yet. The app tries again when it starts next", open = true)
+            // This runs because the person asked just now. If the app stops first, the next start asks again.
+            val erased = erase(person.handle) && closed
+            val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
+            if (gone && people.erased(person.handle)) store.edit().remove("owners ${person.handle}").commit()
+            tell(when {
+                gone -> "It is gone from this phone"
+                erased -> "Its lists, drafts and settings are erased. Its sign-in is still on this phone. Finish removing it under Accounts after the app has started again"
+                else -> "Some of it could not be erased. Finish removing it under Accounts after the app has started again"
+            }, open = true)
         }
         tell("Removing the account", open = true)
     }
@@ -473,6 +472,19 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (known(now.person)) expired(now.person) else enter(before)
     }
 
+    private var noticed = false
+    /** Once after the start: what about the accounts on this phone needs the person's choice. Nothing is chosen for them. */
+    private fun notice() {
+        val text = when {
+            people.unread -> "The accounts saved on this phone could not be read. They were left as they are"
+            people.strayed -> "The account you used last was not found, so nobody is signed in"
+            people.older.any { it.past == Past.REMOVED } -> "An account you removed still has data on this phone"
+            people.older.any { it.past == Past.PRIVATE } -> "An Incognito session still has data on this phone"
+            else -> return
+        }
+        tell(text, "Accounts", open = true) { desk?.let { it.sheet = Sheets.Accounts } }
+    }
+
     /** Opens the things of the proven account. The same account keeps what it had open. */
     private fun admit(now: Live, owner: String) {
         if (desk?.owner == owner || now.person.privateViewing && !now.guest) return
@@ -496,6 +508,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         checking = false
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
+        if (!noticed) { noticed = true; notice() }
         if (person.guest && !now.guest) tell("This sign-in is not one of your accounts here", "Add it", open = true) { add() }
         if (!now.guest) next.scope.launch {
             val page = next.feeds.info("page:/feed/library")

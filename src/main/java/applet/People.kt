@@ -21,7 +21,7 @@ import org.json.JSONObject
     companion object { val GUEST = Person("", "Guest") }
 }
 
-/** What a mark of an earlier build says about a browser profile that is not in the list. */
+/** What a mark that was left on this phone says about a browser profile that is not in the list. */
 enum class Past {
     /** The person removed this account. It never opens again. */
     REMOVED,
@@ -47,38 +47,45 @@ class People(context: Context) {
     /** The first builds wrote the list down as it is. */
     init { if (plain != null) write(all) }
     var current: Person
-        get() = all.find { it.handle == store.getString("current", "") } ?: Person.GUEST
+        get() = all.find { it.handle == chosen } ?: Person.GUEST
         set(value) { if (!unread) store.edit().putString("current", value.handle).apply() }
 
-    // Kinds of profiles that are not in the list. The browser lets go of one only before it is first used, so
-    // everything that may be erased waits for the next start. Their names carry the version of what they mean, so a
-    // mark that another build left is never taken for one of these.
+    /** Null when nothing usable was written down. */
+    private val chosen get() = runCatching { store.getString("current", null) }.getOrNull()
+    /** The account used last is not in the list, so a guest watches until the person chooses. */
+    val strayed get() = !unread && all.isNotEmpty() && chosen.let { at -> at == null || at.isNotEmpty() && all.none { it.handle == at } }
+
+    // Kinds of profiles that are not in the list. A mark alone never erases anything: the person asks for that, and
+    // after a restart is asked again. The browser lets go of a profile only while this process has not used it. The
+    // names carry the version of what they mean, so a mark that another build left is never taken for one of these.
     /** Made for a sign-in, but Google's page never opened in it. */
     private val unshown get() = handles(UNSHOWN)
     /** The person asked for these to go. */
     private val removed get() = handles(REMOVED)
-    /** Incognito, which says that it goes at the next start. */
+    /** Incognito. It is never an account. */
     private val incognito get() = handles(INCOGNITO)
     /** Google's page was open in these. Somebody may have signed in, so only the person can say that they may go. */
     var unfinished by mutableStateOf(handles(UNFINISHED).map(::left))
         private set
-    /** What earlier builds marked, each kind apart. Nothing happens to these before the person decides, and only [Past.BEGUN] may still open. */
+    /** What this process marked itself. It was asked for just now, so it is not asked about before the next start. */
+    private val recent = HashSet<String>()
+    /** What was marked before this start, each kind apart. Nothing happens to these before the person decides, and only [Past.BEGUN] may still open. */
     var older by mutableStateOf(earlier())
         private set
     private fun earlier(): List<Leftover> {
-        val settled = all.map { it.handle }.toSet() + unfinished.map { it.handle } + unshown + removed + incognito
-        return OLDER.flatMap { (name, past) -> handles(name).map { it to past } }.distinctBy { it.first }.filter { it.first !in settled }
+        val settled = all.map { it.handle }.toSet() + unfinished.map { it.handle } + unshown + recent
+        return MARKS.flatMap { (name, past) -> handles(name).map { it to past } }.distinctBy { it.first }.filter { it.first !in settled }
             .map { (handle, past) -> Leftover(Person(handle, privateViewing = past == Past.PRIVATE), past) }
     }
 
-    /** Whether an earlier build left a mark that keeps this profile from ever opening again. */
-    fun closed(handle: String) = older.any { it.person.handle == handle && it.past != Past.BEGUN }
+    /** Whether a mark keeps this profile from ever opening again. */
+    fun closed(handle: String) = handle in removed || older.any { it.person.handle == handle && it.past != Past.BEGUN }
+
+    /** A profile that was made for a sign-in, but Google's page never opened in it. It serves the next one. */
+    fun spare(): Person? = unshown.firstOrNull { handle -> !closed(handle) && all.none { it.handle == handle } && unfinished.none { it.handle == handle } }?.let(::Person)
 
     private fun handles(name: String) = store.getStringSet(name, emptySet()).orEmpty()
     private fun left(handle: String) = Person(handle, "Unfinished sign-in")
-
-    /** What the next start may erase. An account in the list is never part of it, so nothing is while the list cannot be read. */
-    val gone: Set<String> get() = if (unread) emptySet() else (unshown + removed + incognito) - all.map { it.handle }.toSet() - unfinished.map { it.handle }.toSet()
 
     fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) })
 
@@ -96,6 +103,7 @@ class People(context: Context) {
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
     fun started(person: Person): Boolean {
         val kind = if (person.privateViewing) INCOGNITO else UNSHOWN
+        recent += person.handle
         return store.edit().putStringSet(kind, handles(kind) + person.handle).commit()
     }
 
@@ -124,9 +132,11 @@ class People(context: Context) {
     /** False when the phone did not write it down. The account then stays in the list. */
     fun remove(person: Person): Boolean {
         val rest = unfinished.filter { it.handle != person.handle }
+        recent += person.handle
         return write(all.filter { it.handle != person.handle }) {
-            putStringSet(UNFINISHED, rest.map { it.handle }.toSet()).putStringSet(REMOVED, removed + person.handle).forgetOlder(person.handle)
-        }.also { if (it) { unfinished = rest; older = earlier() } }
+            putStringSet(UNFINISHED, rest.map { it.handle }.toSet()).putStringSet(REMOVED, removed + person.handle).putStringSet(UNSHOWN, unshown - person.handle).putStringSet(INCOGNITO, incognito - person.handle).forgetOlder(person.handle)
+            if (chosen == person.handle) putString("current", "")
+        }.also { if (it) { unfinished = rest; older = earlier() } else recent -= person.handle }
     }
 
     private fun android.content.SharedPreferences.Editor.forgetOlder(handle: String) = apply { for (kind in OLDER.keys) putStringSet(kind, handles(kind) - handle) }
@@ -139,6 +149,7 @@ class People(context: Context) {
         return write(next)
     }
 
+    /** Its profile and everything the app kept for it are gone. */
     fun erased(handle: String) = store.edit().apply { for (kind in KINDS) putStringSet(kind, handles(kind) - handle) }.commit()
 
     private fun write(next: List<Person>, also: android.content.SharedPreferences.Editor.() -> Unit = {}): Boolean {
@@ -160,6 +171,7 @@ class People(context: Context) {
          * "gone" to "unfinished", so that says no more than "gone" does.
          */
         val OLDER = linkedMapOf("removed" to Past.REMOVED, "incognito" to Past.PRIVATE, "gone" to Past.UNSURE, "unfinished" to Past.UNSURE, "unshown" to Past.BEGUN)
+        val MARKS = listOf(REMOVED to Past.REMOVED, INCOGNITO to Past.PRIVATE) + OLDER.toList()
     }
 
     private val plain get() = store.getString("all", "")?.takeIf { it.startsWith("[") }

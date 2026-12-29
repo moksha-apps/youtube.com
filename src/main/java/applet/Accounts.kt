@@ -47,8 +47,8 @@ private fun Others(desk: Desk, add: () -> Unit) {
     // Google's page was open for it, so it may hold a sign-in. Only the person can say that it may go.
     for (one in people.unfinished) Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before. Choose to go on or remove it") { desk.sheet = Sheets.PersonMenu(one) }
     for (one in people.older) when (one.past) {
-        Past.REMOVED -> Line(Glyph.LEAVE, "Finish removing an account", "You removed it in an earlier version. Its sign-in may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
-        Past.PRIVATE -> Line(Glyph.HIDE, "Finish closing Incognito", "What an earlier version left of it may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
+        Past.REMOVED -> Line(Glyph.LEAVE, "Finish removing an account", "You removed it before. Its sign-in may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
+        Past.PRIVATE -> Line(Glyph.HIDE, "Clear an Incognito session", "Its browser data may still be on this phone") { desk.sheet = Sheets.Forget(one.person) }
         Past.UNSURE -> Line(Glyph.PERSON, "Profile from an earlier version", "It may be an account you removed, so it does not open again") { desk.sheet = Sheets.PersonMenu(one.person) }
         Past.BEGUN -> Line(Glyph.PERSON, "Sign-in from an earlier version", "Google's page never opened in it. Choose to go on or remove it") { desk.sheet = Sheets.PersonMenu(one.person) }
     }

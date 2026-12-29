@@ -73,12 +73,11 @@ private fun Middle(title: String, detail: String, art: Art = Art.ARCH, actions: 
 @Composable
 internal fun Others(app: App, person: Person) {
     val before = app.before.takeIf { app.attempt.adding && app.attempt.person.handle == person.handle && it.handle != person.handle }
-    val account = app.people.all.firstOrNull()
     // Nobody is proven here, so no account is named.
     when {
         person.privateViewing -> Action("Leave Incognito", small = true) { app.switch(app.people.current) }
         before != null -> Action("Go back", small = true) { app.switch(before) }
         !person.guest -> Action("Use as guest", small = true) { app.switch(Person.GUEST) }
-        account != null -> Action("Use your account", small = true) { app.switch(account) }
+        else -> app.people.all.let { all -> all.take(4).forEachIndexed { at, one -> Action(if (all.size == 1) "Use your account" else "Use account ${at + 1}", small = true) { app.switch(one) } } }
     }
 }
