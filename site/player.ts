@@ -279,8 +279,10 @@ let leaving = false;
 
 /** The last press ended with a pause in this page. That can be the person's own choice, so only their next Play starts anything. */
 let rested = false;
-/** The website went from the open video to this one by itself. The app decides about it. */
+/** The website went from the open video to this one by itself. The app starts nothing because of that. */
 let strayed = '';
+/** The press whose video was seen to run until its own end. Only that lets the app go on with another video. */
+let finished = '';
 /** The video of the last press has played here, so another one in its place is a move and not a page that still loads. */
 let came = false;
 /** The stops this page has made itself and the browser has not told about yet, for each player of the browser. Any other pause is somebody's. */
@@ -320,7 +322,14 @@ function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?
   meant = press.id;
   rested = came = false;
   step = null;
-  strayed = '';
+  strayed = finished = '';
+}
+
+/** Notes that the open video itself came to its end while it moved. A jump to the end, an advertisement and a change of the address are none. */
+function finishes() {
+  const media = video();
+  if (media?.ended && held?.request && held.ran && held.sounds === running(media, false) && ours() && !isShort() &&
+    !site()?.classList.contains('ad-showing')) finished = held.request;
 }
 
 /** Ends the press. Nothing brings it back, unless the app only [waits] for a proof and asks again under the same name. */
@@ -506,6 +515,7 @@ function report(soon = true) {
   dress();
   hold();
   check();
+  finishes();
   const open = current();
   if (held && !held.id && isShort() && open && (held.not ? open !== held.not : arrived === held.request)) {
     held.id = meant = open;
@@ -556,6 +566,7 @@ function report(soon = true) {
   now.request = granted;
   if (rested) now.rested = true;
   if (strayed) now.strayed = strayed;
+  if (finished) now.finished = finished;
   if (theirs) now.quiet = true;
   const media = video();
   if (media && held?.sounds && held.sounds === running(media, now.ad) && now.state === 'playing' && ours() && !media.paused) now.heard = true;

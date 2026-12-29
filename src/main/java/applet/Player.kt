@@ -420,10 +420,10 @@ class Player(private val desk: Desk) {
     private val proof: Any? get() = live.playing.now?.takeIf { known && it.owner == desk.owner && desk.me.isNotEmpty() }?.let { it.turn to if (live.guest) 0 else live.main.now?.turn }
     private val ready get() = proof != null
 
-    /** Plays what waits at [at]. What was open stays within reach, unless [keep] is false. */
-    fun advance(at: Int = 0, keep: Boolean = true) {
+    /** Plays what waits at [at], and with [only] nothing but that video. What was open stays within reach, unless [keep] is false. */
+    fun advance(at: Int = 0, keep: Boolean = true, only: Video? = null) {
         val waiting = queue.getOrNull(at)
-        val item = if (asleep || picture || !free) null else waiting ?: next()
+        val item = if (asleep || picture || !free) null else (waiting ?: next()).takeIf { only == null || it.same(only) }
         if (item == null) { if (countdown != null) stay(); return }
         val from = id
         val left = countdown
@@ -1164,8 +1164,12 @@ class Player(private val desk: Desk) {
         // A start that lands while nobody is proven, too. What already ran for a moment goes on under its cover.
         else if (now.playing && (!runs || fresh && !ready) && !away && pausing?.isActive != true) hush(runs)
         if (now.playing && now.id == id && (!fresh || moves && ready && now.request == request)) { if (landed == 0L) landed = heardAt else if (heardAt - landed > 2_000) { fresh = false; start = null } } else landed = 0
-        if (now.strayed.isNotEmpty() && !away && now.id != id && starting?.isActive != true) {
-            if (stage == Stage.WATCH || stage == Stage.MINI) { if (runs) moved(now.strayed) else if (countdown == null && problem.isEmpty()) problem = if (over == id) OVER else PAUSED }
+        // The page saw the video of this press run to its own end. That counts once, also when the website is somewhere else by now.
+        val natural = runs && !away && now.request == request && finished != request && it.optString("finished") == request
+        if (natural) { finished = request; ended(!now.live) }
+        else if (now.strayed.isNotEmpty() && !away && now.id != id && starting?.isActive != true) {
+            // The website did not wait for the app's own countdown, which decides what comes next and when.
+            if (stage == Stage.WATCH || stage == Stage.MINI) { if (runs) { if (countdown == null) strays() } else if (countdown == null && problem.isEmpty()) problem = if (over == id) OVER else PAUSED }
         }
         // A Short that the website went to by itself waits for Play.
         if (runs && stage == Stage.SHORTS && now.strayed.isNotEmpty() && now.strayed == id) rests()
@@ -1179,36 +1183,18 @@ class Player(private val desk: Desk) {
                 if (panel != Panel.CHAT) panel = Panel.NONE
                 problem = if (now.broadcast?.status == "ended") "This live stream has ended" else "Live playback stopped"
             }
-            else if (!it.optBoolean("previewEnded")) ended()
+            else if (!natural && finished != request && !it.optBoolean("previewEnded")) ended(false)
         }
     }
 
-    /** The website went to the video [next] by itself, as it does in a playlist, and its page waits there without a sound. The app opens it under a start of its own, or it stays closed. */
-    private fun moved(next: String) {
-        // The website did not wait for the app's own countdown, which decides what comes next and when.
-        if (countdown != null) return
-        if (declined == id) { ends(); problem = OVER; return }
+    /**
+     * The website went to another video by itself, and nothing says that the open one came to its end. Its page waits
+     * there without a sound, and only the person's own Play starts anything.
+     */
+    private fun strays() {
         // The timer was set for the end of what was open.
-        if (sleep == -1L || sleep == -2L && last) { sleepIn(0); stay(); problem = OVER; return }
-        // A playlist in a new order goes on in that order. The website only knows its own.
-        val spent = shuffled.isNotEmpty() && shuffled == playlistId(path)
-        // Only what has really played for this press goes on by itself.
-        val goes = runs && released && !asleep && !picture && over != id && desk.following
-        if (goes && (queue.isNotEmpty() || spent) && onward() != null) {
-            if (asks) { ends(); problem = OVER }
-            return advance()
-        }
-        if (!goes || spent || queue.isNotEmpty() || repeatVideo || !desk.prefs.autoplay && !(listed && inOrder() != null)) { ends(); problem = OVER; return }
-        val list = playlistId(path)
-        val there = "/watch?v=$next" + if (list.isEmpty()) "" else "&list=$list"
-        // On mobile data nothing changes until the person has said yes.
-        if (asks) {
-            ends(); problem = OVER
-            val from = id
-            val mine = turn
-            return consent(next, { turn == mine && now.id == next && free && !picture }, { if (it && id == from) declined = from }) { begin(next, there, null) }
-        }
-        begin(next, there, null)
+        if (sleep == -1L || sleep == -2L && last) sleepIn(0)
+        halt(if (over == id) OVER else PAUSED)
     }
 
     /** The person's own speed, quality and captions, once for each video. */
@@ -1231,7 +1217,10 @@ class Player(private val desk: Desk) {
     /** Nothing of the queue or the playlist is left. */
     private val last get() = queue.isEmpty() && inOrder()?.let { (items, at) -> at < 0 || at >= items.lastIndex } != false
 
-    private fun ended() {
+    /** The press whose end has been dealt with. */
+    private var finished = ""
+    /** The open video is over. Something may follow only when it is [natural], so when it ran to its end by itself. */
+    private fun ended(natural: Boolean) {
         // This can be news from before the video was paused, or from before the app went out of sight. What never played has no end either.
         if (asleep || !runs) return
         if (!released) return ends()
@@ -1240,7 +1229,7 @@ class Player(private val desk: Desk) {
         if (stage == Stage.SHORTS) return
         // The person is being asked about another video already.
         if (desk.sheet is Sheets.Mobile) return
-        if (counts) count() else ends()
+        if (natural && counts) count() else ends()
     }
     private val counts get() = desk.following && onward() != null
     /** Counts down to the next video. */
@@ -1259,12 +1248,12 @@ class Player(private val desk: Desk) {
             if (!onward().same(next)) return@launch count()
             watch.cancel()
             countdown = null
-            advance()
+            advance(only = next)
         }
     }
     fun stay() { ends(); over = id }
     /** Starts [video], the one that was shown, before the countdown is over. */
-    fun hasten(video: Video) { if (next().same(video)) advance() else if (countdown != null) count() }
+    fun hasten(video: Video) { if (next().same(video)) advance(only = video) else if (countdown != null) count() }
 
     /** What is left of the queue and of the playlist. */
     private fun waiting(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
