@@ -191,7 +191,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
 
 /** What the website lists under [head] now. Nothing when that is gone or leads elsewhere. */
 private fun List<Entry>.under(head: Entry): List<Entry> {
-    val at = indexOfFirst { it.key == head.key && (it is Title && head is Title && it.path == head.path || it is Strip && head is Strip && it.path == head.path) }
+    val at = indexOfFirst { it.key == head.key && (it is Title && head is Title && it.path == head.path && it.title == head.title || it is Strip && head is Strip && it.path == head.path && it.title == head.title) }
     return (getOrNull(at) as? Strip)?.items ?: if (at < 0) emptyList() else drop(at + 1).takeWhile { it is Video }
 }
 
