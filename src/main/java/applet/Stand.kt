@@ -48,7 +48,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private var chat: FrameLayout? = null
     private var base: View? = null
     private var pages: View? = null
-    val playerHeld get() = clip?.childCount ?: 0 > 0
+    /** Lies over the page that plays while nobody is proven. It is part of the picture, so it also covers the small window. */
+    private var shade: View? = null
+    val playerHeld get() = page != null
     /** What the window shows where nothing else does. */
     var paper = Color.BLACK
         set(value) { field = value; pages?.setBackgroundColor(value); back() }
@@ -85,6 +87,9 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val screen = compose { Shell(app) }.apply { setBackgroundColor(app.palette.paper.toArgb()) }
         pages = screen
         val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE; reach(false) }
+        // It takes the finger as well, so nothing unseen is pressed.
+        shade = View(activity).apply { setBackgroundColor(Color.BLACK); isClickable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; visibility = GONE }
+        picture.addView(shade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val controls = compose { Controls(app) }
         base = slot; clip = picture; over = controls
         addView(slot, 0); addView(picture, 1); addView(controls, 2)
@@ -95,7 +100,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val slot = FrameLayout(activity)
         val into = clip ?: return
         page = slot
-        into.addView(slot, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
+        into.addView(slot, 0, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
         // A page with no size does not lay out, so it has one before it is seen.
         var attached = false
         try {
@@ -147,12 +152,12 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         bare = false
         (pages as? ComposeView)?.disposeComposition()
         listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
-        base = null; chat = null; clip = null; over = null; page = null; pages = null
+        base = null; chat = null; clip = null; shade = null; over = null; page = null; pages = null
     }
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Boolean)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Boolean, val veiled: Boolean)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -163,7 +168,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
         val open = app.state is State.Open && !app.checking
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true, app.live?.website == true && app.desk?.chat?.visiting == true)
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true, app.live?.website == true && app.desk?.chat?.visiting == true, player?.veiled == true)
     }
 
     private fun draw(it: Arranged) {
@@ -172,6 +177,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         bare = !it.covered && base != null
         chat?.let { slot -> rest(slot, !it.chat) }
         over?.visibility = if (it.controls) VISIBLE else GONE
+        shade?.visibility = if (it.veiled) VISIBLE else GONE
         clip?.apply {
             // A page in a hidden view keeps asking for frames that nobody can draw. At rest it lies under the
             // applet's own page instead, one pixel large, where the runtime lets it finish.

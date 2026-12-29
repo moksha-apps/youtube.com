@@ -52,15 +52,18 @@ fun Controls(app: App) {
 /** The still picture of the video, over the player until it has one of its own. */
 @Composable
 private fun Poster(player: Player, frame: Frame) {
-    AnimatedVisibility(!player.shown, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
+    AnimatedVisibility(!player.shown || player.veiled, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
         val rest = Stand.place(player, frame)
         Box(Modifier.size(px(rest.width), px(rest.height)).graphicsLayer {
             val at = Stand.move(player, frame)
             transformOrigin = TransformOrigin(0f, 0f); scaleX = at.scale; scaleY = at.scale; translationX = at.x; translationY = at.y; alpha = 1f - player.dropped.value
         }.background(Color.Black)) {
             // The thumbnail that was tapped is already here, and the sharper picture comes over it.
+            // Without proof of the account it stays black, since the picture may be one that only this account can see.
+            if (player.pictured) {
             player.origin?.let { Picture(player.seed?.image.orEmpty(), it.width, Modifier.fillMaxSize(), bed = Color.Black) }
             Still(player.id, player.seed?.image.orEmpty())
+            }
         }
     }
 }

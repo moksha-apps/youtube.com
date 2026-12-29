@@ -183,7 +183,7 @@ internal fun AskOf(desk: Desk) {
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
             Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { leave(); desk.app.leavePrivate() }
-            is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { leave(); ask.play() }
+            is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi, and pages already use some mobile data. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { leave(); ask.play() }
             Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
             Sheets.Bedtime -> Question("Time for bed?", "It's past the bedtime you set. Playback is paused.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
             else -> Unit

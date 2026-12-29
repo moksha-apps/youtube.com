@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -99,9 +100,12 @@ private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: L
 @Composable
 private fun PlayAll(desk: Desk, page: Place.Page, head: JSONObject, videos: List<Video>) {
     if (videos.any { !it.unavailable }) Row(Modifier.padding(horizontal = Gutter, vertical = if (page.kept) 12.dp else 6.dp), Arrangement.spacedBy(10.dp)) {
+        // The list may change while the person is asked about mobile data.
+        val listed = rememberUpdatedState(videos)
+        val same = { listed.value.map { it.key } == videos.map { it.key } }
         val id = page.playbackList(head.optString("id"))
-        Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN, icon = Glyph.PLAY) { desk.playAll(videos, id) }
-        Action("Shuffle", Modifier.weight(1f), icon = Glyph.SHUFFLE) { desk.playAll(videos.shuffled(), "") }
+        Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN, icon = Glyph.PLAY) { desk.playAll(videos, id, same) }
+        Action("Shuffle", Modifier.weight(1f), icon = Glyph.SHUFFLE) { desk.playAll(videos.shuffled(), "", same) }
     }
     Divider(Modifier.padding(top = if (page.kept) 0.dp else 8.dp))
 }

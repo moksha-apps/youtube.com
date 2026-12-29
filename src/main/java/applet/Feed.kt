@@ -163,7 +163,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                         row is Strip && page.path == "/feed/library" -> StripRow(desk, row, "View all")
                         page.isPost && row is Post -> PostWhole(desk, row)
                         page.isPost && row is Comment -> CommentRow(desk, row, open = { desk.app.website(page.path, "Post") })
-                        head?.optString("kind") == "channel" && row is Title && row.path.isPlaylist -> TitleRow(row.title, "Play all", { desk.follow(row.path, row.title) }) { desk.playAll(rows.drop(at + 1).takeWhile { it is Video }.filterIsInstance<Video>(), row.path.substringAfter("list=").substringBefore('&')) }
+                        head?.optString("kind") == "channel" && row is Title && row.path.isPlaylist -> TitleRow(row.title, "Play all", { desk.follow(row.path, row.title) }) {
+                            val videos = rows.drop(at + 1).takeWhile { it is Video }.filterIsInstance<Video>()
+                            desk.playAll(videos, row.path.substringAfter("list=").substringBefore('&')) { list.rows.containsAll(videos) }
+                        }
                         head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row)
                         row is Title && (page.path == "/feed/history" || page.path == NOTICES) -> Heading(row.title)
                         row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
@@ -190,7 +193,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
 @Composable
 private fun Shelf(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth()) {
     val videos = strip.items.filterIsInstance<Video>()
-    if (strip.path.isPlaylist) TitleRow(strip.title, "Play all", { desk.follow(strip.path, strip.title) }) { desk.playAll(videos, strip.path.substringAfter("list=").substringBefore('&')) }
+    val listed = rememberUpdatedState(strip)
+    if (strip.path.isPlaylist) TitleRow(strip.title, "Play all", { desk.follow(strip.path, strip.title) }) { desk.playAll(videos, strip.path.substringAfter("list=").substringBefore('&')) { listed.value == strip } }
     else if (strip.title.isNotEmpty()) TitleRow(strip.title, open = if (strip.path.isEmpty()) null else ({ desk.follow(strip.path, strip.title) }))
     for (one in if (strip.path.isEmpty()) videos else videos.take(4)) VideoRow(desk, one)
 }

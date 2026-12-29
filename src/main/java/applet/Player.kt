@@ -59,6 +59,7 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
 private const val COUNT = 5
 private const val LATE = "This video is taking long to load"
 private const val FAR = "YouTube could not be reached"
+private const val UNPROVEN = "This stopped until YouTube says whose page is open"
 private const val ROLE = "moksha=player"
 
 /**
@@ -112,14 +113,20 @@ class Player(private val desk: Desk) {
     var away by mutableStateOf(false)
         private set
     /** The website itself plays and pauses while it is in front. */
-    fun visited(shown: Boolean) { away = shown; if (!shown && now.playing && !asleep) begins() }
+    fun visited(shown: Boolean) { away = shown; if (!shown && now.playing && !asleep) begins(false) }
 
     /** Every start and every stop takes the next number, so what was meant for an earlier one can tell that it is over. */
     private var turn by mutableIntStateOf(0)
     /** Whether the person wants something to play. Only [begins] says yes. What still starts without it is paused again. */
     private var runs = false
-    private fun begins() { turn++; runs = true; counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
-    private fun ends() { turn++; runs = false; counting?.cancel(); countdown = null; proposed = null }
+    /** What was asked to start has not run for a moment yet, so the page may still be working on it. */
+    private var fresh = false
+    private var landed = 0L
+    /** The start that waits for the account to be proven again, by its [turn]. */
+    private var stalled: Int? = null
+    /** [asked] is false for what already plays. */
+    private fun begins(asked: Boolean = true) { turn++; runs = true; fresh = asked; landed = 0; stalled = null; counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun ends() { turn++; runs = false; fresh = false; stalled = null; counting?.cancel(); countdown = null; proposed = null }
 
     /** A video that really played when something came between. It ends with the next start or stop of any kind. */
     internal class Ticket(val id: String, val turn: Int)
@@ -143,8 +150,7 @@ class Player(private val desk: Desk) {
         val item = before()
         if (item == null) return seek(0.0)
         if (!free) return
-        consent(item.id, { before().same(item) }) {
-            if (!free) return@consent
+        consent(item.id, { free && !asleep && !picture && before().same(item) }) {
             if (previous.lastOrNull() === item) previous.removeAt(previous.lastIndex)
             seed?.takeIf { it.id == id }?.let {
                 if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
@@ -154,7 +160,8 @@ class Player(private val desk: Desk) {
         }
     }
 
-    fun startList(first: Video, rest: List<Video>) = consent(first.id) {
+    /** [still] says whether these are the videos of the list on the screen, after the person was asked. */
+    fun startList(first: Video, rest: List<Video>, still: () -> Boolean = { true }) = consent(first.id, still) {
         previous.clear()
         repeatVideo = false
         editQueue { clear() }
@@ -184,7 +191,12 @@ class Player(private val desk: Desk) {
     private fun inOrder() = ofList().takeIf { shuffled.isEmpty() || shuffled != playlistId(path) }
 
     /** Whether what the account left to play may start now. Before anything plays, the page that plays has nothing to prove. */
-    private val free get() = if (stage == Stage.HIDDEN) desk.live.guest || desk.proven else desk.following
+    private val free get() = if (stage == Stage.HIDDEN) known else desk.following
+    /** Whether it is proven right now whose the main page is. Nothing starts without it. */
+    private val known get() = live.guest || desk.proven
+    /** The page that plays has proven once that it is this account's. From then on it has to, before it is told to start something. */
+    private var established = false
+    private val ready get() = live.guest || desk.proven && (live.playing.now.let { if (it == null) !established else it.owner == desk.owner })
 
     fun advance(at: Int = 0) {
         val waiting = queue.getOrNull(at)
@@ -193,11 +205,16 @@ class Player(private val desk: Desk) {
         val from = id
         val left = countdown
         fun same() = if (waiting != null) queue.getOrNull(at) === waiting else queue.isEmpty() && next().same(item)
-        // The time stands still while the person is asked, and a no lets it go on. Without one, a no leaves the finished video as it is.
+        // The time stands still while the person is asked.
         if (asks && item.id != from) if (left != null) counting?.cancel() else if (now.id == from && now.state == "ended") stay()
-        consent(item.id, ::same, { if (left != null && countdown == left && id == from) count(left) }) {
-            // The account, the video or the queue may have changed by now.
-            if (asleep || picture || !free || id != from || !same()) return@consent stay()
+        val mine = turn
+        fun holds() = turn == mine && id == from && !asleep && !picture && free && same()
+        consent(item.id, ::holds, { refused ->
+            // A no is about this whole video. Nothing asks again when it ends, and nothing follows by itself.
+            if (refused && id == from) declined = from
+            if (id == from && turn == mine && (left != null || now.state == "ended")) stay()
+        }) {
+            if (!holds()) return@consent stay()
             val current = seed?.takeIf { it.id == id }
             if (current != null) {
                 previous.add(current)
@@ -234,6 +251,8 @@ class Player(private val desk: Desk) {
     private var framed = ""
     /** Whether YouTube lets this video go on in a small window, and the person wants that. */
     private val permitted by derivedStateOf { desk.prefs.picture && !away && !live.website && stage == Stage.WATCH && now.id == id && !now.live && now.floats }
+    /** The video after which the person did not want another one on mobile data. */
+    private var declined = ""
     /** The video after which nothing more should play. */
     private var over = ""
 
@@ -256,6 +275,13 @@ class Player(private val desk: Desk) {
 
     /** The picture belongs to the video that was asked for. */
     val shown by derivedStateOf { !cut && now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
+    /**
+     * Nobody has proven at this moment that this account may see what plays. The picture can say more than the title, so it
+     * is covered, in the small window too. No page says for sure that a video is public, so this holds for every video.
+     */
+    val veiled by derivedStateOf { stage != Stage.HIDDEN && !away && !desk.following }
+    /** Whether the still picture of the video may show instead. Before the video is there, it is the one that was tapped. */
+    val pictured get() = live.guest || desk.proven && (!shown || desk.following)
     /** What the video is called and who made it. It may be one that only this account can see, so without the account it has no name. */
     val title: String get() = if (!desk.following) "" else if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
     val by: String get() = if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
@@ -265,7 +291,7 @@ class Player(private val desk: Desk) {
 
     init {
         desk.scope.launch {
-            snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
+            snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; now.ad && now.id == id && folded.value == 0f && !veiled -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
         desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) dress(it.first) } }
@@ -386,11 +412,11 @@ class Player(private val desk: Desk) {
         // The clock of a page that is gone has stopped.
         val at = if (next == id && now.id == next && !now.live && !now.ad && now.state != "ended" && !path.startsWith("/shorts/")) if (cut) now.time else now.time() else 0.0
         if (anew && at > 5) resume = next to at else if (resume?.first != next) resume = null
-        if (next != id) { repeatVideo = false; clip = null }
+        if (next != id) { repeatVideo = false; clip = null; declined = "" }
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
-        if (same && !force && !anew && now.state != "ended" && now.state != "failed") { tell("play"); return }
+        if (same && !force && !anew && now.state != "ended" && now.state != "failed") return send("play")
         id = next
         over = ""
         thread = null
@@ -404,36 +430,46 @@ class Player(private val desk: Desk) {
                 return@launch
             }
             val end = SystemClock.elapsedRealtime() + 30_000
+            val began = SystemClock.elapsedRealtime()
             var loaded = 0L
             var asked = 0L
-            var proven = false
-            var unproven = 0L
+            var missing = 0L
+            // Whether the page has something to do that it has to forget again, and whether it ever had.
+            var sent = false
+            var tried = false
             while (SystemClock.elapsedRealtime() < end) {
-                if (asked > 0 && shown) return@launch
                 val clock = SystemClock.elapsedRealtime()
-                // Without proof nothing more is asked for. A page that only moved proves itself again at once. After that the start is given up.
-                if (desk.proven) { proven = true; unproven = 0 }
-                else if (proven && !desk.live.guest) {
-                    if (unproven == 0L) unproven = clock
-                    if (clock - unproven > 2_000) {
-                        ends()
-                        problem = "This stopped until YouTube says whose page is open"
-                        return@launch hush()
-                    }
+                // Without proof nothing is asked for, and what was asked for is taken back. A page that only moved proves itself again at once. After that the start is given up.
+                if (!known) {
+                    if (missing == 0L) missing = clock
+                    if (sent) { sent = false; tried = true; asked = 0; hush() }
+                    if (clock - missing > if (tried) 2_000 else 10_000) return@launch halt()
                     delay(100)
                     continue
                 }
+                missing = 0
+                if (asked > 0 && shown) return@launch
+                val held = live.playing.now
                 // A page that is gone hears nothing, so the app itself loads another one, and again until the connection is back.
-                val quiet = live.playing.held.value?.owner != desk.owner && clock - heardAt > 2_500
-                if ((lost && asked == 0L || anew && quiet) && clock - loaded > 10_000) {
+                val quiet = held?.owner != desk.owner && clock - heardAt > 2_500
+                val dead = quiet && (anew || established && clock - began > 8_000)
+                if ((lost && asked == 0L || dead) && clock - loaded > 10_000 && (held == null || held.owner == desk.owner || live.guest)) {
                     loaded = clock
+                    sent = true
+                    pausing?.cancel()
                     load(path)
                     // Loaded at its own address a video needs no asking. The page remembers what it was asked for.
                     if (id.isEmpty()) asked = 0
+                    if (!known) continue
                 }
                 if (asked == 0L) {
-                    if (stage != Stage.SHORTS) dress(share())
-                    if (desk.around.tell("open", args("path" to path, "again" to (anew && !lost)))?.optBoolean("done") == true) { asked = SystemClock.elapsedRealtime(); loaded = asked }
+                    if (ready && stage != Stage.SHORTS) dress(share())
+                    if (ready) {
+                        sent = true
+                        pausing?.cancel()
+                        if (desk.around.tell("open", args("path" to path, "again" to (anew && !lost)))?.optBoolean("done") == true) { asked = SystemClock.elapsedRealtime(); loaded = asked }
+                        if (!known) continue
+                    }
                 // What the page said before it was asked can still be about an earlier Short.
                 } else if (id.isEmpty() && now.short && now.id.isNotEmpty() && now.at >= asked) { id = now.id; this@Player.path = "/shorts/$id" }
                 delay(200)
@@ -451,10 +487,13 @@ class Player(private val desk: Desk) {
         if (at > 5) resume = id to at
         reproving?.cancel()
         reproving = desk.scope.launch {
+            // The other page has to say first whose the browser is.
+            if (withTimeoutOrNull(10_000) { snapshotFlow { known }.first { it } } == null || path != again) return@launch
             val turn = turn
+            if (runs) { fresh = true; landed = 0 }
             load(again)
             if (path != again) return@launch
-            if (!runs && turn == this@Player.turn) hush()
+            if (turn == this@Player.turn && (!runs || !known)) hush()
             live.playing.lost()
         }
     }
@@ -465,6 +504,26 @@ class Player(private val desk: Desk) {
 
     private fun tell(control: String, vararg pairs: Pair<String, Any?>) { desk.scope.launch { desk.around.tell(control, args(*pairs)) } }
 
+    /** Waits until it is proven whose pages are open, and nothing happens meanwhile. False when that takes too long or something else came first. */
+    private suspend fun steady(mine: Int, starts: Boolean = true): Boolean {
+        val began = SystemClock.elapsedRealtime()
+        var missing = 0L
+        while (turn == mine && stage != Stage.HIDDEN && !ready) {
+            val clock = SystemClock.elapsedRealtime()
+            if (known) missing = 0 else if (missing == 0L) missing = clock
+            if (missing > 0 && clock - missing > 2_000 || clock - began > 10_000) { if (starts) halt(); return false }
+            delay(100)
+        }
+        return turn == mine && stage != Stage.HIDDEN
+    }
+    /** Tells the page something that can make it play. */
+    private fun send(control: String, vararg pairs: Pair<String, Any?>, starts: Boolean = true) {
+        val mine = turn
+        desk.scope.launch { if (steady(mine, starts)) desk.around.tell(control, args(*pairs)) }
+    }
+    /** Gives a start up. The person can try again. */
+    private fun halt() { ends(); problem = UNPROVEN; hush() }
+
     /** The button answers at once. The player's own word follows. */
     fun toggle() { if (now.playing || now.busy) pause() else play() }
     /** The button in the small window. It speaks about one video and one thing to do, whatever plays by now. */
@@ -473,10 +532,16 @@ class Player(private val desk: Desk) {
         if (asleep || picture && !(id == framed && permitted)) return
         begins()
         over = ""
-        if (now.id != id && id.isNotEmpty()) return again()
-        if (now.state == "ended") tell("seek", "to" to 0)
-        if (now.id == id) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime())
-        tell("play")
+        if ((now.id != id || problem == UNPROVEN) && id.isNotEmpty()) return again()
+        val done = now.state == "ended"
+        // Without the proof the button cannot say yes yet.
+        if (now.id == id && ready) now = now.copy(state = "playing", at = SystemClock.elapsedRealtime())
+        val mine = turn
+        desk.scope.launch {
+            if (!steady(mine)) return@launch
+            if (done) desk.around.tell("seek", args("to" to 0))
+            if (steady(mine)) desk.around.tell("play")
+        }
     }
     fun pause() {
         if (stage == Stage.HIDDEN) return
@@ -492,11 +557,12 @@ class Player(private val desk: Desk) {
     }
     fun seek(to: Double) {
         // From its end a video goes on by itself.
-        if (now.state == "ended") begins()
+        val starts = now.state == "ended"
+        if (starts) begins()
         resume = null
         val at = if (now.live) to.coerceIn(now.start, now.end) else to.coerceIn(0.0, now.duration.coerceAtLeast(0.0))
         now = now.copy(time = at, at = SystemClock.elapsedRealtime())
-        tell("seek", "to" to at)
+        send("seek", "to" to at, starts = starts)
     }
 
     internal var clip by mutableStateOf<Clip?>(null)
@@ -512,7 +578,7 @@ class Player(private val desk: Desk) {
         resume = null
         val started = turn
         desk.scope.launch {
-            if (turn != started || id != selection.id || asleep || away || live.website || stage != Stage.WATCH ||
+            if (!steady(started) || id != selection.id || asleep || away || live.website || stage != Stage.WATCH ||
                 !desk.app.foreground || desk.app.desk !== desk) return@launch
             val result = desk.around.tell("preview", args("id" to selection.id, "start" to selection.start, "end" to selection.end))
             if (desk.app.desk !== desk || id != selection.id || stage == Stage.HIDDEN) return@launch
@@ -524,7 +590,7 @@ class Player(private val desk: Desk) {
     }
 
     fun step(seconds: Int) = seek(now.time() + seconds)
-    fun edge() = tell("head")
+    fun edge() = send("head", starts = false)
     fun rate(to: Double, keep: Boolean = true) { tell("rate", "to" to to); if (keep) desk.prefs.rate = "$to" }
     var selectedQuality by mutableStateOf("")
         private set
@@ -566,23 +632,33 @@ class Player(private val desk: Desk) {
     /**
      * Everything that starts another video comes through here before it changes the tab, the queue or the player, so a
      * no leaves all of them as they are. A yes runs [go] and holds until the applet closes. [next] may be playing already.
-     * The question is about this account, this page, this open video and what [still] says of the other one. When any of them changes,
-     * it goes away unanswered. [no] runs whenever it ends without a yes.
+     * The question is about this account as it was proven then, this page, this window, this open video and what [still]
+     * says of the other one. When any of them changes, it goes away unanswered and gives no permission. [no] runs whenever
+     * it ends without a yes, and hears whether the person said so.
      */
-    internal fun consent(next: String = "", still: () -> Boolean = { true }, no: () -> Unit = {}, go: () -> Unit) {
+    internal fun consent(next: String = "", still: () -> Boolean = { true }, no: (Boolean) -> Unit = {}, go: () -> Unit) {
         if (next.isNotEmpty() && next == id || !asks) return go()
+        if (!known) { desk.app.tell("Wait for YouTube to verify this page and try again", open = true); return no(false) }
         val from = id
         val place = desk.place
-        val proven = desk.proven
-        val following = desk.following
-        fun holds() = desk.app.desk === desk && id == from && desk.place == place && (!proven || desk.proven) && (!following || desk.following) && still()
+        val main = live.main.now?.turn
+        val page = live.playing.now?.turn
+        fun window() = listOf(stage, picture, away, live.website, desk.app.foreground)
+        val window = window()
+        // The page that plays may prove itself for the first time meanwhile, but not once more.
+        fun proven() = live.guest || desk.proven && live.main.now?.turn == main &&
+            (live.playing.now?.turn == page || page == null && live.playing.now?.owner == desk.owner)
+        fun holds() = desk.app.desk === desk && !asleep && id == from && desk.place == place && window() == window && proven() && still()
+        var over = false
         var said = false
-        val ask = Sheets.Mobile { if (holds() && !asleep) { said = true; mobileAllowed = true; go() } }
+        val ask = Sheets.Mobile { if (!over && holds()) { over = true; said = true; mobileAllowed = true; go() } }
         desk.sheet = ask
         desk.scope.launch {
             snapshotFlow { desk.sheet === ask && holds() }.first { !it }
+            over = true
+            val refused = desk.sheet !== ask && !said && holds()
             if (desk.sheet === ask) desk.sheet = null
-            if (!said) no()
+            if (!said) no(refused)
         }
     }
     fun audio(track: String) {
@@ -647,13 +723,15 @@ class Player(private val desk: Desk) {
         }
         if ((problem == LATE || problem == FAR) && shown && now.state != "buffering") problem = ""
         if (stage == Stage.HIDDEN && now.playing) tell("leave")
-        else if (now.playing && !runs && !away && pausing?.isActive != true) {
+        // A start that lands while nobody is proven, too.
+        else if (now.playing && (!runs || stalled != null) && !away && pausing?.isActive != true) {
             // Only YouTube's own ad can be touched in its page, so a finger there is the person's own Play.
-            if (it.optBoolean("pressed") && !asleep) begins() else hush()
+            if (it.optBoolean("pressed") && !asleep && known) begins(false) else hush()
         }
+        if (now.playing && now.id == id) { if (landed == 0L) landed = heardAt else if (heardAt - landed > 2_000) fresh = false } else landed = 0
         if ((stage == Stage.WATCH || stage == Stage.MINI) && now.playing && now.id != id && starting?.isActive != true) moved()
         if (now.id != id || now.ad) return
-        if (now.playing && dressedFor != id) dressUp()
+        if (now.playing && dressedFor != id && (runs || away) && stalled == null) dressUp()
         // Without a length the player cannot be told where to go yet.
         if (now.playing && now.duration > 0 && resume?.first == id) { val at = resume!!.second; resume = null; if (abs(now.time - at) > 3) seek(at) }
         if (now.state == "ended" && (before.state != "ended" || before.id != now.id)) {
@@ -668,7 +746,10 @@ class Player(private val desk: Desk) {
 
     /** The website went to another video by itself, as it does in a playlist. What is shown must be what plays, so it either becomes the open video or stops. */
     private fun moved() {
+        // The website did not wait for the app's own countdown, which decides what comes next and when.
+        if (countdown != null) return hush()
         val next = now.id
+        if (declined == id) { ends(); problem = "This video has ended"; return hush() }
         // A playlist in a new order goes on in that order. The website only knows its own.
         val spent = shuffled.isNotEmpty() && shuffled == playlistId(path)
         val goes = runs && !asleep && !picture && over != id && desk.following
@@ -681,8 +762,14 @@ class Player(private val desk: Desk) {
         val list = playlistId(path)
         val there = "/watch?v=$next" + if (list.isEmpty()) "" else "&list=$list"
         // On mobile data nothing changes until the person has said yes.
-        if (asks) { ends(); problem = "This video has ended"; hush(); val from = id; return consent(next) { if (free && id == from) begin(next, there, null) } }
-        begins()
+        if (asks) {
+            ends(); problem = "This video has ended"; hush()
+            val from = id
+            val mine = turn
+            return consent(next, { turn == mine && now.id == next && free && !picture }, { if (it && id == from) declined = from }) { begin(next, there, null) }
+        }
+        begins(false)
+        declined = ""
         clip = null; repeatVideo = false
         id = next; path = there
         seed = null; thread = null; problem = ""; dressedFor = ""; resume = null
@@ -713,22 +800,23 @@ class Player(private val desk: Desk) {
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return ends() }
         if (stage == Stage.SHORTS) return
         if (repeatVideo && !now.live) { play(); return }
+        // The person is being asked about another video already.
+        if (desk.sheet is Sheets.Mobile) return
         if (counts) count()
     }
     private val counts get() = (desk.prefs.autoplay || queue.isNotEmpty()) && desk.following && next() != null
-    /** Counts down to the next video. [left] is what remained of the time for the same one. */
-    private fun count(left: Int = COUNT) {
+    /** Counts down to the next video. */
+    private fun count() {
         counting?.cancel()
-        if (!counts) return stay()
+        if (!counts || declined == id) return stay()
         val from = id
         val next = next()
-        val time = if (proposed.same(next)) left else COUNT
         proposed = next
-        countdown = time
+        countdown = COUNT
         counting = desk.scope.launch {
             // Whose list this is and what comes next have to stay the same all the way.
             val watch = launch { snapshotFlow { counts && next().same(next) }.first { !it }; count() }
-            for (now in time downTo 1) { countdown = now; delay(1_000) }
+            for (left in COUNT downTo 1) { countdown = left; delay(1_000) }
             if (id != from || asleep || !runs || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
             if (!next().same(next)) return@launch count()
             watch.cancel()
@@ -758,6 +846,28 @@ class Player(private val desk: Desk) {
         items to if (items.getOrNull(indicated)?.id == id) indicated else items.indexOfFirst { it.id == id }
     }
     fun skip() = advance()
+
+    /**
+     * When the proof ends while something is still starting, the page has to forget it at once. It goes on by itself only
+     * when the same account is proven again within a moment. What already plays goes on under its cover.
+     */
+    init {
+        desk.scope.launch { live.playing.held.collect { if (it?.owner == desk.owner) established = true } }
+        desk.scope.launch {
+            snapshotFlow { known }.collectLatest { on ->
+                val waits = stalled
+                if (on) {
+                    stalled = null
+                    if (waits == turn && runs && starting?.isActive != true) { pausing?.cancel(); send("play") }
+                } else if (runs && fresh && !away && stage != Stage.HIDDEN) {
+                    stalled = turn
+                    hush()
+                    delay(2_000)
+                    if (stalled == turn && runs && starting?.isActive != true) halt()
+                }
+            }
+        }
+    }
 
     // Count only active viewing. Playback samples also arrive during ads, buffering and background pauses.
     private var sinceBreak = 0
@@ -799,7 +909,7 @@ class Player(private val desk: Desk) {
     }
 
     /** Goes on with the Short that the limit interrupted. */
-    fun ignoreLimit() = consent { desk.prefs.freeShorts(); shorts(limited?.ifEmpty { null }) }
+    fun ignoreLimit() { val was = limited; consent(still = { limited == was }) { desk.prefs.freeShorts(); shorts(limited?.ifEmpty { null }) } }
 
     /** Whoever calls this has asked with [consent] before. */
     fun shorts(start: String? = null) {
@@ -815,6 +925,7 @@ class Player(private val desk: Desk) {
     fun nextShort(forward: Boolean) { if (asleep) return; begins(); problem = ""; swipes++; val from = id; desk.scope.launch { step(forward, from) } }
     /** False when the website stays where it is, as it does at either end of the row. */
     private suspend fun step(forward: Boolean, from: String): Boolean {
+        if (!steady(turn) || id != from) return false
         val said = desk.around.tell(if (forward) "nextShort" else "previousShort")
         if (said?.optBoolean("missing") == true && id == from) desk.app.tell("This Short's page has no button the app knows", "Open YouTube") { desk.app.website("/shorts/$from", "Short", PLAYER) }
         return said?.optBoolean("done") != false
