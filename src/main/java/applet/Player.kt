@@ -206,6 +206,8 @@ class Player(private val desk: Desk) {
     private var fresh by mutableStateOf(false)
     /** The browser has confirmed the sound of what this press asked for. A picture that moves is not enough. */
     private var released by mutableStateOf(false)
+    /** Something came between since the sound of this press was first there. Then nothing follows by itself after this video. */
+    private var broken by mutableStateOf(false)
     /** From the press until that. All of it has the time of the one press, whatever else happens on the way. */
     val preparing by derivedStateOf { runs && !released }
     private var landed = 0L
@@ -232,7 +234,7 @@ class Player(private val desk: Desk) {
     private fun named(video: String, vararg more: Pair<String, Any?>) =
         args("owner" to desk.me, "id" to video, "request" to request, "order" to order(), "until" to System.currentTimeMillis() + left, *more)
     /** [since] is the press this belongs to, when it is another try for the same one. */
-    private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; released = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; released = false; broken = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
     /** Nothing asks for the last start any more. What plays goes on, and what does not is left to the person. */
     private fun settled() { fresh = false; start = null; starting?.cancel() }
     private fun ends() { turn++; listed = false; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
@@ -303,7 +305,7 @@ class Player(private val desk: Desk) {
             delay(500)
             // What still loads says nothing for a while, and has a time of its own.
             if (attested != last || preparing) { last = attested; missed = 0; continue }
-            if (++missed >= HUSHED) aloud(null)
+            if (++missed >= HUSHED) { broken = true; aloud(null) }
             if (missed < HUNG || away) continue
             return halt(FAR)
         }
@@ -882,6 +884,7 @@ class Player(private val desk: Desk) {
      */
     private fun hush(waits: Boolean = false) {
         aloud(null)
+        if (released) broken = true
         released = false
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         pausing?.cancel()
@@ -1231,7 +1234,9 @@ class Player(private val desk: Desk) {
         if (desk.sheet is Sheets.Mobile) return
         if (natural && counts) count() else ends()
     }
-    private val counts get() = desk.following && onward() != null
+    private val counts get() = !broken && ready && desk.following && onward() != null
+    /** The countdown and its Cancel are on the screen, in the window that has the person's touches. The screen says so. */
+    internal var faced by mutableStateOf(false)
     /** Counts down to the next video. */
     private fun count() {
         counting?.cancel()
@@ -1243,7 +1248,14 @@ class Player(private val desk: Desk) {
         counting = desk.scope.launch {
             // Whose list this is and what comes next have to stay the same all the way.
             val watch = launch { snapshotFlow { counts && onward().same(next) }.first { !it }; count() }
-            for (left in COUNT downTo 1) { countdown = left; delay(1_000) }
+            for (left in COUNT downTo 1) {
+                countdown = left
+                // Only a second that the person could use to cancel counts. In the small bar or behind a sheet the time stands still.
+                do {
+                    snapshotFlow { faced }.first { it }
+                    val away = withTimeoutOrNull(1_000) { snapshotFlow { faced }.first { !it } } != null
+                } while (away)
+            }
             if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
             if (!onward().same(next)) return@launch count()
             watch.cancel()
@@ -1306,6 +1318,8 @@ class Player(private val desk: Desk) {
         // After a while without one the video waits for the next Play.
         desk.scope.launch { snapshotFlow { proof }.collectLatest { held ->
             aloud(null)
+            // Every proof has a name of its own, so another one also means that there was a moment without any.
+            if (released) broken = true
             if (held != null || !runs || !released) return@collectLatest
             val mine = turn
             delay(10_000)

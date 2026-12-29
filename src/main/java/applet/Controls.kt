@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
@@ -428,6 +429,8 @@ internal fun Slow(content: @Composable () -> Unit) { var late by remember { muta
 private fun Countdown(desk: Desk, player: Player, left: Int) {
     // Which video YouTube picked next is about the account.
     val next = player.proposed.takeIf { desk.following }
+    val front = LocalWindowInfo.current.isWindowFocused && player.spread && !player.picture && next != null
+    DisposableEffect(front) { player.faced = front; onDispose { player.faced = false } }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", tone = Tone.NIGHT) { player.stay() }
         if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten(next) }
