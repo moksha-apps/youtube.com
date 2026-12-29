@@ -42,7 +42,7 @@ internal fun AccountsSheet(desk: Desk) {
 @Composable
 private fun Others(desk: Desk, add: () -> Unit) {
     val people = desk.app.people
-    if (people.unread) Label("${App.UNREAD} until they can be read again.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
+    if (people.unread) Label("${App.UNREAD}.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
     else Line(Glyph.ADD, "Add another account", press = add)
     people.unfinished?.let { one -> Line(Glyph.PERSON, "Continue an unfinished sign-in", "Google's page was open here before") { desk.sheet = Sheets.PersonMenu(one) } }
 }
@@ -116,7 +116,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
         Line(Glyph.INFO, "Saved data we can't match to an account") { told = !told }
         if (told) Label("It is left as it is and can't be opened here. Android's settings for this app can clear all of its data, with every account.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
     }
-    Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
+    Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google, and YouTube's site may stay signed in to it on this phone.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
 /** What can be done with one account. Pages at Google and YouTube open only for the one in use. */

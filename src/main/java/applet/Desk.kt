@@ -102,6 +102,8 @@ internal class Lenient(private val from: SharedPreferences) : SharedPreferences 
     override fun getBoolean(name: String, start: Boolean) = read(start) { from.getBoolean(name, start) }
     override fun getInt(name: String, start: Int) = read(start) { from.getInt(name, start) }
     override fun getLong(name: String, start: Long) = read(start) { from.getLong(name, start) }
+    /** Whether [value] is of the kind that is there. What the app writes by itself never takes the place of something else. */
+    fun fits(name: String, value: Any) = from.all[name].let { it == null || it::class == value::class }
 }
 
 /** The choices of one account on this phone. */
@@ -146,7 +148,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var breakMinutes by word("breakMinutes", "0")
     var limitMinutes by word("limitMinutes", "0")
     var bedtime by word("bedtime", "")
-    private var reminded by word("reminded", "")
+    private var reminded = store.getString("reminded", "").orEmpty()
     /** The day the person set the Shorts limit aside. */
     private var freed by word("shortsFreed", "")
     fun freeShorts() { rollDay(); freed = day.orEmpty() }
@@ -158,11 +160,17 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     private fun rollDay() {
         val today = java.time.LocalDate.now().toString()
         if (day == today) return
-        store.edit().putString("days", days().entries.joinToString(",") { "${it.key}=${it.value}" }).apply()
+        note("days" to days().entries.joinToString(",") { "${it.key}=${it.value}" })
         day = today; watched = 0; total = 0
         saveTime()
     }
-    fun saveTime() { store.edit().putString("day", day).putInt("shortsSeconds", watched).putInt("watchedSeconds", total).apply() }
+    fun saveTime() = note("day" to day.orEmpty(), "shortsSeconds" to watched, "watchedSeconds" to total)
+    /** Writes what nobody asked for just now, except over something of another kind. */
+    private fun note(vararg what: Pair<String, Any>) {
+        val edit = store.edit()
+        for ((name, value) in what) if (store.fits(name, value)) when (value) { is String -> edit.putString(name, value); is Int -> edit.putInt(name, value); is Long -> edit.putLong(name, value) }
+        edit.apply()
+    }
 
     /** The seconds watched on each of the last fourteen days, as far as this phone knows them. */
     fun days(): Map<java.time.LocalDate, Int> {
@@ -184,6 +192,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     fun bedtimeDue(now: java.time.LocalDateTime): Boolean {
         if (bedtime.isEmpty() || !isBedtime(now, bedtime, reminded)) return false
         reminded = now.toLocalDate().toString()
+        note("reminded" to reminded)
         return true
     }
 
@@ -213,10 +222,10 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
         runCatching { if (now.isEmpty()) "" else vault.lock(now.joinToString("\n")) }.onSuccess { store.edit().putString("past", it).apply(); unread = false }
     }
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
-    private val since = store.getLong("following", 0L).let { if (it > 0) it else System.currentTimeMillis().also { now -> store.edit().putLong("following", now).apply() } }
+    private val since = store.getLong("following", 0L).let { if (it > 0) it else System.currentTimeMillis().also { now -> note("following" to now) } }
     private val visits = mutableStateMapOf<String, Long>()
     fun visited(channel: String) = visits[channel] ?: store.getLong("seen ${digest(channel)}", since)
-    fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; store.edit().putLong("seen ${digest(channel)}", it).apply() } }
+    fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; note("seen ${digest(channel)}" to it) } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
     fun draft(key: String): String? = sealed(key)
     /** Waits for the disk, so it runs away from the screen. False when the text is not kept. */

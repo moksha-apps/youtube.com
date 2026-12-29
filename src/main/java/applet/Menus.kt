@@ -179,7 +179,7 @@ internal fun AskOf(desk: Desk) {
     fun leave() { desk.sheet = null }
     Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
         when (ask) {
-            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
             Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { leave(); desk.app.leavePrivate() }

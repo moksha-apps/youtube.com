@@ -35,10 +35,13 @@ fun Cover(app: App) {
                 Accounts(app)
                 if (!app.people.unread) Action("Sign in") { app.add() }
             }
-            is State.Found -> Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown unless you open it.") {
+            is State.Found -> if (state.person.guest) Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown" + if (app.people.unread) ", and it can't be opened while saved account data on this phone can't be identified." else " unless you open it.") {
                 Accounts(app)
-                if (!app.people.unread) Action("Sign in") { app.add() }
-                Action("Open that account") { app.allow(state) }
+                if (!app.people.unread) { Action("Sign in") { app.add() }; Action("Open that account") { app.allow(state) } }
+            } else Middle("A different channel is open here", "This account was used with another YouTube channel on this phone before. Nothing of the channel that is open now is shown unless you open it.") {
+                if (!app.people.unread) Action("Open this channel") { app.allow(state) }
+                Action("Use as guest") { app.switch(Person.GUEST) }
+                if (app.people.all.size > 1) Accounts(app)
             }
             is State.Opening -> Waiting(app, state.person)
             is State.SigningIn -> Middle("Sign in with Google",
