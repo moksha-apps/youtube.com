@@ -39,6 +39,7 @@ import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import kotlin.math.roundToInt
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
@@ -276,8 +277,10 @@ fun Picture(url: String, width: Int, modifier: Modifier = Modifier, shape: Shape
     val images = LocalImages.current
     val picture = remember(url, width) { mutableStateOf(images?.ready(url, width)) }
     val shown = remember(url) { Animatable(if (picture.value == null) 0f else 1f) }
+    val idle = LocalIdle.current
     LaunchedEffect(url, width) {
         if (picture.value == null && images != null) {
+            if (idle.value) snapshotFlow { idle.value }.first { !it }
             picture.value = images.load(url, width)
             shown.animateTo(1f, Motion.quick())
         }

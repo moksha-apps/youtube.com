@@ -305,7 +305,7 @@ data class Spot(val place: Place, val tab: Tab, val depth: Int)
 @Stable
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
-    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }
+    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }.apply { seen = ::wants }
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
@@ -410,6 +410,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
         if (tab != Tab.HOME) { show(Tab.HOME); return true }
         return false
+    }
+
+    /** Whether the list of [key] is asked for again when nothing came. A page that waits out of sight does that when it is back. */
+    private fun wants(key: String): Boolean {
+        val page = place as? Place.Page
+        if (page != null && (page.path == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
+        return stacks.values.none { stack -> stack.any { (it as? Place.Page)?.path == key } } && roots.values.none { it.path == key }
     }
 
     /** Takes [page] away if it is still the open one. */

@@ -146,9 +146,17 @@ private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low
     val held = remember { intArrayOf(low) }
     if (order >= 0) held[0] = low
     Box(Modifier.zIndex(mine.depth + order * .01f).graphicsLayer { alpha = if (away.value) 0f else shown.value; translationX = shift.value }.fillMaxSize().inert(mine.place !== desk.place)) {
-        CompositionLocalProvider(LocalAway provides away) { PageOf(desk, mine.place, held[0]) }
+        // A page that nobody can see, or that may not be seen now, begins nothing new. It goes on when it is back in sight.
+        val idle = remember { derivedStateOf { away.value || !desk.sees(mine.place) } }
+        CompositionLocalProvider(LocalAway provides away, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
     }
 }
+
+/** Whether [place] is the open page, with its account proven and no video over all of it. */
+internal fun Desk.sees(place: Place) = this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
+
+/** Whether the page something is on may start nothing now, such as a picture or the next rows. */
+internal val LocalIdle = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
 
 /** Whether the page something is on waits out of sight, so that nothing on it turns for nobody. */
 internal val LocalAway = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }

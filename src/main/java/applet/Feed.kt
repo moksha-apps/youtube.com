@@ -44,7 +44,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     val list = remember(page) { desk.feeds.list(page.path) }
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
     // The page may have waited out of sight, and what it shows may have changed on the website since.
-    val open by remember(page) { derivedStateOf { desk.place === page } }
+    val open by remember(page) { derivedStateOf { desk.sees(page) } }
     LaunchedEffect(page, open) { if (open) desk.load(page) }
     // Empty guest Home, settings and private gates don't need a second browser.
     val warm by remember(page) { derivedStateOf {
@@ -65,9 +65,10 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         val before = desk.top
         snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) if (still) page.list.scrollToItem(0) else page.list.animateScrollToItem(0) }
     }
+    val idle = LocalIdle.current
     LaunchedEffect(page) {
         // Rows that have just come are not on the page yet, so its end from before says nothing about them.
-        snapshotFlow { Triple(list.ready && page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.answers) }
+        snapshotFlow { Triple(list.ready && !idle.value && page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.answers) }
             .collect { (near) -> if (near) desk.more(page) }
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
@@ -124,7 +125,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val neutral = !desk.live.guest && !desk.proven && (page.filter == UNWATCHED || page.filter == "Continue watching")
     // The Subscriptions page lists the newest first, so it says which channels posted last.
     val posted = if (page.order == ACTIVE) desk.feeds.list(FOLLOWING).rows else emptyList()
-    if (page.order == ACTIVE) LaunchedEffect(page) { desk.load(Place.Page(FOLLOWING)) }
+    val open by remember(page) { derivedStateOf { desk.sees(page) } }
+    if (page.order == ACTIVE) LaunchedEffect(page, open) { if (open) desk.load(Place.Page(FOLLOWING)) }
     val makers = page.path == FOLLOWING && desk.root(page)
     val still = LocalReducedMotion.current
     fun reload() { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }

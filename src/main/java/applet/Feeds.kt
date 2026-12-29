@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.Bounds
 import computer.nirvana.moksha.contracts.Query
@@ -57,6 +58,9 @@ class Info(val key: String) { var value by mutableStateOf<JSONObject?>(null); in
 
 /** What one page of the website holds for the proven [owner]. Rows of anybody else are never taken. */
 class Feeds(private val session: Session, private val context: String, private val owner: String, private val proof: Proof, private val scope: CoroutineScope, private val open: (String) -> Boolean) {
+    /** Whether the person looks at a list now. While they do not, it is not asked for again. */
+    internal var seen: (String) -> Boolean = { true }
+
     // In the order they were used, so that the first ones are those nobody has looked at for longest.
     private val lists = LinkedHashMap<String, Listing>(16, .75f, true)
     private val infos = LinkedHashMap<String, Info>(16, .75f, true)
@@ -101,11 +105,12 @@ class Feeds(private val session: Session, private val context: String, private v
             val started = tell(control, arguments)
             if (started?.optBoolean("started") != true) {
                 // The page may still be on its way.
-                for (turn in 1..30) { delay(400); if (tell(control, arguments)?.optBoolean("started") == true) break }
+                for (turn in 1..30) { delay(400); snapshotFlow { seen(list.key) }.first { it }; if (tell(control, arguments)?.optBoolean("started") == true) break }
             }
             delay(20_000)
             list.loading = false
-            if (!list.known || list.more) list.problem = "failed"
+            // Out of sight nothing is said. The page asks anew when it is opened again.
+            if ((!list.known || list.more) && seen(list.key)) list.problem = "failed"
         }
     }
 
