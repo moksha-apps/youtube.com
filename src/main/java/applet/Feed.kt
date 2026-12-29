@@ -148,9 +148,6 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
-            if (page.tagged) head?.optJSONArray("lines")?.let { lines -> List(lines.length()) { lines.optString(it) }.filter(String::isNotEmpty) }?.takeIf { it.isNotEmpty() }?.let { counts ->
-                item("counts", whole) { Label(counts.joinToString(" · "), Modifier.padding(horizontal = Gutter, vertical = 10.dp), 14, muted) }
-            }
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.order == ACTIVE && list.known && rows.isNotEmpty()) item("active", whole) {

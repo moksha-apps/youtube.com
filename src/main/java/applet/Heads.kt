@@ -96,7 +96,7 @@ private fun PlaylistHead(desk: Desk, page: Place.Page, head: JSONObject, rows: L
         Column(Modifier.weight(1f)) {
             Label(head.optString("title"), Modifier.semantics { heading() }, 22, colors.title, FontWeight.Bold, roomy(4))
             if (by.isNotEmpty()) Label(by, (if (maker.isEmpty()) Modifier else Modifier.clip(Corner).clickable(role = Role.Button) { desk.follow(maker, by) }).padding(vertical = 5.dp), 14, weight = FontWeight.Medium, lines = roomy(1))
-            Label(listOf(head.optString("privacy").replaceFirstChar(Char::uppercase), head.optString("count")).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted)
+            Label(listOf(head.optString("privacy").replaceFirstChar(Char::uppercase), head.optString("count"), desk.feeds.list(page.path).playtime()).filter(String::isNotEmpty).joinToString(" · "), size = 13, color = muted)
         }
     }
     if (head.optString("text").isNotEmpty()) Label(head.optString("text"), Modifier.padding(start = Gutter, end = Gutter, bottom = 8.dp), 14, muted, lines = 3)

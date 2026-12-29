@@ -23,6 +23,13 @@ import androidx.compose.ui.zIndex
 
 // What plays after the open video: the person's own queue, and the playlist it was opened from.
 
+/** How long a list plays, once every row is here and each playable one says its length. Anything less would be a wrong total. */
+@Composable
+internal fun Listing.playtime(): String = remember(rows, known, more, full) {
+    val lengths = if (!known || more || full) null else rows.map { row -> (row as? Video)?.let { if (it.unavailable) 0L else lengthSeconds(it.length) } }
+    if (lengths == null || lengths.any { it == null }) "" else lengths.sumOf { it ?: 0L }.let { if (it > 0) totalLength(it) else "" }
+}
+
 /** "48:12" and "2:58:00" as seconds, or nothing for a live one. */
 internal fun lengthSeconds(text: String): Long? = text.split(':').takeIf { it.size in 2..3 }?.map { it.toLongOrNull() ?: return null }?.fold(0L) { all, part -> all * 60 + part }
 

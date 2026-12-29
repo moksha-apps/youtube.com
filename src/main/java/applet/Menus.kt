@@ -40,8 +40,8 @@ internal fun PostMenu(desk: Desk, post: Post) {
     if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
     if (!desk.live.guest) {
-        Line(Glyph.HIDE, "Not interested", "Opens the original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
-        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
+        Line(Glyph.HIDE, "Not interested", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
+        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
     }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
 }
@@ -182,7 +182,7 @@ internal fun HistoryMenu(desk: Desk) {
     Line(Glyph.PAUSE, "Pause watch history", "Opens the original page") { desk.sheet = null; desk.visit(Destination.HISTORY) }
     Line(Glyph.COMMENT, "Your comments", "Opens the original page") { desk.sheet = null; desk.visit(Destination.COMMENT_HISTORY) }
     Line(Glyph.EDIT, "Your posts", "Opens the original page") { desk.sheet = null; desk.visit(Destination.POST_HISTORY) }
-    Line(Glyph.LIVE, "Your live chat messages", "Opens the original page") { desk.sheet = null; desk.visit(Destination.CHAT_HISTORY) }
+    Line(Glyph.CHAT, "Your live chat messages", "Opens the original page") { desk.sheet = null; desk.visit(Destination.CHAT_HISTORY) }
     Line(Glyph.DATA, "Your data in YouTube", "Opens your Google Account") { desk.sheet = null; desk.visit(Destination.DATA) }
 }
 

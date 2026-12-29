@@ -62,6 +62,57 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     var code by remember(sheet) { mutableStateOf(false) }
     val timed = sheet.seconds > 0
     val link = "https://youtu.be/$id" + if (from) "?t=${sheet.seconds}" else ""
+    /** The fields of a passage, right below the row that opens them. */
+    @Composable
+    fun Passage() {
+        ShareField("Start time", time, 12) { time = it }
+        if (start == null) {
+            Label("Enter seconds, m:ss or h:mm:ss before ${clock(sheet.duration.toDouble())}.",
+                Modifier.padding(horizontal = Gutter), 14, colors.error)
+        }
+        desk.player.clip?.takeIf { it.id == id && it.end <= sheet.duration }?.let { clip ->
+            val last = Triple(clock(clip.start.toDouble()), (clip.end - clip.start).toString(), clip.title)
+            val held = Triple(time, length, title)
+            val edited = held != given && held != last
+            fun load() { time = last.first; length = last.second; title = last.third; given = last; replacing = false }
+            Line(Glyph.CLOCK, "Last preview · ${clip.title}", if (edited) "Asks before it replaces the name and times you entered" else "Load the name and times for this video") { if (edited) replacing = true else load() }
+            if (replacing && edited) Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
+                Label("Replace the name and times you entered?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Action("Keep mine") { replacing = false }
+                    Action("Replace", tone = Tone.MAIN) { load() }
+                }
+            }
+        }
+        ShareField("Name", title, 100, counter = "${title.length}/100") { title = it }
+        ShareField("Length in seconds", length, 2, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { length = it }
+        val seconds = length.toLongOrNull() ?: 0
+        val most = start?.let { minOf(60L, sheet.duration - it) } ?: 60L
+        val text = start?.let { passage(id, title, it, seconds, sheet.duration) }
+        PassageRange(start, seconds, most)
+        val detail = when {
+            start == null -> "Check the start time"
+            seconds !in 1..most -> "Choose 1 to $most seconds"
+            text == null -> "Give this passage a name"
+            else -> "The link opens at the start. The message names the end. Playback keeps going past it."
+        }
+        Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Play this range without publishing. Reopen Share to use it again.",
+            enabled = text != null) {
+            if (start != null && text != null && current()) {
+                desk.sheet = null
+                desk.player.preview(Clip(id, title.trim(), start, start + seconds))
+            }
+        }
+        Line(Glyph.SHARE, "Share passage", if (text == null) "" else detail, enabled = text != null) { if (text != null) share(text, title.trim()) }
+        if (!desk.live.guest && !desk.live.person.privateViewing) {
+            Line(Glyph.WEB, "Open video on YouTube", "Opens youtube.com to make a clip, if your account allows it. Re-enter the name and times there.", enabled = start != null) {
+                if (current() && start != null) {
+                    desk.sheet = null
+                    desk.app.website("/watch?v=$id&t=${start}s", "YouTube")
+                }
+            }
+        }
+    }
     SheetTitle("Share")
     Row(Modifier.fillMaxWidth().padding(Gutter, 10.dp).border(1.dp, colors.edge, Corner).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Picture(desk.player.seed?.image.orEmpty().ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 240, Modifier.size(80.dp, 45.dp), Corner)
@@ -76,61 +127,14 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     if (!desk.live.guest && !desk.live.person.privateViewing) Line(Glyph.EDIT, "Create post", "Opens the original page. The link is copied") {
         if (current()) { desk.copy("Link", link, "Link copied"); desk.sheet = null; desk.visit(Destination.POST) }
     }
+    // YouTube has the length once the video opened; without it no passage can be named.
+    if (sheet.duration > 0L) Line(Glyph.CROP, "Name a passage", "Up to a minute, with its start and its end", on = named) { named = !named }
+    if (named && sheet.duration > 0L) Passage()
     Line(Glyph.CODE, "Embed code", "Copies it for a web page") {
         if (current()) { desk.copy("Embed code", embed(id, if (from) sheet.seconds else 0), "Embed code copied"); desk.sheet = null }
     }
     Line(Glyph.QR, if (code) "Hide QR code" else "Show QR code") { code = !code }
     if (code) QrCode(link)
-    if (sheet.duration == 0L) return
-    Line(Glyph.CROP, "Name a passage", "Up to a minute, with its start and its end", on = named) { named = !named }
-    if (!named) return
-    ShareField("Start time", time, 12) { time = it }
-    if (start == null) {
-        Label("Enter seconds, m:ss or h:mm:ss before ${clock(sheet.duration.toDouble())}.",
-            Modifier.padding(horizontal = Gutter), 14, colors.error)
-    }
-    desk.player.clip?.takeIf { it.id == id && it.end <= sheet.duration }?.let { clip ->
-        val last = Triple(clock(clip.start.toDouble()), (clip.end - clip.start).toString(), clip.title)
-        val held = Triple(time, length, title)
-        val edited = held != given && held != last
-        fun load() { time = last.first; length = last.second; title = last.third; given = last; replacing = false }
-        Line(Glyph.CLOCK, "Last preview · ${clip.title}", if (edited) "Asks before it replaces the name and times you entered" else "Load the name and times for this video") { if (edited) replacing = true else load() }
-        if (replacing && edited) Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
-            Label("Replace the name and times you entered?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Action("Keep mine") { replacing = false }
-                Action("Replace", tone = Tone.MAIN) { load() }
-            }
-        }
-    }
-    ShareField("Name", title, 100, counter = "${title.length}/100") { title = it }
-    ShareField("Length in seconds", length, 2, keyboard = KeyboardOptions(keyboardType = KeyboardType.Number)) { length = it }
-    val seconds = length.toLongOrNull() ?: 0
-    val most = start?.let { minOf(60L, sheet.duration - it) } ?: 60L
-    val text = start?.let { passage(id, title, it, seconds, sheet.duration) }
-    PassageRange(start, seconds, most)
-    val detail = when {
-        start == null -> "Check the start time"
-        seconds !in 1..most -> "Choose 1 to $most seconds"
-        text == null -> "Give this passage a name"
-        else -> "The link opens at the start. The message names the end. Playback keeps going past it."
-    }
-    Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Play this range without publishing. Reopen Share to use it again.",
-        enabled = text != null) {
-        if (start != null && text != null && current()) {
-            desk.sheet = null
-            desk.player.preview(Clip(id, title.trim(), start, start + seconds))
-        }
-    }
-    Line(Glyph.SHARE, "Share passage", if (text == null) "" else detail, enabled = text != null) { if (text != null) share(text, title.trim()) }
-    if (!desk.live.guest && !desk.live.person.privateViewing) {
-        Line(Glyph.WEB, "Open video on YouTube", "Opens youtube.com to make a clip, if your account allows it. Re-enter the name and times there.", enabled = start != null) {
-            if (current() && start != null) {
-                desk.sheet = null
-                desk.app.website("/watch?v=$id&t=${start}s", "YouTube")
-            }
-        }
-    }
 }
 
 /** The chosen range beside the length it is allowed, the way the clip screen reads it back. */
