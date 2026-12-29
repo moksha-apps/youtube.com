@@ -104,6 +104,8 @@ internal object Motion {
     fun <T> pageOut(): TweenSpec<T> = tween(240, easing = leaving)
     fun <T> sheet(): TweenSpec<T> = tween(280, easing = ease)
     fun <T> sheetOut(): TweenSpec<T> = tween(200, easing = leaving)
+    /** Stays until [quickOut] has ended, for what must not be seen to move. */
+    fun <T> gone(): SnapSpec<T> = snap(150)
     /** What a finger let go of. It keeps the finger's speed and never swings back. */
     fun <T> settle(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 420f)
     /** The small answer of a like or a save. */

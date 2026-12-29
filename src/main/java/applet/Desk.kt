@@ -342,6 +342,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
     /** Whether this is the page a tab starts with. */
     fun root(place: Place) = roots.values.any { it === place }
+    /** Whether another tab would open with [place], or Back would lead to it in this one. */
+    internal fun returns(place: Place) = stacks.any { (of, stack) -> (if (of == tab) stack.getOrNull(stack.lastIndex - 1) else stack.lastOrNull()) === place }
     /** The open page and where it lies. */
     val spot get() = Spot(place, tab, stacks.getValue(tab).size)
     /** The page that Back would show, or nothing where Back leaves the applet. */

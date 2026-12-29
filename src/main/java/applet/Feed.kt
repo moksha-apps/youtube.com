@@ -43,7 +43,9 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     if (desk.live.guest && page.path in setOf(FOLLOWING, "/feed/library", "/feed/history")) return GuestPage(desk, page, room)
     val list = remember(page) { desk.feeds.list(page.path) }
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
-    LaunchedEffect(page) { desk.load(page) }
+    // The page may have waited out of sight, and what it shows may have changed on the website since.
+    val open by remember(page) { derivedStateOf { desk.place === page } }
+    LaunchedEffect(page, open) { if (open) desk.load(page) }
     // Empty guest Home, settings and private gates don't need a second browser.
     val warm by remember(page) { derivedStateOf {
         desk.app.foreground && desk.place === page && !desk.live.website && !desk.app.checking &&
@@ -64,7 +66,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) if (still) page.list.scrollToItem(0) else page.list.animateScrollToItem(0) }
     }
     LaunchedEffect(page) {
-        snapshotFlow { page.list.layoutInfo.let { !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
+        snapshotFlow { page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
@@ -88,7 +90,7 @@ internal suspend fun LazyGridState.rested() { snapshotFlow { isScrollInProgress 
 private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room: PaddingValues) {
     var offered by remember(page) { mutableStateOf(false) }
     LaunchedEffect(list.loading) { if (!list.loading && list.known) { page.readAt = SystemClock.elapsedRealtime(); offered = false } }
-    LaunchedEffect(desk.app.foreground, page) { if (desk.app.foreground && list.known && page.readAt > 0 && SystemClock.elapsedRealtime() - page.readAt > OLD_MS) offered = true }
+    LaunchedEffect(desk.app.foreground, desk.place === page) { if (desk.app.foreground && list.known && page.readAt > 0 && SystemClock.elapsedRealtime() - page.readAt > OLD_MS) offered = true }
     val scope = rememberCoroutineScope()
     AnimatedVisibility(offered && !list.loading, Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 60.dp),
         enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { -it }, exit = fadeOut(Motion.quickOut()) + slideOutVertically(Motion.quickOut()) { -it }) {
@@ -431,7 +433,7 @@ private fun Pull(busy: Boolean, refresh: () -> Unit, content: @Composable BoxSco
 /** A turning arc. While a finger pulls, it follows the finger. */
 @Composable
 fun Spinner(turning: Boolean = true, part: () -> Float = { 1f }, color: Color = onSurfaceAccent, size: Dp = 28.dp) {
-    val turn = if (!turning) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, Motion.turning(), label = "spinner")
+    val turn = if (!turning || LocalAway.current.value) null else androidx.compose.animation.core.rememberInfiniteTransition(label = "spinner").animateFloat(0f, 360f, Motion.turning(), label = "spinner")
     Canvas(Modifier.size(size).semantics { contentDescription = "Loading" }) {
         val wide = 3.dp.toPx()
         drawArc(color, (turn?.value ?: part() * 200f) - 90f, 270f * part().coerceIn(.05f, 1f), false, Offset(wide / 2, wide / 2), Size(this.size.width - wide, this.size.height - wide), style = androidx.compose.ui.graphics.drawscope.Stroke(wide, cap = androidx.compose.ui.graphics.StrokeCap.Round))

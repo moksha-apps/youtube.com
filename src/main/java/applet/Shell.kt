@@ -1,6 +1,5 @@
 package applet
 
-import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -13,6 +12,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -89,6 +89,12 @@ private fun BoxScope.Screens(desk: Desk) {
 private val Desk.creates get() = !live.guest && !live.person.privateViewing && tab == Tab.HOME && root(place)
 
 /**
+ * Whether the page stays built while another is open: the first page of a tab, the one a tab would show again, and the
+ * one Back leads to. Only lists are worth it, and what is written in a field is not left lying about.
+ */
+private fun Desk.keeps(place: Place) = place is Place.Page && place.path != "/shorts" && (root(place) || returns(place))
+
+/**
  * The open page, and the way from one to the next. A deeper page comes in from the end edge and Back returns it there.
  * Tabs change places with a small shift in the order of the bar. While a finger holds the Back gesture, [Desk.leaving]
  * moves the page part of the way.
@@ -113,25 +119,63 @@ private fun Travel(desk: Desk, low: Int) {
             }
         }
     }
-    val dp = LocalDensity.current.density
-    rememberTransition(seek, "place").AnimatedContent(
-        Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        transitionSpec = { if (still) EnterTransition.None togetherWith ExitTransition.None using null else travel(initialState, targetState, dp) },
-        contentKey = { it.place },
-    ) { spot -> Box(Modifier.fillMaxSize().inert(spot.place !== desk.place)) { PageOf(desk, spot.place, low) } }
+    val move = rememberTransition(seek, "place")
+    val from = move.currentState
+    val to = move.targetState
+    // The pages on their way, in the order they came. One that was overtaken stays until all rest, because it may still be fading.
+    val going = remember { ArrayList<Spot>() }
+    if (from.place === to.place) going.removeAll { it.place !== to.place }
+    for (one in listOf(from, to)) going.indexOfFirst { it.place === one.place }.let { at -> if (at < 0) going.add(one) else going[at] = one }
+    // A list that was open is kept as it is, so that going back to it only moves it.
+    val built = remember { ArrayList<Spot>() }
+    built.removeAll { old -> going.none { it.place === old.place } && !desk.keeps(old.place) }
+    for (one in going) built.indexOfFirst { it.place === one.place }.let { at -> if (at < 0) built.add(one) else built[at] = one }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        for (one in built.toList()) key(one.place) { Leaf(desk, move, one, going.indexOfFirst { it.place === one.place }, low) }
+    }
 }
 
-private fun travel(from: Spot, to: Spot, dp: Float): ContentTransform {
-    val far = (24 * dp).toInt()
-    val near = (8 * dp).toInt()
-    val steps = when { from.tab != to.tab -> to.tab.ordinal - from.tab.ordinal; else -> to.depth - from.depth }
-    val change = when {
-        from.tab != to.tab -> (fadeIn(Motion.quick()) + slideInHorizontally(Motion.quick()) { if (steps > 0) near else -near }) togetherWith fadeOut(Motion.quickOut())
-        steps > 0 -> (fadeIn(Motion.page()) + slideInHorizontally(Motion.page()) { far }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.page()) { -near })
-        steps < 0 -> (fadeIn(Motion.quick()) + slideInHorizontally(Motion.page()) { -near }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.pageOut()) { far })
-        else -> fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut())
+/** One page of [Travel], the [order]th of those on their way, or one that waits out of sight when that is below 0. */
+@Composable
+private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low: Int) {
+    val dp = LocalDensity.current.density
+    val shown = move.animateFloat({ fading(initialState, targetState, mine) }, "shown") { if (it.place === mine.place) 1f else 0f }
+    val shift = move.animateFloat({ sliding(initialState, targetState, mine) }, "shift") { aside(mine, it) * dp }
+    val away = rememberUpdatedState(order < 0)
+    // What waits is not laid out anew for a bar that comes or goes meanwhile.
+    val held = remember { intArrayOf(low) }
+    if (order >= 0) held[0] = low
+    Box(Modifier.zIndex(mine.depth + order * .01f).graphicsLayer { alpha = if (away.value) 0f else shown.value; translationX = shift.value }.fillMaxSize().inert(mine.place !== desk.place)) {
+        CompositionLocalProvider(LocalAway provides away) { PageOf(desk, mine.place, held[0]) }
     }
-    return ContentTransform(change.targetContentEnter, change.initialContentExit, targetContentZIndex = to.depth.toFloat(), sizeTransform = null)
+}
+
+/** Whether the page something is on waits out of sight, so that nothing on it turns for nobody. */
+internal val LocalAway = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
+
+/** Where a page lies while another is open, in dp from its place. A deeper one is to the end, one before it a little to the start. */
+private fun aside(mine: Spot, open: Spot) = when {
+    mine.place === open.place -> 0
+    mine.tab != open.tab -> if (mine.tab > open.tab) 8 else -8
+    mine.depth > open.depth -> 24
+    mine.depth < open.depth -> -8
+    else -> 0
+}
+
+private fun fading(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> {
+    val inside = from.tab == to.tab
+    return when {
+        mine.place === to.place -> if (inside && to.depth > from.depth) Motion.page() else Motion.quick()
+        mine.place === from.place && inside && to.depth != from.depth -> Motion.pageOut()
+        else -> Motion.quickOut()
+    }
+}
+
+/** Between tabs only the page that comes moves. The one that goes fades where it is. */
+private fun sliding(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
+    mine.place === to.place -> if (from.tab == to.tab) Motion.page() else Motion.quick()
+    mine.place === from.place && from.tab == to.tab -> if (to.depth < from.depth) Motion.pageOut() else Motion.page()
+    else -> Motion.gone()
 }
 
 /** One page with the bar that belongs to it. */
@@ -145,7 +189,8 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
         TopBar(desk, at)
         Stuck(desk)
         when (at) {
-            is Place.Page -> PageScreen(desk, at, room)
+            // The bar comes first and the list a frame later. A list that was kept is there already.
+            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room)
             is Place.Arrange -> Veil(!desk.proven, lines = true) { ArrangeScreen(desk, at, room) }
             is Place.Search -> SearchScreen(desk, at, room)
             is Place.Settings -> SettingsScreen(desk, at, room)

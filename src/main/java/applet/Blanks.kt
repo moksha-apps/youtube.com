@@ -185,7 +185,7 @@ fun Working(active: Boolean, modifier: Modifier = Modifier, rail: Boolean = true
     val color = link
     val edge = if (rail) line else Color.Transparent
     Box(modifier.fillMaxWidth().height(2.dp).drawBehind { drawRect(edge, Offset(0f, size.height - 1f), Size(size.width, 1f)) }) {
-        if (active || shown.value > 0f) {
+        if ((active || shown.value > 0f) && !LocalAway.current.value) {
             val x = rememberInfiniteTransition(label = "working").animateFloat(-.4f, 1f, Motion.turning(), label = "working")
             Spacer(Modifier.fillMaxSize().clipToBounds().semantics { if (active) contentDescription = "Refreshing" }.drawBehind {
                 drawRect(color, Offset(size.width * x.value, 0f), Size(size.width * .4f, size.height), alpha = shown.value)
