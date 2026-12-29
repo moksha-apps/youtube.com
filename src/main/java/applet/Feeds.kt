@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -36,6 +37,15 @@ class Listing(val key: String) {
     /** The filter just chosen, until its rows are here. */
     var wanted by mutableStateOf("")
         internal set
+    /** Counts the answers. One that changes nothing else is still an answer, and the next step may follow it. */
+    var answers by mutableIntStateOf(0)
+        internal set
+    /** The next rows may be asked for. */
+    val ready get() = known && more && !loading && problem.isEmpty()
+    /** What was asked for last adds to the rows. */
+    internal var adding = false
+    /** How many answers in a row promised more and brought nothing new. */
+    internal var barren = 0
     internal var run = ""
     internal var held = 0
     internal var waiting: Job? = null
@@ -85,6 +95,7 @@ class Feeds(private val session: Session, private val context: String, private v
     fun ask(list: Listing, control: String, arguments: JSONObject) {
         if (list.loading) return
         list.loading = true
+        list.adding = control.startsWith("more")
         list.problem = ""
         list.waiting = scope.launch {
             val started = tell(control, arguments)
@@ -128,6 +139,7 @@ class Feeds(private val session: Session, private val context: String, private v
         val added = coroutineScope { (from until parts).map { async { read("${list.key}/$run/$it") } }.awaitAll() }
         if (added.any { it == null }) return false
         val rows = added.flatMap { it!! }
+        val had = if (list.adding && fresh && meta.optBoolean("more")) list.rows.mapTo(HashSet()) { it.key } else emptySet()
         if (fresh || rows.isNotEmpty()) {
             val before = if (fresh) emptyList() else list.rows
             list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key }.take(ROWS_MAX) }
@@ -138,8 +150,14 @@ class Feeds(private val session: Session, private val context: String, private v
         list.more = meta.optBoolean("more") && !list.full
         list.problem = meta.optString("problem")
         list.known = list.known || list.problem.isEmpty()
+        // A list that is replaced again and again by one with nothing new would be asked for without an end, or stand still.
+        // After a few of these the person decides whether to go on.
+        val nothing = list.known && list.more && list.problem.isEmpty() && (list.rows.isEmpty() || list.adding && fresh && list.rows.all { it.key in had })
+        list.barren = if (nothing) list.barren + 1 else 0
+        if (list.barren >= BARREN_MAX) { list.barren = 0; list.problem = "failed" }
         list.waiting?.cancel()
         list.loading = false
+        list.answers++
         return true
     }
 
@@ -161,6 +179,7 @@ class Feeds(private val session: Session, private val context: String, private v
         val WAITS = listOf(300L, 700L, 1_500L, 3_000L, 8_000L, 8_000L, 8_000L)
         /** Nobody scrolls further than this, and every row stays in memory. */
         const val ROWS_MAX = 2_000
+        const val BARREN_MAX = 3
         const val LISTS_MAX = 48
         const val INFOS_MAX = 96
     }

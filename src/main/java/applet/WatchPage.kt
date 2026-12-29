@@ -16,6 +16,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 import org.json.JSONObject
 
 /** The page of the open video. It leaves room for the picture, which another view draws. */
@@ -42,8 +43,14 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     }
     val dim = animateFloatAsState(if (related.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting suggestions")
     LaunchedEffect(player.id) {
-        snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.wanted.isEmpty() && related.known && related.more && !related.loading && related.problem.isEmpty() }
-            .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
+        snapshotFlow { (state.layoutInfo.let { (it.totalItemsCount > 3 || related.rows.isEmpty()) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.wanted.isEmpty() && related.ready) to related.answers }
+            .collect { (near) -> if (near) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
+    }
+    // The website brings the first of them by itself. When it does not, the shapes end in a way to ask for them.
+    LaunchedEffect(player.id, desk.following, related.known, related.loading, related.problem) {
+        if (!desk.following || related.known || related.loading || related.problem.isNotEmpty()) return@LaunchedEffect
+        delay(20_000)
+        related.problem = "failed"
     }
     // Not every video is everybody's. Whether this one is cannot be told, so all of it waits for the account.
     val hidden = !desk.following
@@ -87,7 +94,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }
                 items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Box(Modifier.graphicsLayer { alpha = dim.value }) { Row(desk, it, true) } } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
-                else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { related.problem = "" } }
+                else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { desk.around.ask(related, "moreRelated", args("id" to player.id)) } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
                     Action("Load more suggestions", Modifier.padding(Gutter), Tone.PLAIN) { desk.around.ask(related, "moreRelated", args("id" to player.id)) }
                 }

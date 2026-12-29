@@ -67,8 +67,8 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     }
     LaunchedEffect(page) {
         // Rows that have just come are not on the page yet, so its end from before says nothing about them.
-        snapshotFlow { Triple(page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.known && list.more) }
-            .collect { (near, _, more) -> if (near && more) desk.more(page) }
+        snapshotFlow { Triple(list.ready && page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.answers) }
+            .collect { (near) -> if (near) desk.more(page) }
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
@@ -327,6 +327,8 @@ internal fun Place.Page.sorting(rows: List<Entry> = emptyList()): Sheets.Option 
 /** A page with no rows says why, and what to do next. */
 @Composable
 private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
+    // Rows that the filter would let through may still be to come, whatever page this is.
+    page.filtering && (list.more || list.full) -> Sought(desk, page, list)
     page.path.startsWith("/results?") && (!page.filtering || !list.more && !list.full) -> {
         // It is made from the words that were searched for.
         val known = desk.live.guest || desk.proven
@@ -341,11 +343,7 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path == "/" -> StartSearch(desk)
     page.part == "search" -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STRATA)
     page.part.isNotEmpty() || desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("kind") == "channel" -> Blank(if (page.part == "posts" || page.part == "community") "No posts yet" else "No videos yet", "This channel hasn't posted anything.", Art.STILL)
-    page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else if (list.full) "Only the first ${list.rows.size} of this list were looked through. Look for the rest on YouTube." else "Try another word or filter.", Art.STILL) {
-        if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
-        if (list.full) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
-        Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }
-    }
+    page.filtering -> Sought(desk, page, list)
     page.path == FOLLOWING || page.path == "/feed/channels" -> Blank("Nothing here yet", "Subscribe to a channel and its new videos appear on this page, newest first.", Art.BLOOM) { Action("Find channels", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
     page.path.startsWith("/playlist?") -> Blank("Nothing in this playlist", "Find a video and tap Save.", Art.STILL) { Action("Find videos", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search()) } }
     page.path == "/feed/history" -> Blank("No history", "Videos you watch appear here.", Art.STILL)
@@ -354,6 +352,15 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path == NOTICES -> Blank("Your notifications live here", "Subscribe to your favorite channels to hear about their latest videos.", Art.BLOOM) { Action("Open the YouTube page") { desk.visit(Destination.NOTIFICATIONS) } }
     else -> Blank("Nothing here yet", art = Art.STILL)
 }
+
+/** The filter lets nothing through of what is here. */
+@Composable
+private fun Sought(desk: Desk, page: Place.Page, list: Listing) =
+    Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else if (list.full) "Only the first ${list.rows.size} of this list were looked through. Look for the rest on YouTube." else "Try another word or filter.", Art.STILL) {
+        if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
+        if (list.full) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
+        Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }
+    }
 
 @Composable
 private fun MissingChannel(desk: Desk, page: Place.Page, list: Listing, room: PaddingValues) = Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(room)) {

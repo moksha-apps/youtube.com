@@ -59,8 +59,8 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     val held by desk.live.playing.held.collectAsState()
     LaunchedEffect(id, held) { if (closed.isEmpty() && !list.known) desk.around.ask(list, "comments", args("id" to id)) }
     LaunchedEffect(id) {
-        snapshotFlow { state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 } && list.known && list.more && !list.loading && list.problem.isEmpty() }
-            .collect { if (it) desk.around.ask(list, "moreComments", args("id" to id)) }
+        snapshotFlow { (list.ready && state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 }) to list.answers }
+            .collect { (near) -> if (near) desk.around.ask(list, "moreComments", args("id" to id)) }
     }
     PanelHead("Comments", more = {
         if (closed.isEmpty() && sorts.size > 1) IconButton(Glyph.SORT, "Sort by") {
