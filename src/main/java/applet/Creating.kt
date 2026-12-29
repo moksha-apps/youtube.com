@@ -131,16 +131,22 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         if (large) Action("Open YouTube", Modifier.fillMaxWidth().padding(horizontal = Gutter), Tone.MAIN) { desk.finish(place) }
         return@Paper
     }
+    val proof = desk.live.main.now
+    // While there is no proof the fields stay as they are, behind the shapes.
+    val turn = remember { longArrayOf(0) }
+    if (proof != null) turn[0] = proof.turn
     @Composable fun words(name: String, title: String, hint: String, most: Int, lines: Int, trail: @Composable RowScope.() -> Unit = {}) = Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp)) {
         val text = it[name]
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(title, Modifier.weight(1f), 13.5f, colors.title, FontWeight.Bold)
             Label("%,d/%,d".format(text.length, most), size = 13, color = if (text.length > most) colors.error else muted)
         }
-        // More than YouTube takes stays visible, so that nothing somebody pasted is cut off unseen.
-        Field(text, { next ->
-            if (next.length > HELD_MAX) desk.app.tell("That is too long to keep here, so nothing was added. A draft holds up to %,d characters.".format(HELD_MAX), open = true) else it[name] = next
-        }, hint, Modifier.fillMaxWidth(), title, enabled = it.takes, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences), trail = trail)
+        // More than YouTube takes stays visible, so that nothing somebody pasted is cut off unseen. A field belongs to one
+        // proof of the account. After the next proof it is a new one, so what the keyboard still sends for the old one is lost.
+        key(turn[0]) { Field(text, { next ->
+            if (desk.live.main.now != proof) Unit
+            else if (next.length > HELD_MAX) desk.app.tell("That is too long to keep here, so nothing was added. A draft holds up to %,d characters.".format(HELD_MAX), open = true) else it[name] = next
+        }, hint, Modifier.fillMaxWidth(), title, enabled = it.takes, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences), trail = trail) }
         if (text.length > most) Label("This is too long. YouTube takes up to %,d characters.".format(most), Modifier.padding(top = 4.dp), 13, colors.error)
     }
     @Composable fun choice(name: String, title: String, all: List<String>) = it[name].ifEmpty { all.first() }.let { now ->
