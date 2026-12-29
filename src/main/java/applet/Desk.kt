@@ -116,6 +116,8 @@ internal class Lenient(private val from: SharedPreferences) : SharedPreferences 
     private fun <T> read(start: T, from: () -> T): T = try { from() } catch (_: Exception) { start }
     /** False when the phone can't read the file at all. That is not the same as an empty one, so nothing is written over it. */
     val whole get() = words != null
+    /** It can be read, but its spare copy is damaged, so the phone takes no change. */
+    val fixed get() = from is Fixed
     /** Everything in it, or null when the phone can't read it. */
     val words: Map<String, *>? get() = try { from.all } catch (_: Exception) { null }
     override fun getString(name: String, start: String?) = read(start) { from.getString(name, start) }
@@ -131,6 +133,8 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     private val store = Lenient(from)
     /** What was saved can't be read. Everything starts as if new, lasts until the applet closes and is written nowhere. */
     val lost = !store.whole
+    /** What was saved shows, but nothing can be written. What the person changes lasts until the applet closes. */
+    val fixed = store.fixed
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
         private val state = mutableStateOf(store.getBoolean(name, start))
         override var value: Boolean
@@ -249,7 +253,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
         private set
     private fun past(now: List<String>, all: Boolean = false) {
         searches = now
-        if (lost || unread && !all) return
+        if (lost || fixed || unread && !all) return
         runCatching { if (now.isEmpty()) "" else vault.lock(now.joinToString("\n")) }.onSuccess { store.edit().putString("past", it).apply(); unread = false }
     }
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
@@ -440,6 +444,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** Takes one search off this phone, or all of them. It never says so while the phone takes no change. */
+    internal fun forgets(search: String?) {
+        if (prefs.fixed) app.tell("Part of what is saved here is damaged, so nothing in it can be changed. Nothing was deleted", open = true) else prefs.unsearched(search)
+    }
     /** For everything that deletes. Whose it is must be proven at the very moment it goes. */
     internal fun deletes(act: () -> Unit) { if (proven) act() else app.tell("Wait for YouTube to verify this page and try again", open = true) }
 

@@ -72,6 +72,9 @@ private fun AllSettings(desk: Desk) {
     if (desk.prefs.lost) {
         Label("The settings, searches and drafts saved here can't be read. They were left as they are. What you change now lasts until the applet closes.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
         Line(Glyph.REFRESH, "Try again") { desk.app.reread() }
+    } else if (desk.prefs.fixed) {
+        Label("Part of what is saved here is damaged. All of it was left as it is, and what can be read is shown. What you change now lasts until the applet closes.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, colors.body)
+        Line(Glyph.REFRESH, "Try again") { desk.app.reread() }
     }
     Veil(!desk.proven) { Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.sheet = Sheets.Accounts }.padding(Gutter, 10.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
         Face(person, size = 40.dp)

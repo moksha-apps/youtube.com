@@ -210,7 +210,7 @@ internal fun AskOf(desk: Desk) {
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.player.clearQueue() } } }
             Sheets.Microphone -> Question("Turn on the microphone", "Your phone’s speech app may not be allowed to use it. It is only used while you search by voice.", "Not now", ::leave, "Open settings") { answer { desk.app.showMicrophone() } }
-            Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.prefs.unsearched(null) } } }
+            Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.forgets(null) } } }
             Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { answer { desk.app.leavePrivate() } }
             is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi, and pages already use some mobile data. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { ask.play() }
             Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { answer { desk.settings(Part.TIME) } }, "Keep watching") { answer { desk.player.play() } }

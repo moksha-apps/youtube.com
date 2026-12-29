@@ -10,15 +10,19 @@ import org.xmlpull.v1.XmlPullParser
 /**
  * Opens what is written down on this phone. Android shows a damaged file as an empty one, and the next write would then
  * replace it. So an empty one is believed only when no file was there, or when the file itself says that it is empty.
+ *
+ * A write that was cut short leaves a spare copy. Android deletes the file and puts the spare in its place before it has
+ * read any of it. So every value of the spare is read here first. When it is damaged, Android never gets to open either
+ * of the two, and what the file itself says is shown without a way to write.
  */
 internal object Stores {
     /** What was read well since the applet started. From then on Android keeps it in memory. */
     private val sound = HashSet<String>()
 
-    /** [Unreadable] when something was there before that can't be read now. */
+    /** [Unreadable] when something was there before that can't be read now, and [Fixed] when it can only be read. */
     @Synchronized fun open(context: Context, name: String): SharedPreferences {
         if (name in sound) return context.getSharedPreferences(name, Context.MODE_PRIVATE)
-        return try { read(context, name) } catch (_: Exception) { null }?.also { sound += name } ?: Unreadable
+        return try { read(context, name) } catch (_: Exception) { null }?.also { if (it !is Fixed) sound += name } ?: Unreadable
     }
 
     /** Only for a removal that the person asked for. A change that is still on its way would put the file back, so it goes first. */
@@ -31,31 +35,76 @@ internal object Stores {
         val file = File(File(context.dataDir, "shared_prefs"), "$name.xml")
         val spare = File("${file.path}.bak")
         val fresh = Files.notExists(file.toPath()) && Files.notExists(spare.toPath())
-        // Left by a write that was cut short. Android puts it in the place of the file as it opens, so it has to be sound before that.
-        if (!Files.notExists(spare.toPath()) && entries(spare) == null) return null
+        // Both stay as they are when the spare is damaged, also at the next start.
+        if (!Files.notExists(spare.toPath()) && values(spare) == null) return values(file)?.let(::Fixed)
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {
             val store = context.getSharedPreferences(name, mode)
             val kept = try { store.all } catch (_: Exception) { continue }
-            if (fresh || kept.isNotEmpty() || entries(file) == 0) return store
+            if (fresh || kept.isNotEmpty() || values(file)?.isEmpty() == true) return store
         }
         return null
     }
 
-    /** How many things the file holds, read the way Android does. Null when it does not end as it should. */
-    private fun entries(file: File): Int? = try {
+    /**
+     * Everything in the file. Null when any of it is not what Android writes there: another kind of value, a name used
+     * twice, words between the values, or something missing or left over at the end.
+     */
+    private fun values(file: File): Map<String, Any?>? = try {
         file.inputStream().buffered().use { from ->
             val text = Xml.newPullParser().apply { setInput(from, "utf-8") }
-            while (text.next() != XmlPullParser.START_TAG) check(text.eventType != XmlPullParser.END_DOCUMENT)
-            check(text.name == "map")
-            var found = 0
-            while (!(text.next() == XmlPullParser.END_TAG && text.depth == 1)) {
-                check(text.eventType != XmlPullParser.END_DOCUMENT)
-                if (text.eventType == XmlPullParser.START_TAG && text.depth == 2) found++
+            check(text.step() == XmlPullParser.START_TAG && text.name == "map")
+            val all = HashMap<String, Any?>()
+            while (text.step() == XmlPullParser.START_TAG) {
+                val name = checkNotNull(text.getAttributeValue(null, "name"))
+                check(name !in all)
+                all[name] = value(text)
             }
-            found
+            check(text.eventType == XmlPullParser.END_TAG && text.step() == XmlPullParser.END_DOCUMENT)
+            all
         }
     } catch (_: Exception) { null }
+
+    /** The one value that begins here, read to its own end. */
+    private fun value(text: XmlPullParser): Any? {
+        fun word() = checkNotNull(text.getAttributeValue(null, "value"))
+        val value: Any? = when (text.name) {
+            "string" -> return text.nextText()
+            "set" -> return HashSet<String>().also {
+                while (text.step() == XmlPullParser.START_TAG) { check(text.name == "string"); it += text.nextText() }
+                check(text.eventType == XmlPullParser.END_TAG)
+            }
+            "int" -> word().toInt()
+            "long" -> word().toLong()
+            "float" -> word().toFloat()
+            "boolean" -> word().toBooleanStrict()
+            "null" -> null
+            else -> error("unknown value")
+        }
+        check(text.step() == XmlPullParser.END_TAG)
+        return value
+    }
+
+    /** The next tag or the end. Only blank space may stand before it. */
+    private fun XmlPullParser.step(): Int {
+        while (next() == XmlPullParser.TEXT) check(isWhitespace)
+        return eventType
+    }
+}
+
+/** What the file says while its spare copy is damaged. It can be read, and no change is taken. */
+internal class Fixed(private val values: Map<String, Any?>) : SharedPreferences {
+    override fun getAll() = HashMap(values)
+    override fun getString(name: String?, start: String?) = values[name]?.let { it as String } ?: start
+    @Suppress("UNCHECKED_CAST") override fun getStringSet(name: String?, start: MutableSet<String>?) = values[name]?.let { HashSet(it as Set<String>) } ?: start
+    override fun getInt(name: String?, start: Int) = values[name]?.let { it as Int } ?: start
+    override fun getLong(name: String?, start: Long) = values[name]?.let { it as Long } ?: start
+    override fun getFloat(name: String?, start: Float) = values[name]?.let { it as Float } ?: start
+    override fun getBoolean(name: String?, start: Boolean) = values[name]?.let { it as Boolean } ?: start
+    override fun contains(name: String?) = name in values
+    override fun edit(): SharedPreferences.Editor = Unreadable
+    override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
+    override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) = Unit
 }
 
 /** Stands for a file that can't be read. Every question about it fails, and nothing is written over it. */

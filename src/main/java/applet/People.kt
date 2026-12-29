@@ -39,7 +39,7 @@ private enum class Standing {
 }
 
 /** The accounts on this phone and which one is in use. Signing in stays with Google: no password or token comes here. */
-class People(context: Context, private val owners: () -> Map<String, *>) {
+class People(context: Context, private val shut: () -> Boolean, private val owners: () -> Map<String, *>) {
     private val opened = { Stores.open(context, "people") }
     private var store = opened()
     private val vault = Vault.notes(context)
@@ -51,6 +51,9 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
      * word about somebody's profile, so everything stays as it is. The accounts that nothing speaks against still open.
      */
     var frozen by mutableStateOf(false)
+        private set
+    /** The accounts can be read, but the phone takes no change because a spare copy is damaged. Reading again may help. */
+    var fixed by mutableStateOf(false)
         private set
     private var standing by mutableStateOf(emptyMap<String, Standing>())
     /** The rows as they are written down. */
@@ -144,13 +147,14 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     private fun look() {
         val found = if (unread) null else classify()
         if (found == null) unread = true
-        if (found == null || !found.whole || found.standing.containsValue(Standing.DOUBT)) frozen = true
+        fixed = found != null && (store is Fixed || shut())
+        if (found == null || fixed || !found.whole || found.standing.containsValue(Standing.DOUBT)) frozen = true
         standing = found?.standing.orEmpty()
         saved = found?.rows.orEmpty().filter { standing[it.handle] == Standing.ACCOUNT }
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
-    /** The person asked to read a list again that could not be read. A list that still can't be stays as it is. */
-    fun again() { if (unread) { store = opened(); unread = false; frozen = false; look() } }
+    /** The person asked to read a list again that could not be read, or not written. A list that still can't be stays as it is. */
+    fun again() { if (unread || fixed) { store = opened(); unread = false; frozen = false; look() } }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */

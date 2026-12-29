@@ -88,7 +88,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     internal var asked: Any? = null
     /** What the finger on the glass came down on. */
     val touch = Touch(this)
-    val people = People(activity) { store.all }
+    val people = People(activity, { store.fixed }) { store.all }
     /** The channels that opened since the start, also those that are not written down. */
     private val loose = HashMap<String, Set<String>>()
     /**
@@ -195,13 +195,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             people.again()
             if (store.whole) wear(Theme.named(store.getString("theme", null)))
             state = State.Choosing()
-        } else if (now != null && now.prefs.lost) {
-            if (Lenient(Stores.open(activity, settings(now.owner, now.live.person.handle))).whole) leave { if (desk === now) enter(now.live.person) }
-            else tell("It still can't be read. It was left as it is", open = true)
+        } else if (now != null && (now.prefs.lost || now.prefs.fixed)) {
+            if (Lenient(Stores.open(activity, settings(now.owner, now.live.person.handle))).let { it.whole && (now.prefs.lost || !it.fixed) }) leave { if (desk === now) enter(now.live.person) }
+            else tell(if (now.prefs.lost) "It still can't be read. It was left as it is" else "It is still damaged. It was left as it is", open = true)
         }
     }
     /** Why nothing about the accounts can be changed now. */
-    val stuck get() = if (people.unread) UNREAD else FROZEN
+    val stuck get() = if (people.unread) UNREAD else if (people.fixed) FIXED else FROZEN
     /** A new account would have to be written next to what can't be explained. */
     private fun refuse(why: String = stuck) { if (desk == null) choose(why) else tell(why, open = true) }
     fun switch(person: Person) {
@@ -702,7 +702,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!now.guest && people.unused(person)) { people.shown(person); return choose("Somebody is already signed in to YouTube in a browser that was meant for a new account. Nothing of that account is shown") }
         val scopes = channels(person)
         // While something can't be explained nothing is written down, not even a guest. A channel that nobody wrote down stays closed then.
-        if (people.frozen) { if (!now.guest && owner !in scopes) return choose(FROZEN) }
+        if (people.frozen) { if (!now.guest && owner !in scopes) return choose(stuck) }
         // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
         else if (now.deliberate && (person.handle in unsaved || owner !in written(person.handle).orEmpty())) {
             // From its first channel on, every one of this account is written down.
@@ -724,6 +724,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
         if (next.prefs.lost) tell("What was saved here for this account can't be read. It was left as it is", "Try again", open = true) { reread() }
+        else if (next.prefs.fixed) tell("Part of what was saved here for this account is damaged. What can be read is shown, and nothing new is saved", "Try again", open = true) { reread() }
         // An earlier build kept no channel, and a new sign-in has none yet, so the person is told whose this is.
         var named = scopes.isNotEmpty() || person.guest
         if (!now.guest) next.scope.launch {
@@ -869,6 +870,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
+        const val FIXED = "Part of what is saved about the accounts on this phone is damaged. All of it was left as it is. Accounts that fit together still open, for this session only. None can be added, changed or removed, and Incognito is off"
         const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
     }
 }

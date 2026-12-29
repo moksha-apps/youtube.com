@@ -78,7 +78,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
             if ((past.isNotEmpty() || desk.prefs.unread) && field.text.isBlank()) item("recent-header") {
                 Veil(!desk.proven) { Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label("RECENT", Modifier.weight(1f).semantics { heading() }, 11, colors.error, FontWeight.Medium, family = Mono, spacing = 1.sp)
-                    if (!desk.prefs.lost) Action("Clear all", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearSearches }
+                    if (!desk.prefs.lost && !desk.prefs.fixed) Action("Clear all", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearSearches }
                 } }
             }
             if (desk.prefs.unread && field.text.isBlank()) item("recent-unread") {
@@ -90,7 +90,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Glyph.CLOCK, color = muted, size = 20.dp)
                         Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = roomy(1))
-                        IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.deletes { desk.prefs.unsearched(one) } }
+                        IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.deletes { desk.forgets(one) } }
                     }
                 } }
             }
