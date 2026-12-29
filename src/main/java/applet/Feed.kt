@@ -226,7 +226,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { desk.retry(page) } } }
             else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Box(alone, Alignment.CenterStart) { Nothing(desk, page, list) } }
             else if (list.more && page.filtering) item("next", whole) {
-                Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
+                Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.further(page) }
             }
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
             else if (list.full) item("full", whole) { Full(list) { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
@@ -362,7 +362,7 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
 @Composable
 private fun Sought(desk: Desk, page: Place.Page, list: Listing) =
     Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else if (list.full) "Only the first ${list.rows.size} of this list were looked through. Look for the rest on YouTube." else "Try another word or filter.", Art.STILL) {
-        if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }
+        if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.further(page) }
         if (list.full) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
         Action("Reset") { page.query = ""; page.filter = "All"; if (desk.root(page)) page.channel = "" }
     }

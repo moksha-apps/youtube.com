@@ -470,6 +470,9 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** The next rows, because the person pressed for them. */
+    fun further(page: Place.Page) { feeds.list(page.path).anew(); more(page) }
+
     /** The person asks once more for what did not come: the page itself, its newer version, or its next rows. */
     fun retry(page: Place.Page) {
         val list = feeds.list(page.path)

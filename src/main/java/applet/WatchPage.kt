@@ -96,7 +96,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { desk.around.again(related, "moreRelated", args("id" to player.id)) } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
-                    Action("Load more suggestions", Modifier.padding(Gutter), Tone.PLAIN) { desk.around.ask(related, "moreRelated", args("id" to player.id)) }
+                    Action("Load more suggestions", Modifier.padding(Gutter), Tone.PLAIN) { related.anew(); desk.around.ask(related, "moreRelated", args("id" to player.id)) }
                 }
                 else if (related.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
             } } }

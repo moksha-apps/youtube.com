@@ -49,8 +49,14 @@ class Listing(val key: String) {
     internal var last: Pair<String, JSONObject>? = null
     /** What did not come would have taken the place of these rows, not added to them. */
     val renewing get() = last.let { it != null && !it.first.startsWith("more") }
-    /** How many answers in a row promised more and brought nothing new. */
+    /** The rows this list has shown since the person last asked for something. */
+    internal val met = HashSet<String>()
+    /** How many answers promised more and brought nothing new since then. */
     internal var barren = 0
+    /** How often the whole list was replaced since then without getting longer, when only its next rows were asked for. */
+    internal var swaps = 0
+    /** The person asks, so the count of what comes by itself begins anew. */
+    internal fun anew() { barren = 0; swaps = 0; met.clear(); rows.mapTo(met) { it.key } }
     internal var run = ""
     internal var held = 0
     internal var waiting: Job? = null
@@ -100,13 +106,14 @@ class Feeds(private val session: Session, private val context: String, private v
     fun drop(list: Listing) { list.waiting?.cancel(); list.loading = false }
 
     /** Asks once more for what did not come. When nothing says what that was, it is [control]. */
-    fun again(list: Listing, control: String, arguments: JSONObject) = (list.last ?: (control to arguments)).let { (what, with) -> ask(list, what, with) }
+    fun again(list: Listing, control: String, arguments: JSONObject) = (list.last ?: (control to arguments)).let { (what, with) -> list.anew(); ask(list, what, with) }
 
     /** Asks the page for something that comes back through this list. */
     fun ask(list: Listing, control: String, arguments: JSONObject) {
         if (list.loading) return
         list.loading = true
         list.adding = control.startsWith("more")
+        if (!list.adding) list.anew()
         list.last = control to arguments
         list.problem = ""
         list.waiting = scope.launch {
@@ -152,7 +159,7 @@ class Feeds(private val session: Session, private val context: String, private v
         val added = coroutineScope { (from until parts).map { async { read("${list.key}/$run/$it") } }.awaitAll() }
         if (added.any { it == null }) return false
         val rows = added.flatMap { it!! }
-        val had = if (list.adding && fresh && meta.optBoolean("more")) list.rows.mapTo(HashSet()) { it.key } else emptySet()
+        val size = list.rows.size
         if (fresh || rows.isNotEmpty()) {
             val before = if (fresh) emptyList() else list.rows
             list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key }.take(ROWS_MAX) }
@@ -163,11 +170,17 @@ class Feeds(private val session: Session, private val context: String, private v
         list.more = meta.optBoolean("more") && !list.full
         list.problem = meta.optString("problem")
         list.known = list.known || list.problem.isEmpty()
-        // A list that is replaced again and again by one with nothing new would be asked for without an end, or stand still.
-        // After a few of these the person decides whether to go on.
-        val nothing = list.known && list.more && list.problem.isEmpty() && (list.rows.isEmpty() || list.adding && fresh && list.rows.all { it.key in had })
-        list.barren = if (nothing) list.barren + 1 else 0
-        if (list.barren >= BARREN_MAX) { list.barren = 0; list.problem = "failed" }
+        // A list that is replaced again and again would be asked for without an end, or stand still. Two that take turns are
+        // no more than one. So a row only counts as new when it has not been here since the person last asked. After a few
+        // of these the person decides whether to go on.
+        val gained = rows.count { list.met.add(it.key) } > 0
+        val swapped = list.adding && fresh
+        if (!swapped && gained) { list.barren = 0; list.swaps = 0 }
+        else if (swapped) { list.swaps = if (list.rows.size > size) 0 else list.swaps + 1; if (gained) list.barren = 0 }
+        if (list.known && list.more && list.problem.isEmpty()) {
+            if (list.rows.isEmpty() || swapped && !gained) list.barren++
+            if (list.barren >= BARREN_MAX || list.swaps >= SWAPS_MAX) list.problem = "failed"
+        }
         list.waiting?.cancel()
         list.loading = false
         if (list.problem.isEmpty()) list.last = null
@@ -194,6 +207,7 @@ class Feeds(private val session: Session, private val context: String, private v
         /** Nobody scrolls further than this, and every row stays in memory. */
         const val ROWS_MAX = 2_000
         const val BARREN_MAX = 3
+        const val SWAPS_MAX = 12
         const val LISTS_MAX = 48
         const val INFOS_MAX = 96
     }
