@@ -281,7 +281,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
-    private suspend fun erase(handle: String): Boolean = withContext(Dispatchers.IO) { files(handle) }
+    private suspend fun erase(handle: String): Boolean {
+        (owners(handle) + traced(handle)).forEach { Drafts.forget(settings(it, handle)) }
+        return withContext(Dispatchers.IO) { files(handle) }
+    }
     private fun files(handle: String): Boolean {
         // When nobody can say which channels there were, something may be left. What is known goes all the same.
         val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null

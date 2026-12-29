@@ -256,7 +256,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     }
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; note("seen ${digest(channel)}" to it) } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
-    fun draft(key: String): String? = sealed(key)
+    fun draft(key: String): String? = if (key !in store.all) "" else sealed(key)?.takeIf(String::isNotEmpty)
     /** Waits for the disk, so it runs away from the screen. False when the text is not kept. */
     suspend fun saveDraft(key: String, text: String): Boolean = withContext(Dispatchers.IO) { runCatching {
         val edit = store.edit()
@@ -306,7 +306,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
     /** What is being written stays with the account, so a page, a sheet or another account in between does not lose it. */
-    val drafts = app.drafts.getOrPut(App.settings(owner, live.person.handle)) { Drafts(prefs, app.scope) }
+    val drafts = App.settings(owner, live.person.handle).let { file -> app.drafts.getOrPut(file) { Drafts(prefs, file, app.scope) } }
     val player = Player(this)
     val chat = Chat(this)
     val actions = Actions(this)

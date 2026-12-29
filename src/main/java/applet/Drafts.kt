@@ -11,14 +11,18 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The comments and replies one account is writing, each for its own video. They outlive the sheet they are written in. */
-class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
-    private companion object {
+class Drafts(private val prefs: Prefs, private val file: String, private val scope: CoroutineScope) {
+    internal companion object {
         /** What is written here is saved even while the applet's window is going away. */
-        val saving = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        private val saving = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
         /** One at a time, so that a window opened anew reads what the last one was still saving. */
-        val writing = Mutex()
+        private val writing = Mutex()
         /** The first change is saved at once. Those that follow wait this long for each other. */
-        const val TOGETHER = 300L
+        private const val TOGETHER = 300L
+        /** For each account's file, the changes the disk has not confirmed. They outlive the window, so one opened anew shows them instead of the older words. */
+        private val owed = HashMap<String, HashMap<String, String>>()
+        /** What an account wrote goes with the account. */
+        fun forget(file: String) { owed.remove(file) }
     }
     private val open = HashMap<String, Draft>()
     private var over = false
@@ -32,7 +36,7 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
     /** The account goes from this phone. Nothing of it is written from here on. */
     fun stop() { over = true }
     /** Returns once no write is under way any more, so what is erased after this stays erased. */
-    suspend fun end() { stop(); writing.withLock { open.clear() } }
+    suspend fun end() { stop(); writing.withLock { open.clear(); forget(file) } }
 
     @Stable
     inner class Draft internal constructor(private val key: String) {
@@ -61,14 +65,20 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
 
         init { scope.launch { read() } }
 
-        /** Reads what is on the disk, and leaves it as it is. A change that is not saved yet stays. */
-        suspend fun read() = writing.withLock {
-            if (over || ready && !shut && unkept) return@withLock
-            kept = withContext(Dispatchers.IO) { prefs.draft(key) }
-            text = kept.orEmpty()
-            unkept = false
-            failed = false
-            ready = true
+        private fun owe(next: String) { if (!over) owed.getOrPut(file) { HashMap() }[key] = next }
+
+        /** Reads what is on the disk, and leaves it as it is. A change that is not saved yet stays, also one from an earlier window. */
+        suspend fun read() {
+            writing.withLock {
+                if (over || ready && !shut && unkept) return
+                kept = withContext(Dispatchers.IO) { prefs.draft(key) }
+                val due = owed[file]?.get(key).takeIf { !shut }
+                text = due ?: kept.orEmpty()
+                unkept = due != null
+                failed = due != null
+                ready = true
+            }
+            save()
         }
         fun write(next: String) {
             if (!ready || shut || going) return
@@ -76,6 +86,7 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             text = next
             revision++
             unkept = true
+            owe(next)
             if (busy?.isActive != true) busy = saving.launch { while (unkept && !going && store()) delay(TOGETHER) }
         }
         fun save() { if (unkept && !shut) saving.launch { store() } }
@@ -87,7 +98,7 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
                 val mine = revision
                 if (over || !prefs.saveDraft(key, next)) { failed = true; return@withLock false }
                 kept = next
-                if (revision == mine) unkept = false
+                if (revision == mine) { unkept = false; owed[file]?.remove(key, next) }
             }
             failed = shut
             !shut
@@ -99,7 +110,7 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             going = true
             return try {
                 writing.withLock { (!over && prefs.saveDraft(key, "")).also {
-                    if (it) { kept = ""; text = ""; revision++ }
+                    if (it) { kept = ""; text = ""; revision++; owed[file]?.remove(key) } else if (!shut) owe(text)
                     // The disk may have lost it all the same. What is in sight is written again.
                     unkept = !it && !shut
                     failed = !it
