@@ -50,6 +50,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private var pages: View? = null
     /** Lies over the page that plays while nobody is proven. It is part of the picture, so it also covers the small window. */
     private var shade: View? = null
+    private var shaded = false
     val playerHeld get() = page != null
     /** What the window shows where nothing else does. */
     var paper = Color.BLACK
@@ -100,6 +101,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val slot = FrameLayout(activity)
         val into = clip ?: return
         page = slot
+        slot.speak(!shaded)
         into.addView(slot, 0, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
         // A page with no size does not lay out, so it has one before it is seen.
         var attached = false
@@ -178,6 +180,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         chat?.let { slot -> rest(slot, !it.chat) }
         over?.visibility = if (it.controls) VISIBLE else GONE
         shade?.visibility = if (it.veiled) VISIBLE else GONE
+        shaded = it.veiled
+        page?.speak(!shaded)
         clip?.apply {
             // A page in a hidden view keeps asking for frames that nobody can draw. At rest it lies under the
             // applet's own page instead, one pixel large, where the runtime lets it finish.
@@ -199,6 +203,11 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     /** At rest the player takes neither the focus from what someone types in nor a screen reader's attention. */
     private fun FrameLayout.reach(on: Boolean) {
         descendantFocusability = if (on) FOCUS_BEFORE_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
+        speak(on)
+    }
+
+    /** Whether a screen reader finds what is in it. A cover only keeps it from the eyes. */
+    private fun FrameLayout.speak(on: Boolean) {
         importantForAccessibility = if (on) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 

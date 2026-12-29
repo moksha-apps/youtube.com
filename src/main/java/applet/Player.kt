@@ -293,11 +293,12 @@ class Player(private val desk: Desk) {
     val shown by derivedStateOf { !cut && now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
     /**
      * Nobody has proven at this moment that this account may see what plays. The picture can say more than the title, so it
-     * is covered, in the small window too. No page says for sure that a video is public, so this holds for every video.
+     * is covered, in the small window too. No page says for sure that a video is public, so this holds for every video in
+     * a browser that somebody is signed in to. A guest has no account to hide, so nothing is covered then.
      */
     val veiled by derivedStateOf { stage != Stage.HIDDEN && !away && !desk.following }
-    /** Whether the still picture of the video may show instead. Before the video is there, it is the one that was tapped. */
-    val pictured get() = live.guest || desk.proven && (!shown || desk.following)
+    /** Whether the still picture of the video may show, also the one that was tapped. It says as much as the video, so it needs the same proof. */
+    val pictured get() = desk.following
     /** What the video is called and who made it. It may be one that only this account can see, so without the account it has no name. */
     val title: String get() = if (!desk.following) "" else if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
     val by: String get() = if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
