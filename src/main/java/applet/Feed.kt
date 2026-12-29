@@ -165,9 +165,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                         page.isPost && row is Comment -> CommentRow(desk, row, open = { desk.app.website(page.path, "Post") })
                         head?.optString("kind") == "channel" && row is Title && row.path.isPlaylist -> TitleRow(row.title, "Play all", { desk.follow(row.path, row.title) }) {
                             val videos = rows.drop(at + 1).takeWhile { it is Video }.filterIsInstance<Video>()
-                            desk.playAll(videos, row.path.substringAfter("list=").substringBefore('&')) { list.rows.containsAll(videos) }
+                            desk.playAll(videos, row.path.substringAfter("list=").substringBefore('&')) { page.filtered(list.rows, System.currentTimeMillis()).under(row).keeps(videos) }
                         }
-                        head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row)
+                        head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row) { page.filtered(list.rows, System.currentTimeMillis()).under(row) }
                         row is Title && (page.path == "/feed/history" || page.path == NOTICES) -> Heading(row.title)
                         row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
                         row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.any { it.first == "forget" } }.takeIf { it }?.let { { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.row(row, From(MAIN, page.path), "forget") } } })
@@ -189,12 +189,25 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     }
 }
 
-/** Videos of a channel under their title. The rest of a long group is behind the title. */
+/** What the website lists under [head] now. Nothing when that is gone or leads elsewhere. */
+private fun List<Entry>.under(head: Entry): List<Entry> {
+    val at = indexOfFirst { it.key == head.key && (it is Title && head is Title && it.path == head.path || it is Strip && head is Strip && it.path == head.path) }
+    return (getOrNull(at) as? Strip)?.items ?: if (at < 0) emptyList() else drop(at + 1).takeWhile { it is Video }
+}
+
+/** Whether all of [videos] are still there, in the same order, and can be watched as before. What came between them does not matter. */
+internal fun List<Entry>.keeps(videos: List<Video>): Boolean {
+    fun Video.mark() = Triple(key, id, unavailable)
+    val asked = videos.map { it.mark() }
+    val any = asked.toSet()
+    return asked.isNotEmpty() && filterIsInstance<Video>().map { it.mark() }.filter { it in any } == asked
+}
+
+/** Videos of a channel under their title, which [listed] reads anew. The rest of a long group is behind the title. */
 @Composable
-private fun Shelf(desk: Desk, strip: Strip) = Column(Modifier.fillMaxWidth()) {
+private fun Shelf(desk: Desk, strip: Strip, listed: () -> List<Entry>) = Column(Modifier.fillMaxWidth()) {
     val videos = strip.items.filterIsInstance<Video>()
-    val listed = rememberUpdatedState(strip)
-    if (strip.path.isPlaylist) TitleRow(strip.title, "Play all", { desk.follow(strip.path, strip.title) }) { desk.playAll(videos, strip.path.substringAfter("list=").substringBefore('&')) { listed.value == strip } }
+    if (strip.path.isPlaylist) TitleRow(strip.title, "Play all", { desk.follow(strip.path, strip.title) }) { desk.playAll(videos, strip.path.substringAfter("list=").substringBefore('&')) { listed().keeps(videos) } }
     else if (strip.title.isNotEmpty()) TitleRow(strip.title, open = if (strip.path.isEmpty()) null else ({ desk.follow(strip.path, strip.title) }))
     for (one in if (strip.path.isEmpty()) videos else videos.take(4)) VideoRow(desk, one)
 }
