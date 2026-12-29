@@ -1,9 +1,10 @@
 import type { Control, PageRuntime } from '@moksha/page';
 import { go } from './browse.ts';
 import { playerResponseNow } from './fresh.ts';
+import { ownerId } from './identity.ts';
 import { timestamp } from './publication.ts';
 import { info } from './store.ts';
-import { isVideo, listIn, text, type Json } from './values.ts';
+import { isVideo, listIn, only, shownAt, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
 const WANTED = 'moksha-wanted';
@@ -364,11 +365,16 @@ const press = (label: string) => {
   if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
   if (button()!.disabled) return { done: false };
-  quiet(false);
+  const id = current(), owner = ownerId();
   // While the comments are open, the website closes them instead of moving on.
-  const shut = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].find(one => one.getBoundingClientRect().width > 0);
+  const open = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].filter(shownAt);
+  const shut = only(open);
+  if (!owner) return { done: false };
+  if (open.length && !shut) return { done: false, missing: true };
+  quiet(false);
   shut?.click();
-  if (shut) closing = setTimeout(() => button()?.click(), 400);
+  // Only from the same Short and for the same person. Anything else has moved on by itself.
+  if (shut) closing = setTimeout(() => { if (isShort() && current() === id && ownerId() === owner) button()?.click(); }, 400);
   else button()?.click();
   return { done: true };
 };

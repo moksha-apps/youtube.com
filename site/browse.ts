@@ -3,7 +3,7 @@ import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { direct, initialData, type Answer } from './network.ts';
 import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { type Json } from './values.ts';
+import { only, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const here = () => location.pathname + location.search;
@@ -65,6 +65,8 @@ async function load(key: string, path: string) {
 
 /** Lets the website ask for its next rows itself, by reaching the end of its own list. */
 async function more(key: string, path: string) {
+  const owner = ownerId();
+  if (!owner) return reject(key, 'account');
   // The page has let go of what it knew about this list, and next rows alone would lose the first ones.
   if (!holds(key)) return load(key, path);
   const before = replies(key);
@@ -74,11 +76,15 @@ async function more(key: string, path: string) {
   // After a move the website reads the page first.
   const until = Date.now() + (moved ? 20_000 : 12_000);
   if (moved) await wait(500);
+  if (ownerId() !== owner) return reject(key, 'account');
   // The website forgets a filter when it leaves the page.
   const filter = moved && filters.get(key);
   if (filter) return chip(key, path, { text: filter });
   while (Date.now() < until) {
     if (replies(key) > before) return;
+    if (ownerId() !== owner) return reject(key, 'account');
+    // Another list has the page by now.
+    if (here() !== path) break;
     const end = document.scrollingElement ?? document.documentElement;
     if (document.querySelector('ytm-continuation-item-renderer, .spinner')) {
       end.scrollTop = Math.max(0, end.scrollHeight - innerHeight * 2.5);
@@ -90,18 +96,22 @@ async function more(key: string, path: string) {
   reject(key, 'failed');
 }
 
-/** Home and the other pages draw their filters in two ways. */
-const chipIn = (text: string) => [...document.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].find(one => one.textContent?.trim() === text);
+/** Home and the other pages draw their filters in two ways, sometimes one inside the other. */
+const chipsIn = (text: string) => only([...document.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].filter(one => one.textContent?.trim() === text));
 
 /** Presses one of the website's own filters. */
 async function chip(key: string, path: string, { text }: Json) {
+  const owner = ownerId();
+  if (!owner) return reject(key, 'account');
   const before = replies(key);
   name(path, key);
   go(path);
   const until = Date.now() + 12_000;
-  while (!chipIn(text) && Date.now() < until) await wait(100);
-  const found = chipIn(text);
-  if (!found) return reject(key, 'failed');
+  while (!chipsIn(text) && Date.now() < until && here() === path && ownerId() === owner) await wait(100);
+  if (ownerId() !== owner) return reject(key, 'account');
+  const found = chipsIn(text);
+  // Only what this list itself named as a filter, on its own page, and only when one button can be meant.
+  if (!found || here() !== path || !facts.get(key)?.chips?.some((one: Json) => one.text === text)) return reject(key, 'changed');
   replaced.add(key);
   found.click();
   while (replies(key) <= before && Date.now() < until) await wait(100);

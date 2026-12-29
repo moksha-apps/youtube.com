@@ -86,12 +86,13 @@ export function row(item: Json): Row | null {
   }
 }
 
-function put(entry: Omit<Entry, 'n' | 'size'>) {
+/** False when it is too large for one entry. */
+function put(entry: Omit<Entry, 'n' | 'size'>): boolean {
   // With its number and the comma after it, as it stands in the answer.
   const weigh = () => bytes({ n: state.count + 1, ...entry }) + 1;
   let size = weigh();
   if (size > ENTRY_SIZE && entry.row?.links) { const { links: _, ...row } = entry.row; entry = { ...entry, row }; size = weigh(); }
-  if (size > ENTRY_SIZE) return;
+  if (size > ENTRY_SIZE) return false;
   state.entries.push({ n: ++state.count, size, ...entry });
   state.size += size;
   while (state.entries.length > 1 && (state.entries.length > KEPT || state.size > KEPT_SIZE)) {
@@ -99,6 +100,7 @@ function put(entry: Omit<Entry, 'n' | 'size'>) {
     state.size -= oldest.size;
     state.dropped = oldest.n;
   }
+  return true;
 }
 
 function forget(all: unknown[]) {
@@ -107,7 +109,9 @@ function forget(all: unknown[]) {
   for (const id of ids) state.authors.delete(id);
   state.entries = state.entries.filter(entry => !entry.row || !ids.includes(entry.row.id));
   state.size = state.entries.reduce((sum, entry) => sum + entry.size, 0);
-  for (let at = 0; at < ids.length; at += GONE) put({ gone: ids.slice(at, at + GONE) });
+  // One name always fits, so halves of a part that is too large do in the end.
+  const say = (gone: string[]) => { if (!put({ gone }) && gone.length > 1) { const half = gone.length >> 1; say(gone.slice(0, half)); say(gone.slice(half)); } };
+  for (let at = 0; at < ids.length; at += GONE) say(ids.slice(at, at + GONE));
 }
 
 function add(item: Json, on?: string) {
@@ -116,7 +120,8 @@ function add(item: Json, on?: string) {
   const author = Object.values<Json>(item)[0]?.authorExternalChannelId;
   if (isId(author)) state.authors.set(next.id, author);
   if (state.authors.size > KEPT) state.authors.delete(state.authors.keys().next().value!);
-  put(on ? { row: next, on } : { row: next });
+  // What it was to replace goes away even when the new one is too large.
+  if (!put(on ? { row: next, on } : { row: next }) && on) forget([on]);
 }
 
 function follow(actions: Json) {

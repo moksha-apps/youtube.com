@@ -110,3 +110,12 @@ export const source = (element: Element | null | undefined): Json => (element as
 
 /** The list an address of the website is about. */
 export const listIn = (address: string | null | undefined) => { try { return new URL(address!, location.origin).searchParams.get('list'); } catch { return null; } };
+
+export const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+
+/** The one button that can be meant, or null when there are none or several. A button around another one counts as the same. */
+export function only(found: HTMLElement[]): HTMLElement | null {
+  const inner = found.filter(one => !found.some(other => other !== one && one.contains(other)));
+  const shown = inner.length > 1 ? inner.filter(shownAt) : inner;
+  return shown.length === 1 ? shown[0]! : null;
+}

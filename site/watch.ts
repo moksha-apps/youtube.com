@@ -4,7 +4,7 @@ import type { Answer } from './network.ts';
 import { readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { all, find, source, text, trim, type Json } from './values.ts';
+import { all, find, only, shownAt, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
@@ -13,8 +13,6 @@ let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
 
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
-
-const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
 
 /**
  * The part of the page that belongs to the open video. Shorts keep their neighbours on the page, and a page that moves
@@ -151,18 +149,27 @@ export function threadOf(commentId: string): Element | null {
   return same.length === 1 ? same[0]! : same.includes(all[at]!) ? all[at]! : null;
 }
 
-const buttonIn = (root: ParentNode | null, label: RegExp) => [...root?.querySelectorAll<HTMLElement>('button') ?? []].find(button => label.test(`${button.getAttribute('aria-label') ?? ''}`) || label.test((button.textContent ?? '').trim()));
+const buttonsIn = (root: ParentNode | null, label: RegExp) => [...root?.querySelectorAll<HTMLElement>('button') ?? []].filter(button => label.test(`${button.getAttribute('aria-label') ?? ''}`) || label.test((button.textContent ?? '').trim()));
 
-/** Presses until the website asked for more, and says so when it did not. */
-async function until(key: string, press: () => boolean, ms = 20_000) {
+/**
+ * Presses until the website asked for more, and says so when it did not. Before every press the page has to be the same
+ * person's and still about [video]. A press that finds no single button to mean does nothing.
+ */
+async function until(key: string, video: string, press: () => boolean, ms = 20_000) {
+  const owner = ownerId();
+  if (!owner) return reject(key, 'account');
   const before = replies(key);
   const end = Date.now() + ms;
+  let ever = false;
   while (Date.now() < end) {
     if (replies(key) > before) return;
+    if (ownerId() !== owner) return reject(key, 'account');
+    if (current() !== video) break;
     const pressed = press();
+    ever ||= pressed;
     for (let turn = 0; turn < (pressed ? 40 : 2) && replies(key) <= before; turn++) await wait(100);
   }
-  if (replies(key) <= before) reject(key, 'failed');
+  if (replies(key) <= before) reject(key, ever ? 'failed' : 'changed');
 }
 
 /**
@@ -192,13 +199,12 @@ function openComments(id: string): { started: boolean } {
   if (id !== current()) return { started: false };
   const key = `comments:${id}`;
   if (holds(key) && threads.video === id) return { started: true };
-  return once(key, () => until(key, () => {
-    if (current() !== id) return false;
+  return once(key, () => until(key, id, () => {
     // A second press closes the panel that the first one opened.
     if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
-    const entry = document.querySelector<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')
-      ?? buttonIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i);
-    const open = entry?.closest<HTMLElement>('button, [role=button]') ?? entry?.querySelector<HTMLElement>('button') ?? entry;
+    const entries = [...document.querySelectorAll<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')];
+    const presses = entries.flatMap(entry => entry.closest<HTMLElement>('button, [role=button]') ?? only([...entry.querySelectorAll<HTMLElement>('button')]) ?? (entry.querySelector('button') ? [] : entry));
+    const open = only([...new Set(entries.length ? presses : buttonsIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i))]);
     open?.click();
     if (open) asked = id;
     return !!open;
@@ -212,11 +218,13 @@ export const watchControls = {
     const key = `transcript:${id}`;
     return once(key, async () => {
       const owner = ownerId();
+      if (!owner) return reject(key, 'account');
       const before = replies(key);
-      const show = () => buttonIn(document, /^show transcript$/i);
-      if (!show()) buttonIn(part, /^(more|show more|description)$/i)?.click();
+      const show = () => only(buttonsIn(document, /^show transcript$/i));
+      if (!show()) only(buttonsIn(part, /^(more|show more|description)$/i))?.click();
       for (let turn = 0; turn < 20 && current() === id && !show(); turn++) await wait(100);
-      if (id !== current() || !owner || owner !== ownerId() || !partOf(id)) return;
+      if (owner !== ownerId()) return reject(key, 'account');
+      if (id !== current() || !partOf(id)) return;
       const button = show();
       if (!button) return reject(key, 'changed');
       button.click();
@@ -225,7 +233,7 @@ export const watchControls = {
     });
   },
   sortComments: ({ id, title }: { id: string; title: string }) => {
-    if (!isPlayer() || id !== current() || !title || threads.video !== id || !partOf(id)) return { done: false };
+    if (!isPlayer() || id !== current() || !title || threads.video !== id || !ownerId() || !partOf(id)) return { done: false };
     const headers = [...document.querySelectorAll('ytm-comments-header-renderer, comments-header-view-model')].filter(shownAt);
     if (headers.length !== 1) return { done: false };
     const choices = [...headers[0]!.querySelectorAll<HTMLElement>('button, [role=tab], .chip-container')].filter(
@@ -240,7 +248,7 @@ export const watchControls = {
     const key = `comments:${id}`;
     // After the page has loaded again, next rows would stand there without the first ones.
     if (!holds(key)) return openComments(id);
-    return once(key, () => until(key, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('ytm-comment-replies-renderer') && one.closest('[class*=engagement-panel]')).at(-1))));
+    return once(key, () => until(key, id, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('ytm-comment-replies-renderer') && one.closest('[class*=engagement-panel]')).at(-1))));
   },
   replies: ({ id, video }: { id: string; video: string }) => {
     if (!isPlayer() || video !== current() || !/^[a-zA-Z0-9._-]{1,256}$/.test(id)) return { started: false };
@@ -248,12 +256,11 @@ export const watchControls = {
     const at = read.indexOf(key);
     if (at >= 0) read.splice(at, 1);
     if (read.push(key) > READ_MAX) read.shift();
-    return once(key, () => until(key, () => {
-      if (current() !== video) return false;
+    return once(key, () => until(key, video, () => {
       if (threads.video !== video) return openComments(video).started;
-      const thread = threadOf(id);
-      const button = [...thread?.querySelectorAll<HTMLElement>('ytm-comment-replies-renderer ytm-continuation-item-renderer button') ?? []].at(-1)
-        ?? buttonIn(thread?.querySelector('ytm-comment-replies-renderer') ?? null, /^[^@]*repl(y|ies)$/i);
+      const own = threadOf(id)?.querySelector('ytm-comment-replies-renderer') ?? null;
+      const next = [...own?.querySelectorAll<HTMLElement>('ytm-continuation-item-renderer button') ?? []];
+      const button = only(next.length ? next : buttonsIn(own, /^[^@]*repl(y|ies)$/i));
       reach(button);
       button?.click();
       return !!button;
@@ -262,6 +269,6 @@ export const watchControls = {
   moreRelated: ({ id }: { id: string }) => {
     if (id !== current()) return { started: false };
     const key = `related:${id}`;
-    return once(key, () => until(key, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('[class*=engagement-panel]')).at(-1))));
+    return once(key, () => until(key, id, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('[class*=engagement-panel]')).at(-1))));
   },
 } satisfies Record<string, Control>;
