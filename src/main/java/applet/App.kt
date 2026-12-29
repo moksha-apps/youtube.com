@@ -888,7 +888,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
-        const val FIXED = "Part of what is saved about the accounts on this phone is damaged. All of it was left as it is. Accounts that fit together still open, for this session only. None can be added, changed or removed, and Incognito is off"
+        const val FIXED = "Part of what is saved about the accounts on this phone is damaged. All of it was left as it is. Nothing opens before you choose, and the choice counts for this session only. None can be added, changed or removed, and Incognito is off"
         const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
     }
 }

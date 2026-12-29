@@ -172,14 +172,15 @@ class People(context: Context, private val shut: () -> Boolean, private val owne
 
     /**
      * Who was chosen, also a guest, whose name is empty. Null when nobody was, or when that can't be read or can't be
-     * trusted: then the person is asked. One account alone is no answer, because somebody else may hold the phone.
+     * trusted: then the person is asked. One account alone is no answer, because somebody else may hold the phone. While
+     * a spare copy is damaged the choice that is saved may be an older one, so only a pick of this session counts.
      */
     val chosen: Person? get() {
-        val handle = picked ?: if (unread) null else word("current")
+        val handle = picked ?: if (unread || fixed) null else word("current")
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
     /** What was chosen last can't be opened, and it can't be replaced for good either. */
-    val stale get() = frozen && !unread && picked == null && chosen == null && store.contains("current")
+    val stale get() = frozen && !unread && !fixed && picked == null && chosen == null && store.contains("current")
     /** While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor changed. */
     fun choose(person: Person) {
         val edit = edit()
