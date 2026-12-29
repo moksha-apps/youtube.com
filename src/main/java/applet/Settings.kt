@@ -26,6 +26,8 @@ import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.TextStyle
 import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.sp
 
 private const val ORIGINAL = "Opens the original page"
@@ -142,19 +144,22 @@ private fun TimeSettings(desk: Desk) {
     Line(null, "Remind me to take a break", if (resting) "Every ${minutes(prefs.breakMinutes, BREAKS)}" else "", resting) { prefs.breakMinutes = if (resting) "0" else "45" }
     if (resting) ChoiceLine(desk, "Time between breaks", prefs.breakMinutes, BREAKS) { prefs.breakMinutes = it }
     val start = runCatching { LocalTime.parse(prefs.bedtime) }.getOrNull()
-    val end = runCatching { LocalTime.parse(prefs.bedtimeEnd) }.getOrNull()
+    val end = runCatching { LocalTime.parse(prefs.bedtimeEnd) }.getOrNull()?.takeIf { it != start }
     val pattern = if (DateFormat.is24HourFormat(desk.app.activity)) "HH:mm" else "h:mm a"
     fun LocalTime?.shown() = this?.format(java.time.format.DateTimeFormatter.ofPattern(pattern)).orEmpty()
-    Line(null, "Remind me when it's bedtime", if (start == null) "" else if (end == null) "From ${start.shown()}" else "${start.shown()} to ${end.shown()}", start != null) { prefs.bedtime = if (start != null) "" else "23:00" }
+    Line(null, "Remind me when it's bedtime", if (start == null) "" else if (end == null) "From ${start.shown()}" else "${start.shown()} to ${end.shown()}", start != null) { if (start != null) prefs.bedtime = "" else { if (end == null || prefs.bedtimeEnd == "23:00") prefs.bedtimeEnd = "06:00"; prefs.bedtime = "23:00" } }
     fun ask(from: LocalTime, set: (String) -> Unit) {
         clock.value?.dismiss()
         if (desk.proven) clock.value = android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
             if (desk.proven) set(LocalTime.of(hour, minute).toString())
         }, from.hour, from.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
     }
+    fun unlike(other: LocalTime?, set: (String) -> Unit) = { chosen: String ->
+        if (chosen == other?.toString()) desk.app.tell("Bedtime can't start and end at the same time", open = true) else set(chosen)
+    }
     if (start != null) {
-        Line(null, "Bedtime starts", value = start.shown(), chevron = true) { ask(start) { prefs.bedtime = it } }
-        Line(null, "Bedtime ends", value = end.shown(), chevron = true) { ask(end ?: LocalTime.of(6, 0)) { prefs.bedtimeEnd = it } }
+        Line(null, "Bedtime starts", value = start.shown(), chevron = true) { ask(start, unlike(end) { prefs.bedtime = it }) }
+        Line(null, "Bedtime ends", value = if (end == null) "At midnight" else end.shown(), chevron = true) { ask(end ?: LocalTime.of(6, 0), unlike(start) { prefs.bedtimeEnd = it }) }
     }
 }
 
@@ -172,16 +177,16 @@ private fun Week(prefs: Prefs) {
     val week = List(7) { today.minusDays(6L - it) }
     val total = week.sumOf { days[it] ?: 0 }
     val before = List(7) { today.minusDays(7L + it) }.mapNotNull { days[it] }
-    val change = if (before.isEmpty()) 0 else (total - before.sum()) / 7 / 60
+    val change = (total - before.sum()) / 7f / 60
     val most = week.maxOf { days[it] ?: 0 }.coerceAtLeast(1)
     Column(Modifier.padding(Gutter).fillMaxWidth().background(card, Corner).border(1.dp, line, Corner).padding(Gutter)) {
-        Label("THIS WEEK", size = 11, color = colors.error, weight = FontWeight.Medium, family = Mono, spacing = 1.sp)
+        Label("LAST 7 DAYS", size = 11, color = colors.error, weight = FontWeight.Medium, family = Mono, spacing = 1.sp)
         Label(spoken(total), Modifier.padding(top = 4.dp), 24, colors.title, FontWeight.Bold)
-        val daily = total / 7 / 60
-        Label("$daily ${if (daily == 1) "minute" else "minutes"} a day in this applet." + when {
-            change < 0 -> " ${-change} minutes less than last week."
-            change > 0 -> " $change minutes more than last week."
-            else -> ""
+        fun minutes(all: Float) = if (all < 1) "less than a minute" else all.roundToInt().let { if (it == 1) "1 minute" else "$it minutes" }
+        Label((if (total == 0) "Nothing watched in this applet yet." else "On average ${minutes(total / 7f / 60)} a day in this applet.") + when {
+            before.isEmpty() || total == 0 -> ""
+            abs(change) < 1 -> " About the same as in the 7 days before."
+            else -> " ${minutes(abs(change))} a day ${if (change < 0) "less" else "more"} than in the 7 days before."
         }, Modifier.padding(top = 2.dp), 13.5f, muted)
         if (prefs.shortsSeconds >= 60) Label("${spoken(prefs.shortsSeconds)} of Shorts today.", size = 13.5f, color = muted)
         Row(Modifier.fillMaxWidth().padding(top = 14.dp).clearAndSetSemantics {
