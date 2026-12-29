@@ -218,7 +218,8 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     val failed = it.failed
     val reply = draft.parent.isNotEmpty()
     var long by remember(it) { mutableStateOf(false) }
-    fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }
+    // The keyboard may still hold a word when the account is not proven any more. That word is not taken.
+    fun write(next: String) { if (!desk.provenHere || desk.sheet != draft) return; long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }
     fun mine() = desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner &&
         desk.player.id == draft.video && desk.app.desk === desk && !desk.app.checking && desk.app.foreground && !desk.live.website && desk.sheet == draft
     // The copy goes out only once the text is safe here, and only if everything still is as it was at the press.
@@ -234,7 +235,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     Column(Modifier.padding(horizontal = Gutter)) {
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
-            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going, lines = 9, high = 88.dp)
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && desk.provenHere, lines = 9, high = 88.dp)
         Label(if (failed) "This phone could not save the draft. It stays here until it is saved or you discard it." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
             Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {

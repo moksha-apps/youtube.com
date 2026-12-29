@@ -6,6 +6,7 @@ import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -17,6 +18,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
@@ -42,8 +44,12 @@ internal fun Veil(on: Boolean, modifier: Modifier = Modifier, grid: LazyGridStat
         if (still) bones.snapTo(to) else bones.animateTo(to, if (on) Motion.quick() else Motion.quickOut())
     }
     val tint = colors.skeleton
+    // A field in here would go on taking what the keyboard sends, so writing ends with the first moment out of sight.
+    val focus = LocalFocusManager.current
+    var held by remember { mutableStateOf(false) }
+    DisposableEffect(on) { if (on && held) focus.clearFocus(true); onDispose { } }
     Box(modifier, propagateMinConstraints = true) {
-        Box(Modifier.graphicsLayer { alpha = if (on) 0f else 1f - bones.value }.then(if (on) Modifier.sealed() else Modifier), propagateMinConstraints = true) { content() }
+        Box(Modifier.onFocusChanged { held = it.hasFocus }.graphicsLayer { alpha = if (on) 0f else 1f - bones.value }.then(if (on) Modifier.sealed() else Modifier), propagateMinConstraints = true) { content() }
         Box(Modifier.matchParentSize().drawBehind {
             val part = bones.value
             if (part == 0f) return@drawBehind

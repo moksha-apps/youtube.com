@@ -353,7 +353,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** The page that Back would show, or nothing where Back leaves the applet. */
     val beneath: Spot? get() {
         // Back only closes the search of a list first, so there is no page to show yet.
-        if ((place as? Place.Page)?.finding == true || (place as? Place.Make)?.let { it.audience || proven && making(it).any } == true) return null
+        if ((place as? Place.Page)?.finding == true || (place as? Place.Make)?.let { it.audience || !proven || making(it).any } == true) return null
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
         if (tab == Tab.HOME) return null

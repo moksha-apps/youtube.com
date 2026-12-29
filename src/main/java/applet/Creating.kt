@@ -37,18 +37,20 @@ private val REMIXES = listOf("Video and audio", "Audio only", "Off")
 
 /** What the person prepares for YouTube. It is one draft of this account, encrypted like the drafts of comments. Nothing here sends it. */
 @Stable
-internal class Making(private val draft: Drafts.Draft) {
+internal class Making(private val draft: Drafts.Draft, private val open: () -> Boolean) {
     private val fields get() = draft.fields
     /** The draft is there but does not open. It is left as it is until the person discards it. */
     val shut get() = draft.shut || fields == null
     val ready get() = draft.ready
     val going get() = draft.going
+    /** Whether the words may change now. An answer or a letter that comes late, after the page or the proof has gone, changes nothing. */
+    val takes get() = !draft.going && open()
     val failed get() = draft.failed
     val unkept get() = draft.unkept
     val any get() = shut || draft.text.isNotEmpty()
     operator fun get(name: String): String = (fields?.get(name) as? String).orEmpty()
     operator fun set(name: String, value: String) {
-        val now = fields?.takeIf { !shut } ?: return
+        val now = fields?.takeIf { !shut && open() } ?: return
         draft.write(textOf(if (value.isEmpty()) now - name else now + (name to value)))
     }
     fun save() = draft.save()
@@ -58,7 +60,7 @@ internal class Making(private val draft: Drafts.Draft) {
     suspend fun discard() = draft.discard()
 }
 
-internal fun Desk.making(place: Place.Make) = Making(drafts.own(if (place.post) "post" else if (place.short) "short" else "video"))
+internal fun Desk.making(place: Place.Make) = Making(drafts.own(if (place.post) "post" else if (place.short) "short" else "video")) { proven && this.place === place }
 
 /** Whether the details of a video, or of a Short, wait on this phone. */
 internal fun Desk.hasDraft(short: Boolean) = proven && making(Place.Make(false, short)).any
@@ -73,7 +75,9 @@ internal suspend fun Desk.readDrafts() {
 /** Goes back a step: from the questions to the details, and from there out, once it is said what happens to the draft. */
 internal fun Desk.unmake(place: Place.Make): Boolean {
     if (place.audience) { place.audience = false; return true }
-    if (!proven || !making(place).let { it.any || it.unkept }) return false
+    // While the account is not proven, nothing may say whether there is a draft, and leaving would not ask what happens to it.
+    if (!proven) { app.tell("Wait for YouTube to verify this page and try again", open = true); return true }
+    if (!making(place).let { it.any || it.unkept }) return false
     sheet = Sheets.Keep(place)
     return true
 }
@@ -136,7 +140,7 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         // More than YouTube takes stays visible, so that nothing somebody pasted is cut off unseen.
         Field(text, { next ->
             if (next.length > HELD_MAX) desk.app.tell("That is too long to keep here, so nothing was added. A draft holds up to %,d characters.".format(HELD_MAX), open = true) else it[name] = next
-        }, hint, Modifier.fillMaxWidth(), title, enabled = !it.going, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences), trail = trail)
+        }, hint, Modifier.fillMaxWidth(), title, enabled = it.takes, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences), trail = trail)
         if (text.length > most) Label("This is too long. YouTube takes up to %,d characters.".format(most), Modifier.padding(top = 4.dp), 13, colors.error)
     }
     @Composable fun choice(name: String, title: String, all: List<String>) = it[name].ifEmpty { all.first() }.let { now ->
