@@ -18,6 +18,7 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
     Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
     if ("later" in acts) Line(Glyph.CLOCK, "Save to Watch later", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "later") }
+    if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
     Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
@@ -134,6 +135,7 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     fun leave() { desk.sheet = null }
     SheetTitle(name)
     if (mine) Line(Glyph.EDIT, "Edit name and description", "Opens the original page") { leave(); desk.app.website(path, "Edit playlist") }
+    if (mine) Line(Glyph.PEOPLE, "Collaborate", "Opens the original page") { leave(); desk.app.website(path, "Edit playlist") }
     if (sheet.page.path == "/playlist?list=WL") Line(Glyph.CHECK, "Remove watched videos", "Opens the original page") { leave(); desk.app.website(path, name) }
     if (mine || sheet.page.path == "/playlist?list=WL") Line(Glyph.ADD, "Add videos") { leave(); desk.open(Place.Search()) }
     if (sheet.page.kept) Line(Glyph.HIDE, "Hide unavailable videos", on = sheet.page.tidy) { sheet.page.tidy = !sheet.page.tidy }

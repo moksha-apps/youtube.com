@@ -148,6 +148,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var breakMinutes by word("breakMinutes", "0")
     var limitMinutes by word("limitMinutes", "0")
     var bedtime by word("bedtime", "")
+    var bedtimeEnd by word("bedtimeEnd", "06:00")
     private var reminded = store.getString("reminded", "").orEmpty()
     /** The day the person set the Shorts limit aside. */
     private var freed by word("shortsFreed", "")
@@ -190,8 +191,14 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     }
 
     fun bedtimeDue(now: java.time.LocalDateTime): Boolean {
-        if (bedtime.isEmpty() || !isBedtime(now, bedtime, reminded)) return false
-        reminded = now.toLocalDate().toString()
+        val start = runCatching { java.time.LocalTime.parse(bedtime) }.getOrNull() ?: return false
+        val end = runCatching { java.time.LocalTime.parse(bedtimeEnd) }.getOrNull()
+        val clock = now.toLocalTime()
+        if (end != null && start < end && clock >= end) return false
+        // After midnight it is still the night that began the day before, and that one is reminded of once.
+        val night = if (end != null && end < start && clock < end) now.toLocalDate().minusDays(1).atTime(java.time.LocalTime.MAX) else now
+        if (!isBedtime(night, bedtime, reminded)) return false
+        reminded = night.toLocalDate().toString()
         note("reminded" to reminded)
         return true
     }

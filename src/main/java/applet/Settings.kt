@@ -91,6 +91,7 @@ private fun AllSettings(desk: Desk) {
         ChoiceLine(desk, "Appearance", desk.app.theme, Theme.entries.map { it to it.title }, Glyph.MOON) { desk.app.theme = it }
         PartLine(desk, Part.PLAYBACK, Glyph.PLAY)
         PartLine(desk, Part.QUALITY, Glyph.SLIDERS)
+        if (!desk.live.guest) OriginalLine(desk, Destination.DOWNLOADS, Glyph.DOWNLOAD)
         PartLine(desk, Part.DATA, Glyph.DATA)
         PartLine(desk, Part.ACCESS, Glyph.ACCESS)
         if (!desk.live.guest) OriginalLine(desk, Destination.SETTINGS, Glyph.WEB, "Language and location")
@@ -111,6 +112,7 @@ private fun AccountSettings(desk: Desk) {
     Line(null, "Channel", ORIGINAL, value = if (desk.proven) desk.face.name else "", chevron = true) { desk.visit(Destination.CHANNEL) }
     Line(null, "Google Account", ORIGINAL, chevron = true) { desk.visit(Destination.GOOGLE) }
     Line(null, "Membership", ORIGINAL, chevron = true) { desk.visit(Destination.BILLING) }
+    Line(null, "Get Premium", ORIGINAL, chevron = true) { desk.visit(Destination.PREMIUM) }
     Line(null, "Add or manage channels", ORIGINAL, chevron = true) { desk.visit(Destination.SWITCH) }
     Line(null, "Accounts on this phone", chevron = true) { desk.open(Place.People()) }
     Group("Activity") {
@@ -140,14 +142,19 @@ private fun TimeSettings(desk: Desk) {
     Line(null, "Remind me to take a break", if (resting) "Every ${minutes(prefs.breakMinutes, BREAKS)}" else "", resting) { prefs.breakMinutes = if (resting) "0" else "45" }
     if (resting) ChoiceLine(desk, "Time between breaks", prefs.breakMinutes, BREAKS) { prefs.breakMinutes = it }
     val start = runCatching { LocalTime.parse(prefs.bedtime) }.getOrNull()
+    val end = runCatching { LocalTime.parse(prefs.bedtimeEnd) }.getOrNull()
     val pattern = if (DateFormat.is24HourFormat(desk.app.activity)) "HH:mm" else "h:mm a"
-    val shown = start?.format(java.time.format.DateTimeFormatter.ofPattern(pattern)).orEmpty()
-    Line(null, "Remind me when it's bedtime", if (start != null) "From $shown" else "", start != null) { prefs.bedtime = if (start != null) "" else "23:00" }
-    if (start != null) Line(null, "Bedtime", value = shown, chevron = true) {
+    fun LocalTime?.shown() = this?.format(java.time.format.DateTimeFormatter.ofPattern(pattern)).orEmpty()
+    Line(null, "Remind me when it's bedtime", if (start == null) "" else if (end == null) "From ${start.shown()}" else "${start.shown()} to ${end.shown()}", start != null) { prefs.bedtime = if (start != null) "" else "23:00" }
+    fun ask(from: LocalTime, set: (String) -> Unit) {
         clock.value?.dismiss()
         if (desk.proven) clock.value = android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
-            if (desk.proven) prefs.bedtime = LocalTime.of(hour, minute).toString()
-        }, start.hour, start.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
+            if (desk.proven) set(LocalTime.of(hour, minute).toString())
+        }, from.hour, from.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
+    }
+    if (start != null) {
+        Line(null, "Bedtime starts", value = start.shown(), chevron = true) { ask(start) { prefs.bedtime = it } }
+        Line(null, "Bedtime ends", value = end.shown(), chevron = true) { ask(end ?: LocalTime.of(6, 0)) { prefs.bedtimeEnd = it } }
     }
 }
 
