@@ -85,6 +85,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     val people = People(activity) { store.all }
     /** The channels that opened since the start, also those that are not written down. */
     private val loose = HashMap<String, Set<String>>()
+    /**
+     * The channels that opened at a start nobody asked anything of. They are no word about the accounts and let nobody
+     * in. They only say later which files a removal has to erase.
+     */
+    private val traces = activity.getSharedPreferences("traces", Context.MODE_PRIVATE)
+    private fun traced(handle: String): Set<String>? = try { traces.getStringSet(handle, null).orEmpty() } catch (_: ClassCastException) { null }
+    private fun trace(handle: String, owner: String) { traced(handle)?.let { if (owner !in it) traces.edit().putStringSet(handle, it + owner).commit() } }
     val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
@@ -238,7 +245,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             val erased = erase(person.handle) && closed
             val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
             // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
-            val forgotten = gone && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
+            val forgotten = gone && traces.edit().remove(person.handle).commit() && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
             val text = when {
                 gone && !forgotten -> "The account and its saved data are gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
                 gone -> "The account is gone from this phone"
@@ -251,12 +258,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
     private suspend fun erase(handle: String): Boolean {
-        for (owner in owners(handle)) drafts.remove(settings(owner, handle))?.end()
+        for (owner in owners(handle) + traced(handle).orEmpty()) drafts.remove(settings(owner, handle))?.end()
         return withContext(Dispatchers.IO) { files(handle) }
     }
     private fun files(handle: String): Boolean {
         // When nobody can say which channels there were, something may be left.
-        val owners = scopes(handle) ?: return false
+        val owners = scopes(handle)?.plus(traced(handle) ?: return false) ?: return false
         val kept = owners.flatMap { listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
         return Images.erase(activity.cacheDir, face(handle)) && kept.all { it }
     }
@@ -579,7 +586,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else if (now.deliberate && owner !in written(person.handle).orEmpty() && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
         // A start that nobody asked anything of writes nothing about the accounts. The channel is remembered for a removal.
         loose[person.handle] = loose[person.handle].orEmpty() + owner
-        if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); people.choose(person) }
+        if (!person.guest && owner !in written(person.handle).orEmpty()) trace(person.handle, owner)
+        if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); if (now.deliberate) people.choose(person) }
         attempt = Attempt(person, false)
         now.admitted = true
         // Earlier builds wrote no channel next to the name. With one channel ever used here the name can only be its own.
