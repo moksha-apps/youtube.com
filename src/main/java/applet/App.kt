@@ -64,7 +64,6 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
     val guest get() = phase.value == "guest"
     var website by mutableStateOf(false)
     internal var asked = false
-    internal var openingLink = false
     /** The visit to the website that was asked for and is not in front yet. */
     internal var coming: Any? = null
     /** Somebody's things were open in it, so its pages may hold more than the one that browses. */
@@ -367,10 +366,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     internal val sounding: Player? get() = desk?.player?.takeIf { it.sounding } ?: retiring
     /** The window of Android that waits for silence. */
     private var exiting: Job? = null
-    /** Something newer was asked for, so a window that still waits does not open any more. */
-    internal fun stays() { exiting?.cancel(); exiting = null }
+    /** The link outside YouTube that is not in front yet. */
+    private var linking: Job? = null
+    /** Something newer was asked for, so a window or a link that still waits does not open any more. */
+    internal fun stays() { exiting?.cancel(); exiting = null; linking?.cancel(); linking = null }
+    /** The page that plays is confirmed silent, and so is one that is on its way out. */
+    private fun hushed(player: Player?) = sounding == null && player?.audio?.quiet != false
     /**
-     * The only way to a window of Android, which covers the button that stops the sound. With nothing to hear [open]
+     * The only way to a window of Android or a page of the browser, which cover the button that stops the sound. With nothing to hear [open]
      * runs in this very call. Otherwise it waits until the browser confirms the silence, for five seconds in all, and only
      * runs when nothing else was asked for meanwhile, the page and its proof are the same and [still] agrees.
      */
@@ -378,7 +381,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         stays()
         val desk = desk
         val player = desk?.player
-        if (sounding == null && player?.audio?.quiet != false) { if (still()) open(); return }
+        if (hushed(player)) { if (still()) open(); return }
         val place = desk?.place
         val proof = desk?.live?.main?.now
         val video = player?.id
@@ -389,7 +392,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val own = scope.launch(start = CoroutineStart.LAZY) {
             val silent = withTimeoutOrNull(5_000) {
                 player?.settle()
-                snapshotFlow { sounding == null && player?.audio?.quiet != false }.first { it }
+                snapshotFlow { hushed(player) }.first { it }
             } == true
             if (!same()) return@launch
             if (silent) open() else tell("The video could not be stopped yet. Try again in a moment.", open = true)
@@ -785,21 +788,24 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val source = desk ?: return
         val now = source.live
         if (now.person.privateViewing) return tell("Leave Incognito to open YouTube pages", "Leave", open = true) { leavePrivate() }
-        if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
+        if (live !== now || !foreground || now.over || checking || now.website) return
         if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again", open = true)
         val visit = now.visits
-        fun current() = live === now && desk === source && !now.over && now.visits == visit
-        // The pause can lead to something else opening, and then this visit has nothing to do any more.
-        source.player.yields()
-        if (!current()) { if (context == CHAT) source.chat.stayed(); return }
-        hide()
-        now.main.resting = true
+        // What plays has to be silent before anything covers it. The page that opens is another one and is muted by itself.
+        leaves({ live === now && !now.over && now.visits == visit && !now.website }) { visit(source, visit, path, title, context, shown) }
+    }
+
+    private fun visit(source: Desk, visit: Int, path: String, title: String, context: String, shown: () -> Unit) {
+        val now = source.live
         val visiting = Any()
         now.coming = visiting
+        fun current() = live === now && desk === source && !now.over && now.visits == visit
+        hide()
+        now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var silent = true
             val opened = try {
-                current() && foreground && (context != CHAT || source.chat.ready()) && silent(now, context).also { silent = it } && current() && foreground && now.session.loadPath(context, path) && current() && foreground &&
+                current() && foreground && (context != CHAT || source.chat.ready()) && silent(now, context).also { silent = it } && current() && foreground && now.session.loadPath(context, path) && current() && foreground && hushed(source.player) &&
                     now.session.showWebsite(context, WebsiteSheet(title, when (context) { CHAT -> "www.youtube.com"; PLAYER -> "m.youtube.com"; else -> "m.youtube.com · no sound here" }, stand().paint(palette.paper), stand().paint(palette.accent)))
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
@@ -814,7 +820,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             if (!opened && context == CHAT) source.chat.stayed()
             if (!opened && current()) {
                 now.main.resting = !foreground
-                tell(if (silent) "YouTube could not open this page" else LOUD, open = true)
+                // A video that was started again from outside, as from the notification, is an answer of its own.
+                if (hushed(source.player)) tell(if (silent) "YouTube could not open this page" else LOUD, open = true)
                 again(now)
             }
         }
@@ -824,19 +831,23 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun browse(url: String) {
         val source = desk ?: return
         val now = source.live
-        if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
-        now.openingLink = true
-        now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+        if (live !== now || !foreground || now.over || checking || now.website) return
+        leaves({ live === now && !now.over && !now.website }) { link(source, url) }
+    }
+
+    /** Anything newer cancels this one, and the browser then drops the link that it has not shown yet. */
+    private fun link(source: Desk, url: String) {
+        val now = source.live
+        linking = now.scope.launch {
             var silent = true
             val opened = try {
                 silent = silent(now)
-                silent && desk === source && !checking && !now.over && foreground && now.session.openLink(MAIN, url)
+                silent && desk === source && !checking && !now.over && foreground && hushed(source.player) && now.session.openLink(MAIN, url)
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
-            finally { now.openingLink = false }
-            if (!opened && desk === source) {
+            if (!opened && desk === source && !checking && hushed(source.player)) {
                 if (!silent) tell(LOUD, open = true)
                 else if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
                 else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { mokshaSettings(source) }
