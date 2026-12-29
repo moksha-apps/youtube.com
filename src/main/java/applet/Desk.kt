@@ -312,7 +312,7 @@ data class Spot(val place: Place, val tab: Tab, val depth: Int)
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
     val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }.apply { seen = ::wants }
-    val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }
+    val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }.apply { seen = ::watches }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(Stores.open(context, App.settings(owner, live.person.handle)), Vault.notes(context))
     /** What is being written stays with the account, so a page, a sheet or another account in between does not lose it. */
@@ -426,7 +426,18 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     private fun wants(key: String): Boolean {
         val page = place as? Place.Page
         if (page != null && (page.path == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
-        return stacks.values.none { stack -> stack.any { (it as? Place.Page)?.path == key } } && roots.values.none { it.path == key }
+        // One that was left is not wanted any more. What was asked for goes on when it is opened again.
+        return false
+    }
+    /** The same for the lists around the open video. They stay composed behind the small player, where nobody sees them. */
+    internal fun watches(key: String): Boolean {
+        if (!app.foreground || live.website || app.checking || !following || player.id.isEmpty()) return false
+        if (player.stage != Stage.SHORTS && !player.spread) return false
+        return when {
+            key.startsWith("replies:") -> key == "replies:${player.id}:${player.thread?.key}"
+            key.startsWith("related:") -> key.endsWith(player.id) && player.stage == Stage.WATCH && player.panel == Panel.NONE
+            else -> key.endsWith(player.id)
+        }
     }
 
     /** For everything that deletes. Whose it is must be proven at the very moment it goes. */
@@ -466,7 +477,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun changed(vararg paths: String) {
         aged(*paths)
         for (path in paths) if (path in stale) {
-            (place as? Place.Page)?.takeIf { it.path == path && player.stage != Stage.WATCH }?.let { load(it) }
+            (place as? Place.Page)?.takeIf { it.path == path && sees(it) }?.let { load(it) }
         }
     }
 

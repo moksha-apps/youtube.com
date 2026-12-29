@@ -43,7 +43,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     }
     val dim = animateFloatAsState(if (related.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting suggestions")
     LaunchedEffect(player.id) {
-        snapshotFlow { (state.layoutInfo.let { (it.totalItemsCount > 3 || related.rows.isEmpty()) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.wanted.isEmpty() && related.ready) to related.answers }
+        snapshotFlow { (desk.watches(related.key) && state.layoutInfo.let { (it.totalItemsCount > 3 || related.rows.isEmpty()) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.wanted.isEmpty() && related.ready) to related.answers }
             .collect { (near) -> if (near) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
     }
     // The website brings the first of them by itself. When it does not, the shapes end in a way to ask for them.
