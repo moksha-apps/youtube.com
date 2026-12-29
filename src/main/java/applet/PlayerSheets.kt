@@ -85,7 +85,7 @@ internal fun SpeedSheet(desk: Desk) {
     fun set(to: Double) { at = to; player.rate(to) }
     fun nearest() = rates.indices.minBy { abs(rates[it] - at) }
     SheetTitle("Playback speed")
-    Label("${"%.2f".format(java.util.Locale.ROOT, at)}×", Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), 28, colors.title, FontWeight.Bold, align = TextAlign.Center)
+    Label("${"%.2f".format(java.util.Locale.ROOT, at)}×", Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), 34, colors.title, FontWeight.Bold, align = TextAlign.Center)
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.LESS, "Slower", enabled = nearest() > 0) { set(rates[nearest() - 1]) }
         val low = rates.first()
@@ -101,10 +101,13 @@ internal fun SpeedSheet(desk: Desk) {
                 val down = awaitFirstDown()
                 fun move(x: Float) { val to = low + (high - low) * (x / size.width).coerceIn(0f, 1f); at = rates.minBy { abs(it - to) } }
                 held = true
-                move(down.position.x)
-                horizontalDrag(down.id) { it.consume(); move(it.position.x) }
-                held = false
-                player.rate(at)
+                // A finger that Android takes away has chosen nothing, so the speed stays what it was.
+                var whole = false
+                try {
+                    move(down.position.x)
+                    whole = horizontalDrag(down.id) { it.consume(); move(it.position.x) }
+                } finally { held = false; if (!whole) at = player.now.rate }
+                if (whole) player.rate(at)
             }
         }.drawBehind {
             val thumb = 14.dp.toPx()

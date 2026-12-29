@@ -260,9 +260,13 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
     }.semantics { onClick("Open the video") { player.unfold(); true } }, verticalAlignment = Alignment.CenterVertically) {
         // The picture itself lies above this.
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label((left?.title ?: player.title).ifEmpty { "Video" }, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(left?.by ?: player.by, size = held(12f), color = muted, lines = 1)
+        // With large text one short line says too little of the title, so it takes the line of the channel as well.
+        val title = (left?.title ?: player.title).ifEmpty { "Video" }
+        val by = left?.by ?: player.by
+        if (LocalDensity.current.fontScale >= 1.5f) Label(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = listOf(title, by).filter(String::isNotEmpty).joinToString(", ") }, held(14f), colors.title, FontWeight.Bold, lines = 2)
+        else Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
+            Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(by, size = held(12f), color = muted, lines = 1)
         }
         val ran = left?.ran ?: (now.playing || now.busy)
         IconButton(if (ran) Glyph.PAUSE else Glyph.PLAY, if (ran) "Pause" else "Play", room = 44.dp) { player.toggle() }

@@ -321,6 +321,7 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
     LaunchedEffect(now.playing) { while (now.playing) { tick = SystemClock.elapsedRealtime(); delay(100) } }
     val first = if (now.live) now.start else 0.0
     val last = if (now.live) now.end else now.duration
+    val span by rememberUpdatedState(first to last)
     val at = { aim ?: maxOf(tick, now.at).let(now::time) }
     val shown by remember(now, aim) { derivedStateOf { clock(aim ?: now.time(maxOf(tick, now.at))) } }
     val chapters = player.chapters
@@ -336,17 +337,21 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
         }
         if (last > first) Canvas(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 14.dp)
             .semantics { contentDescription = "Time"; stateDescription = shown; progressBarRangeInfo = ProgressBarRangeInfo(((now.time - first) / (last - first)).toFloat().coerceIn(0f, 1f), 0f..1f); setProgress { player.seek(first + it * (last - first)); true } }
-            .pointerInput(first, last) {
+            .pointerInput(player) {
                 awaitEachGesture {
                     val down = awaitFirstDown()
                     down.consume()
+                    // A live stream grows while the finger is down, so it measures against what was there at first.
+                    val (first, last) = span
                     val from = down.position.x
                     fun time(x: Float) = first + (x / size.width).coerceIn(0f, 1f) * (last - first)
                     var to = time(from)
-                    aimed(to)
-                    val whole = drag(down.id) { it.consume(); to = time(it.position.x); aimed(to) }
-                    if (whole || currentEvent.changes.none { it.pressed }) player.seek(to)
-                    aimed(null)
+                    val id = player.id
+                    // A finger that Android takes away has chosen nothing, so the video stays where it is.
+                    try {
+                        aimed(to)
+                        if (drag(down.id) { it.consume(); to = time(it.position.x); aimed(to) } && player.id == id) player.seek(to)
+                    } finally { aimed(null) }
                 }
             }) {
             val middle = size.height / 2
