@@ -82,6 +82,8 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
 @Stable
 class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
     private val store = Lenient(activity.getSharedPreferences("app", Context.MODE_PRIVATE))
+    /** What the finger on the glass came down on. */
+    val touch = Touch(this)
     val people = People(activity) { store.all }
     /** The channels that opened since the start, also those that are not written down. */
     private val loose = HashMap<String, Set<String>>()

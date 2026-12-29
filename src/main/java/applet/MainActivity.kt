@@ -16,6 +16,8 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.util.Rational
+import android.view.KeyEvent
+import android.view.MotionEvent
 import androidx.activity.ComponentActivity
 import androidx.activity.BackEventCompat
 import androidx.activity.OnBackPressedCallback
@@ -179,6 +181,20 @@ class MainActivity : ComponentActivity() {
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
         super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
         app.desk?.player?.picture = isInPictureInPictureMode
+    }
+
+    /** A press acts while its last event is passed on, and what it began on is known until then. */
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) app.touch.began()
+        try { return super.dispatchTouchEvent(event) }
+        finally { if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) app.touch.ended() }
+    }
+
+    // Every activity may override this. The lint rule means a method of the library with the same name.
+    @android.annotation.SuppressLint("RestrictedApi")
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) app.touch.began()
+        try { return super.dispatchKeyEvent(event) } finally { if (event.action == KeyEvent.ACTION_UP) app.touch.ended() }
     }
 
     override fun onStart() {

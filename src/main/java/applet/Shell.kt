@@ -28,13 +28,13 @@ fun Shell(app: App) {
     Box(Modifier.fillMaxSize()) {
         if (desk != null) {
             key(desk) {
-                CompositionLocalProvider(LocalProven provides desk.proven) {
+                CompositionLocalProvider(LocalProven provides desk.proven, LocalGrip provides Grip.PAGE) {
                     Screens(desk)
                     // Each of these is a window above the pages, so it goes at once and without a movement. It is only
                     // there again when the same account is proven.
                     val last = remember { arrayOfNulls<Sheets>(1) }
                     desk.sheet?.let { last[0] = it }
-                    if (last[0].let { it == null || desk.shows(it) }) CompositionLocalProvider(LocalProven provides if (last[0]?.around == true) desk.provenHere else desk.proven) {
+                    if (last[0].let { it == null || desk.shows(it) }) CompositionLocalProvider(LocalProven provides if (last[0]?.around == true) desk.provenHere else desk.proven, LocalGrip provides if (last[0]?.around == true) Grip.VIDEO else Grip.PAGE) {
                         SheetOf(desk); AskOf(desk)
                     }
                 }
@@ -64,7 +64,7 @@ private fun BoxScope.Screens(desk: Desk) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.bar else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere) { WatchPage(desk, Modifier.inert(!player.spread || covering(player, frame)).graphicsLayer {
+    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || covering(player, frame)).graphicsLayer {
         // The page stays under the picture on every way it takes.
         translationY = Stand.move(player, frame).let { it.y - it.rest.y }
         alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
@@ -78,11 +78,11 @@ private fun BoxScope.Screens(desk: Desk) {
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
     }
-    if (small && !hidden || player.parting != null && desk.following) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+    if (small && !hidden || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
         alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
         translationY = player.dropped.value * size.height
-    }
-    TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height }.inert(player.behind))
+    } }
+    CompositionLocalProvider(LocalGrip provides Grip.FREE) { TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height }.inert(player.behind)) }
 }
 
 /** Whether the page on screen offers to make something. */

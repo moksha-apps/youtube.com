@@ -51,9 +51,6 @@ fun Avatar(url: String, name: String, size: Dp, modifier: Modifier = Modifier, p
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
-internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit) = combinedClickable(onClickLabel = label, onLongClickLabel = "More", onLongClick = hold, onClick = tap)
-
 internal fun allowPreview(mode: String, unmeteredWifi: Boolean, dataSaver: Boolean, reducedMotion: Boolean): Boolean =
     !reducedMotion && !dataSaver && (mode == "Always" || mode == "Wi-Fi only" && unmeteredWifi)
 

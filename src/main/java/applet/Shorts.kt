@@ -56,7 +56,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
             Spacer(Modifier.fillMaxSize().shortTouch(desk, rest) { fast = it })
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
                 if (!now.playing && !now.busy && !player.preparing && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 32.dp) }
-                AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { if (desk.following) Box(Modifier.inert(leaving)) { Beside(desk) } }
+                AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { if (desk.following) CompositionLocalProvider(LocalGrip provides Grip.VIDEO) { Box(Modifier.inert(leaving)) { Beside(desk) } } }
             }
             Passed(player, Modifier.align(Alignment.BottomCenter))
         }
