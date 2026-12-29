@@ -102,7 +102,10 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
     // How much of a video was watched is the account's, and a list of only those would tell it.
     val neutral = !desk.live.guest && !desk.proven && (page.filter == UNWATCHED || page.filter == "Continue watching")
-    val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now, neutral) { if (neutral) all else page.filtered(all, now) }
+    // The Subscriptions page lists the newest first, so it says which channels posted last.
+    val posted = if (page.order == ACTIVE) desk.feeds.list(FOLLOWING).rows else emptyList()
+    if (page.order == ACTIVE) LaunchedEffect(page) { desk.load(Place.Page(FOLLOWING)) }
+    val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now, neutral, posted) { if (neutral) all else page.filtered(all, now, subscriptionAuthors(posted)) }
     if (recent && desk.app.foreground) {
         // Wake at the next cutoff, not once a second for the lifetime of the feed.
         LaunchedEffect(shown, now) {
@@ -135,6 +138,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
+            if (page.tagged) head?.optJSONArray("lines")?.let { lines -> List(lines.length()) { lines.optString(it) }.filter(String::isNotEmpty) }?.takeIf { it.isNotEmpty() }?.let { counts ->
+                item("counts", whole) { Label(counts.joinToString(" · "), Modifier.padding(horizontal = Gutter, vertical = 10.dp), 14, muted) }
+            }
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.part == "playlists") item("sort", whole) { Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { ListSort(desk, page) } }
@@ -278,8 +284,8 @@ private fun CollectionTools(desk: Desk, page: Place.Page, info: JSONObject?, sho
 /** YouTube's own order has no one name. It depends on what the list holds. */
 private fun Place.Page.orderName(order: String) = when { order != ORDERS[0] -> order; isList -> "Manual order"; path == "/feed/playlists" -> "Recently added"; else -> "YouTube's order" }
 internal fun Place.Page.sorting(rows: List<Entry> = emptyList()): Sheets.Option {
-    val orders = when { isList -> playlistOrders(rows); path == "/feed/playlists" -> ORDERS.take(2); else -> ORDERS }
-    return Sheets.Option(if (isList) "Sort videos" else "Sort by", orders.map { it to orderName(it) }, order) { order = it }
+    val orders = when { isList -> playlistOrders(rows); path == "/feed/playlists" -> ORDERS.take(2); path == "/feed/channels" -> listOf(ORDERS[0], ACTIVE) + ORDERS.drop(1); else -> ORDERS }
+    return Sheets.Option(if (isList) "Sort videos" else "Sort by", orders.map { it to orderName(it) }, order, mapOf(ACTIVE to "Channels with the latest posts first")) { order = it }
 }
 
 /** A page with no rows says why, and what to do next. */

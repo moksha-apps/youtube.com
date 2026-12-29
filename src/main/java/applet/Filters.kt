@@ -45,9 +45,16 @@ internal fun subscriptionAuthors(rows: List<Entry>): List<Who> = rows.unpacked()
     .mapNotNull { it.creator() }.filter { it.name.isNotBlank() && it.path.isNotBlank() }.distinctBy { it.path }
 
 // YouTube paginates these collections. Local sorting never changes the website's order.
-internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTimeMillis()): List<Entry> {
-    if (tidy) return filtered(rows.filterNot { it is Video && it.unavailable }, now, order)
-    return filtered(rows, now, order)
+internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTimeMillis(), posted: List<Who> = emptyList()): List<Entry> {
+    val shown = filtered(if (tidy) rows.filterNot { it is Video && it.unavailable } else rows, now, order)
+    return if (order == ACTIVE) shown.byActivity(posted) else shown
+}
+
+/** Puts the channels of [posted] first, in that order. The others stay as YouTube listed them. */
+private fun List<Entry>.byActivity(posted: List<Who>): List<Entry> {
+    val places = HashMap<String, Int>()
+    posted.forEachIndexed { at, who -> for (name in listOf(who.path, who.id)) if (name.isNotEmpty()) places.putIfAbsent(name, at) }
+    return sortedBy { row -> row.creator()?.let { places[it.path] ?: places[it.id] } ?: Int.MAX_VALUE }
 }
 
 private fun Place.Page.filtered(rows: List<Entry>, now: Long, order: String): List<Entry> {
@@ -81,6 +88,7 @@ private fun Place.Page.filtered(rows: List<Entry>, now: Long, order: String): Li
     }
 }
 
+internal const val ACTIVE = "New activity"
 internal const val POPULAR = "Most popular"
 internal const val NEW_FIRST = "Date published, newest"
 internal const val OLD_FIRST = "Date published, oldest"
