@@ -41,8 +41,8 @@ sealed interface State {
     data class Found(val owner: String, val person: Person = Person.GUEST) : State
     data class SigningIn(val person: Person, val refused: Boolean = false) : State
     data class Open(val desk: Desk) : State
-    /** [unkept] when YouTube answered but the phone could not write the account down. */
-    data class Broken(val person: Person, val unkept: Boolean = false) : State
+    /** [unkept] when YouTube answered but the phone could not write the account down. [loud] when the browser did not confirm that its pages are silent. */
+    data class Broken(val person: Person, val unkept: Boolean = false, val loud: Boolean = false) : State
 }
 
 /** [open] says nothing about anybody, so it also shows while it is not proven whose page is there. */
@@ -378,14 +378,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** What is proven later does not open it again. The person does, with a new session. */
-    private fun broken(now: Live, unkept: Boolean = false) {
+    private fun broken(now: Live, unkept: Boolean = false, loud: Boolean = false) {
         if (live !== now || now.over) return
         now.over = true
         // A session that ended no longer says that its website was closed.
         now.website = false
         desk?.close()
         told = null
-        state = State.Broken(now.person, unkept)
+        state = State.Broken(now.person, unkept, loud)
     }
 
     /** Both pages share one browser, so a player that belongs to somebody else means that this account is not there any more. */
@@ -465,7 +465,19 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Loads the first page again, unless the person has the website in front or the applet is out of sight. */
     private suspend fun reload(now: Live) {
         if (live !== now || now.over || !foreground || now.website || now.asked) return
+        if (!silent(now)) { if (live === now && desk == null) broken(now, loud = true); return }
+        if (live !== now || now.over || !foreground || now.website || now.asked) return
         try { now.session.loadPath(MAIN, "/") } catch (failure: ClientFailure) { Log.w("applet", "page did not load again ${failure.code}") }
+    }
+
+    /** Whether the browser confirms that the page in [context] has no sound. Nothing is loaded or shown there before it has. */
+    private suspend fun silent(now: Live, context: String = MAIN): Boolean {
+        repeat(4) { turn ->
+            if (turn > 0) delay(300)
+            if (live !== now || now.over) return false
+            if (try { now.session.setAudioMuted(context, true) } catch (_: ClientFailure) { false }) return true
+        }
+        return false
     }
 
     /** Google's own pages, in front, in a profile that nobody else uses. */
@@ -475,6 +487,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!people.shown(now.person)) { state = State.SigningIn(now.person, refused = true); return }
         now.asked = true
         now.main.resting = true
+        if (!silent(now)) { now.asked = false; return broken(now, loud = true) }
         try {
             val sheet = WebsiteSheet("Sign in", "accounts.google.com", stand().paint(palette.paper), stand().paint(palette.accent), "/")
             if (!now.session.loadPath(MAIN, "/signin?next=%2F") || live !== now || now.over ||
@@ -504,8 +517,17 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         looking?.cancel()
         looking = now.scope.launch {
             var tries = 0
+            var loud = 0
             while (live === now && (shown || ++tries <= 40)) {
                 val on = shown && foreground
+                val said = silent(now)
+                // A visit does not go on in a browser that no longer says that the page is silent.
+                if (shown && live === now && !said && ++loud == 2) {
+                    try { now.session.showWebsite(MAIN, false) } catch (_: ClientFailure) { broken(now, loud = true) }
+                    tell(LOUD, open = true)
+                    return@launch
+                }
+                if (said) loud = 0
                 val done = listen(now, on)
                 if (!shown && done) return@launch
                 delay(if (shown) 1_000 else 250)
@@ -669,8 +691,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var silent = true
             val opened = try {
-                current() && foreground && (context != CHAT || source.chat.ready()) && now.session.loadPath(context, path) && current() && foreground &&
+                current() && foreground && (context != CHAT || source.chat.ready()) && silent(now, context).also { silent = it } && current() && foreground && now.session.loadPath(context, path) && current() && foreground &&
                     now.session.showWebsite(context, WebsiteSheet(title, when (context) { CHAT -> "www.youtube.com"; PLAYER -> "m.youtube.com"; else -> "m.youtube.com · no sound here" }, stand().paint(palette.paper), stand().paint(palette.accent)))
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
@@ -681,7 +704,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             if (!opened && context == CHAT) source.chat.stayed()
             if (!opened && current()) {
                 now.main.resting = !foreground
-                tell("YouTube could not open this page", open = true)
+                tell(if (silent) "YouTube could not open this page" else LOUD, open = true)
                 again(now)
             }
         }
@@ -694,15 +717,18 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (live !== now || !foreground || now.over || checking || now.website || now.openingLink) return
         now.openingLink = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            var silent = true
             val opened = try {
-                desk === source && !checking && !now.over && foreground && now.session.openLink(MAIN, url)
+                silent = silent(now)
+                silent && desk === source && !checking && !now.over && foreground && now.session.openLink(MAIN, url)
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
             finally { now.openingLink = false }
             if (!opened && desk === source) {
-                if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
+                if (!silent) tell(LOUD, open = true)
+                else if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
                 else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { MokshaSettings.show(activity) }
             }
         }
@@ -730,6 +756,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
         const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest for this session. You will be asked again after the next start"
+        const val LOUD = "This phone's browser did not confirm that YouTube's pages stay silent, so none was opened. Try again, or update Android System WebView"
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
         const val COUNTED = "all "
