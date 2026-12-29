@@ -79,7 +79,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                         val leaves = channelOnly
                         channelOnly = here && at == names.lastIndex
                         val text = names[at]
-                        if (!channelOnly && own.isNotEmpty() && !(leaves && filters[at].optBoolean("on"))) desk.beside(player.id, text)
+                        if (!channelOnly && own.isNotEmpty() && !(leaves && filters[at].optBoolean("on"))) desk.beside(player.id, text, value?.optString("rail").orEmpty())
                     }
                 }
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }

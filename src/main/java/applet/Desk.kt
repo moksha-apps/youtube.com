@@ -490,20 +490,23 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     /** Uses one of the website's own filters over what is next to the open video. The rows stay until the new ones are here. */
-    fun beside(id: String, text: String) {
+    fun beside(id: String, text: String, rail: String) {
         val list = around.list("related:$id")
-        if (list.wanted.isNotEmpty() || !proven) return
+        val who = me
+        // The row of filters that was pressed. YouTube may name others, or for somebody else, before the press gets there.
+        fun same() = proven && me == who && player.id == id && around.info("watch:$id").value?.optString("rail") == rail
+        if (list.wanted.isNotEmpty() || !same()) return
         list.wanted = text
         scope.launch {
             try {
                 // The next rows of the filter before this one are let in first, so that they cannot join the new ones.
                 withTimeoutOrNull(6_000) { snapshotFlow { list.loading }.first { !it } }
-                if (player.id != id) return@launch
+                if (!same()) return@launch
                 around.drop(list)
-                around.ask(list, "filterRelated", args("id" to id, "text" to text))
+                around.ask(list, "filterRelated", args("id" to id, "text" to text, "rail" to rail))
                 snapshotFlow { list.loading }.first { !it }
                 if (player.id != id) return@launch
-                val shown = list.problem.isEmpty() && withTimeoutOrNull(1_500) { snapshotFlow { around.info("watch:$id").value }.first { info -> info?.optJSONArray("filters").objects().any { it.optString("text") == text && it.optBoolean("on") } } } != null
+                val shown = list.problem.isEmpty() && withTimeoutOrNull(1_500) { snapshotFlow { around.info("watch:$id").value }.first { info -> info?.optString("rail") == rail && info.optJSONArray("filters").objects().any { it.optString("text") == text && it.optBoolean("on") } } } != null
                 if (!shown) { list.problem = ""; app.tell("YouTube did not show \"$text\"", "Open page") { app.website("/watch?v=$id", "Video") } }
             } finally { list.wanted = "" }
         }

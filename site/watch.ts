@@ -29,18 +29,49 @@ export function partOf(id: string): Element | null {
 /** The website's own filters over what is next to the open video, and what was told about that video. */
 let beside: {
   id: string;
+  /** This row of filters and no other, also after the page has loaded again. The app sends it back with a choice. */
+  rail: string;
+  /** Whose page named them. */
+  owner: string | null;
   told: Json;
   filters: Json[];
   /** The names of all of them in the website's order, with those that lead elsewhere. Only a row of buttons with just these is theirs. */
   names: string[];
+  /** What the website asks for when a filter is pressed, by name. An answer to anything else is not that filter's. */
+  marks: Map<string, string>;
+  /** The ends of the lists on the screen, and those of the lists before them. Rows after an earlier end come too late. */
+  ends: Set<string>;
+  past: Set<string>;
   /** Pressed, and not known yet to be the one that is selected. */
   waits: boolean;
   /** What came since the press. It is shown once the website shows the filter as selected. */
-  came: { rows: Row[]; more: boolean }[];
+  came: { rows: Row[]; more: boolean; ends: string[] }[];
+  /** What the press asked for. */
+  mark: string;
   /** Pressed without an answer that could be read, so new rows may belong to another filter. */
   lost: boolean;
 } | null = null;
-const tellBeside = () => { if (beside) info(`watch:${beside.id}`, beside.filters.length ? { ...beside.told, filters: beside.filters } : beside.told); };
+const tellBeside = () => { if (beside) info(`watch:${beside.id}`, beside.filters.length ? { ...beside.told, filters: beside.filters, rail: beside.rail } : beside.told); };
+
+const even = (mark: Json): string => {
+  if (typeof mark !== 'string') return '';
+  try { return decodeURIComponent(mark); } catch { return mark; }
+};
+const markOf = (node: Json) => even(find(node, 'continuationCommand')?.token);
+const endsOf = (node: Json): string[] => all(node, 'continuationItemRenderer').map(markOf).filter(Boolean);
+/** What each filter asks for. One that says nothing, or a name with two meanings, is left out. */
+function marksOf(node: Json): Map<string, string> {
+  const marks = new Map<string, string>();
+  const twice = new Set<string>();
+  for (const one of [...all(node, 'chipCloudChipRenderer'), ...all(node, 'chipViewModel')]) {
+    const name = plain(text(one.text)), mark = markOf(one);
+    if (!mark) continue;
+    if (marks.has(name) && marks.get(name) !== mark) twice.add(name);
+    marks.set(name, mark);
+  }
+  twice.forEach(name => marks.delete(name));
+  return marks;
+}
 
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
 function opened(asked: string, data: Json) {
@@ -48,8 +79,10 @@ function opened(asked: string, data: Json) {
   const read = readWatch(data);
   if (!read) return;
   // One filter is no choice, and one that leads elsewhere is none either.
-  const filters = read.related.chips.filter((one: Json) => !one.links);
-  beside = { id, told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), waits: false, came: [], lost: false };
+  const main = data.contents?.singleColumnWatchNextResults;
+  const marks = marksOf(main);
+  const filters = read.related.chips.filter((one: Json) => !one.links && (one.on || marks.has(plain(one.text))));
+  beside = { id, rail: crypto.randomUUID(), owner: ownerId(), told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), marks, ends: new Set(endsOf(main)), past: new Set(), waits: false, came: [], mark: '', lost: false };
   tellBeside();
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -117,11 +150,11 @@ export function watched(answer: Answer) {
   if (answer.kind !== 'next' && answer.kind !== 'browse') return;
   if (answer.body.contents?.singleColumnWatchNextResults) return opened(id, answer.body);
   if (current() !== id) return;
-  for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action);
+  for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action, even(answer.mark));
 }
 
 /** YouTube names the part of the page that new rows belong to. */
-function added(id: string, action: Json) {
+function added(id: string, action: Json, mark: string) {
   const first = action.reloadContinuationItemsCommand;
   const part = first ?? action.appendContinuationItemsAction;
   if (!part) return;
@@ -150,8 +183,17 @@ function added(id: string, action: Json) {
   if (!page.rows.length && !page.more) return;
   const own = beside?.id === id ? beside : null;
   // Rows of another filter never join the ones on the screen. Only an answer that replaces them all shows a new filter.
-  if (own?.waits) { if (first) own.came = []; if (first || own.came.length) own.came.push({ rows: page.rows, more: page.more }); return; }
-  if (own?.lost) return;
+  const ends = endsOf(items);
+  if (own?.waits) {
+    if (first ? mark !== own.mark : !own.came.some(one => one.ends.includes(mark))) return;
+    if (first) own.came = [];
+    own.came.push({ rows: page.rows, more: page.more, ends });
+    return;
+  }
+  if (own?.lost || own?.past.has(mark)) return;
+  // The website changed the filter itself. Nothing says which one these rows belong to.
+  if (own?.filters.length && first && mark && !own.ends.has(mark)) return;
+  ends.forEach(end => own?.ends.add(end));
   accept(`related:${id}`, page.rows, page.more, !first);
 }
 
@@ -179,7 +221,13 @@ function rail(id: string): HTMLElement[] | null {
   if (!around || beside?.id !== id) return null;
   const seen = [...around.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].filter(one => !one.closest('[class*=engagement-panel]') && shownAt(one));
   const chips = seen.filter(one => !seen.some(other => other !== one && one.contains(other)));
-  return chips.length === beside.names.length && chips.every((one, at) => plain(one.textContent ?? '') === beside!.names[at]) ? chips : null;
+  if (chips.length !== beside.names.length || !chips.every((one, at) => plain(one.textContent ?? '') === beside!.names[at])) return null;
+  // One row holds each of them in a part of its own. Two rows that make up the same names together are not it.
+  let row = chips[0]?.parentElement;
+  while (row && !chips.every(one => row!.contains(one))) row = row.parentElement;
+  if (!row || [...row.children].some(part => chips.filter(one => part.contains(one)).length > 1)) return null;
+  // Where the website's own button says what it asks for, that is what this row was told to ask for.
+  return chips.every((one, at) => { const mark = markOf(source(one.closest('ytm-chip-cloud-chip-renderer'))); return !mark || mark === beside!.marks.get(beside!.names[at]!); }) ? chips : null;
 }
 
 /** The names the website shows as selected. */
@@ -311,20 +359,24 @@ export const watchControls = {
     }));
   },
   /** Presses one of the website's own filters over what is next to the video. */
-  filterRelated: ({ id, text: title }: { id: string; text: string }) => {
+  filterRelated: ({ id, text: title, rail: shown }: { id: string; text: string; rail: string }) => {
     if (!isPlayer() || id !== current() || location.pathname !== '/watch') return { started: false };
     const key = `related:${id}`;
     return once(key, async () => {
       const owner = ownerId();
       if (!owner) return reject(key, 'account');
       const own = beside;
+      // The row on the person's screen may be older than this page's, or somebody else's.
+      if (!own || !shown || own.rail !== shown || own.owner !== owner) return reject(key, 'changed');
       const name = plain(title);
+      const mark = own.marks.get(name);
       // Only what this video's own page named, in that page's own row, and only when one filter can be meant.
-      const button = own?.id === id && own.filters.filter(one => one.text === title).length === 1 && own.names.filter(one => one === name).length === 1
+      const button = own.id === id && mark && own.filters.filter(one => one.text === title).length === 1 && own.names.filter(one => one === name).length === 1
         ? rail(id)?.[own.names.indexOf(name)] : null;
-      if (!own || !button) return reject(key, 'changed');
+      if (!mark || !button) return reject(key, 'changed');
       own.waits = true;
       own.came = [];
+      own.mark = mark;
       const still = () => current() === id && ownerId() === owner && beside === own;
       const chosen = () => { const on = selected(rail(id) ?? []); return on.length === 1 && on[0] === name; };
       button.click();
@@ -337,6 +389,9 @@ export const watchControls = {
       if (ownerId() !== owner) return reject(key, 'account');
       // Whatever came is not shown under a name that the website does not confirm.
       if (!sure) return reject(key, 'changed');
+      own.ends.forEach(end => own.past.add(end));
+      own.ends = new Set(came.flatMap(page => page.ends));
+      own.ends.forEach(end => own.past.delete(end));
       came.forEach((page, at) => accept(key, page.rows, page.more, at > 0));
       own.filters = own.filters.map(one => ({ ...one, on: one.text === title }));
       if (beside === own) tellBeside();

@@ -2,8 +2,9 @@ import { ownerId } from './identity.ts';
 import type { Json } from './values.ts';
 
 /** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to.
- * `owner` is whose page asked. An answer that comes after the page went to somebody else belongs to neither. */
-export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json; owner?: string | null }
+ * `owner` is whose page asked. An answer that comes after the page went to somebody else belongs to neither.
+ * `mark` names the rows that `next` asked for. YouTube gives each of its buttons and each end of a list its own. It stays in the page. */
+export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json; owner?: string | null; mark?: string }
 
 function operation(address: string) {
   try {
@@ -49,7 +50,7 @@ export function listen(take: (answer: Answer) => void) {
     const sentAt = Date.now();
     const owner = ownerId();
     const path = location.pathname + location.search;
-    const asked = WRITES.test(kind) ? question(input instanceof Request ? input.clone() : null, init?.body) : Promise.resolve(null);
+    const said = WRITES.test(kind) || kind === 'next' ? question(input instanceof Request ? input.clone() : null, init?.body) : Promise.resolve(null);
     const reply = own.call(window, input, init);
     reply.then(async response => {
       if (!response.url || operation(response.url) !== kind) return;
@@ -62,7 +63,8 @@ export function listen(take: (answer: Answer) => void) {
         body = [body].flat().find(part => part?.watchNextResponse)?.watchNextResponse ?? null;
         what = 'next';
       }
-      try { take({ kind: what, status: response.status, body, sentAt, path, asked: await asked, owner }); }
+      const asked = await said;
+      try { take({ kind: what, status: response.status, body, sentAt, path, asked: kind === 'next' ? null : asked, owner, mark: kind === 'next' && typeof asked?.continuation === 'string' ? asked.continuation : undefined }); }
       catch { console.warn('YouTube: an answer did not read'); }
     }, () => { /* The website sees its own failure. */ });
     return reply;
