@@ -182,10 +182,10 @@ export const lists = {
     publish(key, readPage(data, key));
     return { started: true };
   },
-  /** Types into the website's own search field, which then asks for suggestions itself. */
+  /** Types into the website's own search field, which then asks for suggestions itself. It has no size until YouTube's search is open, and nothing is pressed here, so it need not be in sight. */
   suggest: ({ text }: { text: string }) => {
-    const field = only([...document.querySelectorAll<HTMLInputElement>('input[name=search_query]')]) as HTMLInputElement | null;
-    if (!field) return { started: false };
+    const [field, ...others] = document.querySelectorAll<HTMLInputElement>('input[name=search_query]');
+    if (!field || others.length) return { started: false };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(text).slice(0, 200));
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
     return { started: true };

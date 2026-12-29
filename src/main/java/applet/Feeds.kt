@@ -1,5 +1,6 @@
 package applet
 
+import android.util.Log
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -131,8 +132,11 @@ class Feeds(private val session: Session, private val context: String, private v
         }
     }
 
+    /** Null when the page did not take it. The log then names the control and the kind of refusal, and never what was asked. */
     suspend fun tell(control: String, arguments: JSONObject = JSONObject()): JSONObject? =
-        try { session.control(context, control, arguments, Json) { JSONObject(it) } } catch (_: ClientFailure) { null }
+        try {
+            session.control(context, control, arguments, Json) { JSONObject(it) }.also { if (it.has("started") && !it.optBoolean("started")) Log.d("applet", "$control did not start") }
+        } catch (failure: ClientFailure) { Log.d("applet", "$control refused ${failure.code}"); null }
 
     /** Follows one record. The host ends a private watch when the page moves, so each new proof opens it again. */
     @OptIn(ExperimentalCoroutinesApi::class)
