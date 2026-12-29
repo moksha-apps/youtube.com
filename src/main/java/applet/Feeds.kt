@@ -62,7 +62,12 @@ class Feeds(private val session: Session, private val context: String, private v
 
     fun info(key: String): Info = infos.getOrPut(key) {
         room(infos, INFOS_MAX, ::forgetInfo)
-        Info(key).also { info -> watches["info $key"] = scope.launch { reopen("info", key) { if (info.value?.toString() != it.toString()) info.value = it; true } } }
+        Info(key).also { info -> watches["info $key"] = scope.launch { reopen("info", key) {
+            // Both can be long, and one arrives with every page, often while the person already scrolls.
+            val before = info.value
+            if (before == null || withContext(Dispatchers.Default) { before.toString() != it.toString() }) info.value = it
+            true
+        } } }
     }
 
     private fun forgetList(key: String) { lists.remove(key)?.waiting?.cancel(); watches.remove(key)?.cancel() }

@@ -76,11 +76,11 @@ private fun centered(desk: Desk, video: Video): (() -> Boolean)? {
     val page = desk.place as? Place.Page ?: return null
     if (LocalFrom.current?.path != "/" || !desk.previews()) return null
     val centered by remember(page, video.key) { derivedStateOf {
-        val info = page.list.layoutInfo
-        val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
-        !page.list.isScrollInProgress && info.visibleItemsInfo.firstOrNull {
-            middle >= it.offset.y && middle < it.offset.y + it.size.height
-        }?.key == video.key
+        // The layout changes with every frame of a scroll, so it is only looked at once the list rests.
+        !page.list.isScrollInProgress && page.list.layoutInfo.let { info ->
+            val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
+            info.visibleItemsInfo.firstOrNull { middle >= it.offset.y && middle < it.offset.y + it.size.height }?.key == video.key
+        }
     } }
     if (!centered) return null
     val mode = desk.prefs.previews

@@ -42,7 +42,14 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 
-internal fun digest(text: String): String = MessageDigest.getInstance("SHA-256").digest(text.toByteArray()).joinToString("") { "%02x".format(it) }
+/** Written out by hand, since rows ask for it while they are drawn and a formatter for every byte takes far longer than the hash. */
+internal fun digest(text: String): String {
+    val bytes = MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
+    val out = CharArray(bytes.size * 2)
+    bytes.forEachIndexed { at, byte -> out[at * 2] = HEX[byte.toInt() shr 4 and 15]; out[at * 2 + 1] = HEX[byte.toInt() and 15] }
+    return String(out)
+}
+private const val HEX = "0123456789abcdef"
 
 /** The servers YouTube keeps its pictures on. */
 private val SERVERS = setOf("i.ytimg.com", "i1.ytimg.com", "i2.ytimg.com", "i3.ytimg.com", "i4.ytimg.com", "i9.ytimg.com", "yt3.ggpht.com", "yt4.ggpht.com", "yt3.googleusercontent.com", "lh3.googleusercontent.com", "www.gstatic.com")

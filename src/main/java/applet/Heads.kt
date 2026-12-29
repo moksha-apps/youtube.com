@@ -55,7 +55,8 @@ internal fun canSharePlaylist(id: String, visibility: String, canSave: Boolean):
     return visibility == "public" || visibility == "unlisted" || (visibility.isEmpty() && canSave)
 }
 
-internal val String.isChannel get() = matches(Regex("[a-zA-Z0-9_-]+"))
+private val CHANNEL = Regex("[a-zA-Z0-9_-]+")
+internal val String.isChannel get() = matches(CHANNEL)
 
 @Composable
 internal fun PageHead(desk: Desk, page: Place.Page, head: JSONObject, rows: List<Entry>) = when (head.optString("kind")) {

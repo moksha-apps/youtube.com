@@ -26,6 +26,7 @@ import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.*
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -51,6 +52,8 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     LaunchedEffect(page, warm) {
         if (warm && !desk.app.stand().playerHeld) {
             delay(1_500)
+            // Starting a browser holds the screen up, so it waits until the list has rested. Play starts it at once.
+            snapshotFlow { page.list.isScrollInProgress }.mapLatest { moving -> if (!moving) delay(700); !moving }.first { it }
             if (warm && !desk.app.stand().playerHeld) desk.scope.launch { desk.player.prepare() }
         }
     }
@@ -117,6 +120,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val still = LocalReducedMotion.current
     fun reload() { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
     val signedOut = desk.app.signedOut?.takeIf { page.path == "/" }
+    val dim = animateFloatAsState(if (list.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting rows")
     BoxWithConstraints(Modifier.fillMaxSize()) {
         // A page that has nothing but a message holds it in the middle.
         val middle = maxHeight - room.calculateTopPadding() - room.calculateBottomPadding() - 2.dp
@@ -163,14 +167,13 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
                 // Rows make room and close up, but a page of new ones does not perform its arrival.
                 Box(if (still) Modifier else Modifier.animateItem(null, Motion.quick(), Motion.quickOut())) {
-                    val dim by animateFloatAsState(if (list.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting rows")
                     if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.unclear && rows.size == 1) Box(alone, Alignment.CenterStart) { StartSearch(desk) }
                     else if (row is Remark && row.unclear) Box(if (rows.size == 1) alone else Modifier, Alignment.CenterStart) { Blank(row.title, row.text, Art.PEAK) { Action(if (list.loading) "Loading…" else "Refresh", tone = Tone.MAIN, icon = Glyph.REFRESH, enabled = !list.loading) { reload() }; Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) } } }
                     else if (page.path == "/" && row is Remark && row.title.contains("history", true)) Box(if (rows.size == 1) alone else Modifier, Alignment.CenterStart) { Blank("Your watch history is off", "YouTube needs it to suggest videos. Turn it on, or search for something.", Art.STILL) {
                         Action("History settings", tone = Tone.MAIN) { desk.visit(Destination.HISTORY) }
                         Action("Search") { desk.open(Place.Search()) }
                     } }
-                    else Box(Modifier.graphicsLayer { alpha = dim }) { when {
+                    else Box(Modifier.graphicsLayer { alpha = dim.value }) { when {
                         row is Strip && page.path == "/feed/library" && row.items.all { it is Playlist } -> Column(Modifier.fillMaxWidth()) {
                             TitleRow(row.title, "View all") { if (row.path.isNotEmpty()) desk.follow(row.path, row.title) else desk.open(Place.Page("/feed/playlists", "Playlists")) }
                             for (one in row.items) if (one is Playlist) PlaylistRow(desk, one)
