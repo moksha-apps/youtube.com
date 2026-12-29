@@ -40,7 +40,8 @@ private enum class Standing {
 
 /** The accounts on this phone and which one is in use. Signing in stays with Google: no password or token comes here. */
 class People(context: Context, private val owners: () -> Map<String, *>) {
-    private val store = context.getSharedPreferences("people", Context.MODE_PRIVATE)
+    private val opened = { Stores.open(context, "people") }
+    private var store = opened()
     private val vault = Vault.notes(context)
     /** The list itself can't be read, so nobody can say which accounts there are. No account opens then. */
     var unread by mutableStateOf(false)
@@ -149,7 +150,7 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
     /** The person asked to read a list again that could not be read. A list that still can't be stays as it is. */
-    fun again() { if (unread) { unread = false; frozen = false; look() } }
+    fun again() { if (unread) { store = opened(); unread = false; frozen = false; look() } }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */

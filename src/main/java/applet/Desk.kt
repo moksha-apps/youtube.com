@@ -115,7 +115,9 @@ internal fun recentQueries(values: List<String>): List<String> = values.asSequen
 internal class Lenient(private val from: SharedPreferences) : SharedPreferences by from {
     private fun <T> read(start: T, from: () -> T): T = try { from() } catch (_: Exception) { start }
     /** False when the phone can't read the file at all. That is not the same as an empty one, so nothing is written over it. */
-    val whole get() = try { from.all; true } catch (_: Exception) { false }
+    val whole get() = words != null
+    /** Everything in it, or null when the phone can't read it. */
+    val words: Map<String, *>? get() = try { from.all } catch (_: Exception) { null }
     override fun getString(name: String, start: String?) = read(start) { from.getString(name, start) }
     override fun getBoolean(name: String, start: Boolean) = read(start) { from.getBoolean(name, start) }
     override fun getInt(name: String, start: Int) = read(start) { from.getInt(name, start) }
@@ -127,6 +129,8 @@ internal class Lenient(private val from: SharedPreferences) : SharedPreferences 
 /** The choices of one account on this phone. */
 class Prefs(from: SharedPreferences, private val vault: Vault) {
     private val store = Lenient(from)
+    /** What was saved can't be read. Everything starts as if new, lasts until the applet closes and is written nowhere. */
+    val lost = !store.whole
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
         private val state = mutableStateOf(store.getBoolean(name, start))
         override var value: Boolean
@@ -148,7 +152,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var autoplay by flag("autoplay", true)
     var picture by flag("picture", true)
     /** Moving pictures cost data, so they wait until the person turns them on. Choices from before this was so stay, also the one that was never written down. */
-    var previews by word("previews", if (store.all.isEmpty()) "Off".also { note("previews" to it) } else "Wi-Fi only")
+    var previews by word("previews", if (lost || store.all.isEmpty()) "Off".also { note("previews" to it) } else "Wi-Fi only")
     var reducedMotion by flag("reducedMotion", false)
     var captionSize by word("captionSize", "Default")
     var captionColour by word("captionColour", "Default")
@@ -236,8 +240,8 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var saverAsks by flag("saverAsks", false)
     var rate by word("rate", "1")
     /** Empty when there is nothing. Null when something is there that does not open, which must not be written over. */
-    private fun sealed(name: String): String? = when (val kept = store.all[name]) { null, "" -> ""; is String -> runCatching { vault.unlock(kept) }.getOrNull(); else -> null }
-    private val kept: String? = sealed("past").let { if (store.all["past"].let { raw -> raw == null || raw == "" }) "" else it?.takeIf(String::isNotBlank) }
+    private fun sealed(name: String): String? = when (val kept = (store.words ?: return null)[name]) { null, "" -> ""; is String -> runCatching { vault.unlock(kept) }.getOrNull(); else -> null }
+    private val kept: String? = sealed("past").let { if (!lost && store.all["past"].let { raw -> raw == null || raw == "" }) "" else it?.takeIf(String::isNotBlank) }
     /** The searches are there but could not be opened. New ones then last until the applet closes. Only clearing them all replaces those. */
     var unread by mutableStateOf(kept == null)
         private set
@@ -245,7 +249,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
         private set
     private fun past(now: List<String>, all: Boolean = false) {
         searches = now
-        if (unread && !all) return
+        if (lost || unread && !all) return
         runCatching { if (now.isEmpty()) "" else vault.lock(now.joinToString("\n")) }.onSuccess { store.edit().putString("past", it).apply(); unread = false }
     }
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
@@ -262,7 +266,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     }
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; note("seen ${digest(channel)}" to it) } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
-    fun draft(key: String): String? = if (key !in store.all) "" else sealed(key)?.takeIf(String::isNotEmpty)
+    fun draft(key: String): String? = if (key !in (store.words ?: return null)) "" else sealed(key)?.takeIf(String::isNotEmpty)
     /** Waits for the disk, so it runs away from the screen. False when the text is not kept. */
     suspend fun saveDraft(key: String, text: String): Boolean = withContext(Dispatchers.IO) { runCatching {
         val edit = store.edit()
@@ -279,10 +283,10 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
      */
     suspend fun sent(effect: String, write: Submission): Boolean = withContext(Dispatchers.IO) { synchronized(store) {
         val name = place(effect)
-        store.all[name].let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
+        !lost && store.all[name].let { it == null || it == line(write) } && store.edit().putString(name, line(write)).commit()
     } }
     /** Every write that is not settled yet. */
-    fun unsettled(): List<Submission> = store.all.entries.filter { it.key.startsWith("write ") }.mapNotNull { (it.value as? String)?.split(' ', limit = 6)?.takeIf { it.size == 6 } }
+    fun unsettled(): List<Submission> = store.words.orEmpty().entries.filter { it.key.startsWith("write ") }.mapNotNull { (it.value as? String)?.split(' ', limit = 6)?.takeIf { it.size == 6 } }
         .map { Submission(it[3], it[4], it[5], it[0], it[1], it[2]) }
     /** Tries whose note the person does not want to see. They are still unconfirmed. */
     private var quiet by mutableStateOf(store.getString("quiet", "").orEmpty().split(' ').filter(String::isNotEmpty).toSet())
@@ -291,7 +295,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     /** Forgets this write, and never a newer one about the same thing. */
     fun settled(write: Submission) = synchronized(store) {
         val edit = store.edit()
-        for ((name, value) in store.all) if (name.startsWith("write ") && value == line(write)) edit.remove(name)
+        for ((name, value) in store.words.orEmpty()) if (name.startsWith("write ") && value == line(write)) edit.remove(name)
         edit.apply()
     }
     private fun line(write: Submission) = "${write.submissionId} ${write.attemptId} ${write.beforeRevision} ${write.context} ${write.command} ${write.target}"
@@ -310,9 +314,9 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }.apply { seen = ::wants }
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
-    val prefs = Prefs(context.getSharedPreferences(App.settings(owner, live.person.handle), Context.MODE_PRIVATE), Vault.notes(context))
+    val prefs = Prefs(Stores.open(context, App.settings(owner, live.person.handle)), Vault.notes(context))
     /** What is being written stays with the account, so a page, a sheet or another account in between does not lose it. */
-    val drafts = App.settings(owner, live.person.handle).let { file -> app.drafts.getOrPut(file) { Drafts(prefs, file, app.scope) } }
+    val drafts = App.settings(owner, live.person.handle).let { file -> app.drafts[file]?.takeIf { !it.lost } ?: Drafts(prefs, file, app.scope).also { app.drafts[file] = it } }
     val player = Player(this)
     val chat = Chat(this)
     val actions = Actions(this)

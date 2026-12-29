@@ -248,7 +248,7 @@ class Vault(private val file: File, private val renews: Boolean = false, private
 
         /** Whether one of those notes is there. The first builds wrote the accounts down as they are, so such a list needs no key. */
         private fun noted(context: Context): Boolean {
-            fun words(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE).all.filterValues { it is String && it.isNotEmpty() }
+            fun words(name: String) = Stores.open(context, name).all.filterValues { it is String && it.isNotEmpty() }
             if (words("people")["all"].let { it != null && !(it as String).startsWith("[") }) return true
             // When the folder cannot be read, nobody can say that there is none.
             val kept = checkNotNull(File(context.dataDir, "shared_prefs").let { if (it.exists()) it.list() else emptyArray() })

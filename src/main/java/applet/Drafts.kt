@@ -26,6 +26,8 @@ class Drafts(private val prefs: Prefs, private val file: String, private val sco
     }
     private val open = HashMap<String, Draft>()
     private var over = false
+    /** They were in a file that could not be read. Once it can be, others take their place. */
+    val lost get() = prefs.lost
     fun of(video: String, parent: String): Draft = draftKey(video, parent).let { key -> open.getOrPut(key) { Draft(key) } }
 
     /** A draft that belongs to no video. Its name can't be that of a comment, which starts with a video of eleven letters. */

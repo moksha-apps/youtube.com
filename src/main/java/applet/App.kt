@@ -83,7 +83,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
 /** The whole applet: who is using it, how it looks, and the one session that is open. */
 @Stable
 class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
-    private val store = Lenient(activity.getSharedPreferences("app", Context.MODE_PRIVATE))
+    private var store = Lenient(Stores.open(activity, "app"))
     /** The sheet or question that is open and has been seen, so that Back answers it. */
     internal var asked: Any? = null
     /** What the finger on the glass came down on. */
@@ -95,7 +95,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
      * The channels that opened at a start nobody asked anything of. They are no word about the accounts and let nobody
      * in. They only say later which files a removal has to erase.
      */
-    private val traces = activity.getSharedPreferences("traces", Context.MODE_PRIVATE)
+    private var traces = Stores.open(activity, "traces")
     private fun marks(name: String): Set<String>? = try { traces.getStringSet(name, null).orEmpty() } catch (_: Exception) { null }
     /** Something else in the place of the list is left as it is, and new channels are written down beside it. */
     private fun place(handle: String) = if (marks(handle) == null) "$handle again" else handle
@@ -186,8 +186,20 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         before = people.chosen
         enter(fresh, adding = true)
     }
-    /** Reads the list of accounts again, because the person asked for it. */
-    fun reread() { if (state is State.Choosing) { people.again(); state = State.Choosing() } }
+    /** Reads again what could not be read, because the person asked for it. */
+    fun reread() {
+        val now = desk
+        if (state is State.Choosing) {
+            store = Lenient(Stores.open(activity, "app"))
+            traces = Stores.open(activity, "traces")
+            people.again()
+            if (store.whole) wear(Theme.named(store.getString("theme", null)))
+            state = State.Choosing()
+        } else if (now != null && now.prefs.lost) {
+            if (Lenient(Stores.open(activity, settings(now.owner, now.live.person.handle))).whole) leave { if (desk === now) enter(now.live.person) }
+            else tell("It still can't be read. It was left as it is", open = true)
+        }
+    }
     /** Why nothing about the accounts can be changed now. */
     val stuck get() = if (people.unread) UNREAD else FROZEN
     /** A new account would have to be written next to what can't be explained. */
@@ -295,9 +307,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         // When nobody can say which channels there were, something may be left. What is known goes all the same.
         val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null
         val kept = (owners(handle) + traced(handle)).flatMap {
-            // An earlier change may still be on its way to the disk, and would put the file back.
-            runCatching { activity.getSharedPreferences(settings(it, handle), Context.MODE_PRIVATE).edit().commit() }
-            listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
+            listOf(Images.erase(activity.cacheDir, it), Stores.erase(activity, settings(it, handle))) }
         return Images.erase(activity.cacheDir, face(handle)) && kept.all { it } && known
     }
 
@@ -315,7 +325,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         attempt = Attempt(person, adding, deliberate)
         val last = shut(State.Opening(person))
         // Their own look from the start, when it is clear which of their channels opens.
-        owners(person.handle).singleOrNull()?.let { wear(Theme.named(Lenient(activity.getSharedPreferences(settings(it, person.handle), Context.MODE_PRIVATE)).getString("theme", null))) }
+        owners(person.handle).singleOrNull()?.let { wear(Theme.named(Lenient(Stores.open(activity, settings(it, person.handle))).getString("theme", null))) }
         if (!person.guest) signedOut = null
         opening = scope.launch {
             withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
@@ -694,6 +704,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         checking = false
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
+        if (next.prefs.lost) tell("What was saved here for this account can't be read. It was left as it is", "Try again", open = true) { reread() }
         // An earlier build kept no channel, and a new sign-in has none yet, so the person is told whose this is.
         var named = scopes.isNotEmpty() || person.guest
         if (!now.guest) next.scope.launch {
