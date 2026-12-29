@@ -104,7 +104,10 @@ function put(entry: Omit<Entry, 'n' | 'size'>): boolean {
 }
 
 function forget(all: unknown[]) {
-  const ids = all.filter(isId);
+  const named = new Set(all.filter(isId));
+  // Someone who has not heard of the replacement yet still shows what it replaced.
+  for (const { row, on } of state.entries) if (row && on && named.has(row.id)) named.add(on);
+  const ids = [...named];
   if (!ids.length) return;
   for (const id of ids) state.authors.delete(id);
   state.entries = state.entries.filter(entry => !entry.row || !ids.includes(entry.row.id));
@@ -118,10 +121,22 @@ function add(item: Json, on?: string) {
   const next = row(item);
   if (!next) return;
   const author = Object.values<Json>(item)[0]?.authorExternalChannelId;
-  if (isId(author)) state.authors.set(next.id, author);
-  if (state.authors.size > KEPT) state.authors.delete(state.authors.keys().next().value!);
+  // What the replaced one had replaced itself is named once more, because its own entry goes away now.
+  const before = on ? state.entries.filter(entry => entry.row?.id === on).flatMap(entry => entry.on ?? []) : [];
   // What it was to replace goes away even when the new one is too large.
-  if (!put(on ? { row: next, on } : { row: next }) && on) forget([on]);
+  if (!put(on ? { row: next, on } : { row: next })) { if (on) forget([on]); return; }
+  if (on && on !== next.id) {
+    // The old one must not come back for someone who reads everything from the start.
+    state.entries = state.entries.filter(entry => entry.row?.id !== on);
+    state.size = state.entries.reduce((sum, entry) => sum + entry.size, 0);
+    state.authors.delete(on);
+    if (before.length) forget(before);
+  }
+  if (isId(author)) state.authors.set(next.id, author);
+  if (state.authors.size > KEPT) {
+    const kept = new Set(state.entries.map(entry => entry.row?.id));
+    for (const id of state.authors.keys()) { if (state.authors.size <= KEPT) break; if (!kept.has(id)) state.authors.delete(id); }
+  }
 }
 
 function follow(actions: Json) {
