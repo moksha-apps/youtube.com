@@ -65,7 +65,7 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
     var website by mutableStateOf(false)
     internal var asked = false
     /** The visit to the website that was asked for and is not in front yet. */
-    internal var coming: Any? = null
+    internal var coming: Job? = null
     /** Somebody's things were open in it, so its pages may hold more than the one that browses. */
     internal var admitted = false
     /** The person signed in here or let another channel in, so what is found about it is written down once. Any other start only looks. */
@@ -789,11 +789,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Ends a visit that is not in front yet. The account is asked for again, at once or as soon as the applet is back. */
     private fun recall(now: Live) {
-        if (now.coming == null || now.website) return
+        val left = now.coming ?: return
+        if (now.website) return
         now.coming = null
         now.visits++
         now.main.resting = !foreground
-        now.scope.launch { again(now) }
+        left.cancel()
+        now.scope.launch { left.join(); again(now) }
     }
 
     /** Cover the previous account before navigation can replace its document. The [context] shows the page. */
@@ -810,24 +812,29 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     private fun visit(source: Desk, visit: Int, path: String, title: String, context: String, shown: () -> Unit) {
         val now = source.live
-        val visiting = Any()
-        now.coming = visiting
         fun current() = live === now && desk === source && !now.over && now.visits == visit
         hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val own = coroutineContext.job
+            now.coming = own
             var silent = true
+            var asked = false
             val opened = try {
-                current() && foreground && (context != CHAT || source.chat.ready()) && silent(now, context).also { silent = it } && current() && foreground && now.session.loadPath(context, path) && current() && foreground && hushed(source.player) &&
-                    now.session.showWebsite(context, WebsiteSheet(title, when (context) { CHAT -> "www.youtube.com"; PLAYER -> "m.youtube.com"; else -> "m.youtube.com · no sound here" }, stand().paint(palette.paper), stand().paint(palette.accent)))
+                current() && foreground && (context != CHAT || withContext(NonCancellable) { source.chat.ready() }) && silent(now, context).also { silent = it } && current() && foreground && now.session.loadPath(context, path) && current() && foreground && hushed(source.player) &&
+                    now.session.also { asked = true }.showWebsite(context, WebsiteSheet(title, when (context) { CHAT -> "www.youtube.com"; PLAYER -> "m.youtube.com"; else -> "m.youtube.com · no sound here" }, stand().paint(palette.paper), stand().paint(palette.accent)))
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
+            } catch (left: CancellationException) {
+                // The browser drops a page that it has not shown yet. One that came up in this very moment goes again before the account is asked for.
+                if (now.coming !== own && live === now && !now.over) withContext(NonCancellable) {
+                    if (asked) try { now.session.showWebsite(context, false) } catch (_: ClientFailure) { broken(now) }
+                    if (context == CHAT) source.chat.stayed()
+                }
+                throw left
             }
-            val wanted = now.coming === visiting
-            if (wanted) now.coming = null
-            // Back came while the browser was already opening it.
-            if (opened && !wanted) { try { now.session.showWebsite(context, false) } catch (_: ClientFailure) { broken(now) }; return@launch }
+            if (now.coming === own) now.coming = null
             // The page that came to the front counts as a visit of its own, so only the account is compared.
             if (opened && live === now && desk === source && !now.over) shown()
             if (!opened && context == CHAT) source.chat.stayed()
