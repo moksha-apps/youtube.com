@@ -144,8 +144,8 @@ const PATIENCE = 30_000;
 
 /**
  * A press of Play that nobody has taken back. Without one this page is silent and pauses whatever starts in it. It
- * belongs to one person, one video and one document. It has to lead to a playing video before `until`, and it ends with
- * the first pause that is not the browser's own.
+ * belongs to one person, one video and one document. It has to lead to a moving picture before `until`, and it ends with
+ * the first pause that is neither this page's own nor the end of the video.
  */
 type Press = {
   owner: string; request: string; until: number;
@@ -153,7 +153,7 @@ type Press = {
   id: string; not: string;
   /** The browser has begun to play the video since the press. */
   went: boolean;
-  /** The player has said that it plays. */
+  /** The picture has been seen to move on, see {@link advances}. Nothing has sound before that. */
   ran: boolean;
 };
 let held: Press | null = null;
@@ -281,10 +281,14 @@ let rested = false;
 let strayed = '';
 /** The video of the last press has played here, so another one in its place is a move and not a page that still loads. */
 let came = false;
-/** The next pause the browser tells about is one that this page has made. */
-let own = false;
-/** The browser may answer sound with a pause, at that very moment. It is asked to go on once. */
-let answered = false;
+/** The stops this page has made itself and the browser has not told about yet, for each player of the browser. Any other pause is somebody's. */
+const issued = new WeakMap<HTMLMediaElement, number>();
+/** Names what a player of the browser holds. It gets another name when something else is loaded into it. */
+const serials = new WeakMap<HTMLMediaElement, number>();
+let serial = 0, seeks = 0;
+const piece = (media: HTMLMediaElement) => serials.get(media) ?? (serials.set(media, ++serial), serial);
+/** Where the picture was when it was looked at first. */
+let step: { press: Press; media: number; ad: boolean; seeks: number; at: number; time: number } | null = null;
 
 /** The move to another Short that waits until the comments are closed. */
 let closing: ReturnType<typeof setTimeout> | undefined;
@@ -310,7 +314,8 @@ function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?
   held.went = ours() && video()?.paused === false;
   granted = press.request;
   meant = press.id;
-  rested = answered = came = false;
+  rested = came = false;
+  step = null;
   strayed = '';
 }
 
@@ -341,32 +346,50 @@ function silence(stop: boolean) {
   for (const media of all) if (!media.muted) { media.muted = true; quieted.add(media); }
   if (!stop) return true;
   if (all.some(media => !media.paused) || ask(() => player?.getPlayerState(), -1) === 1) {
-    if (video()?.paused === false) own = true;
+    const ran = all.filter(media => !media.paused);
     ask(() => player?.pauseVideo(), null);
     for (const media of all) if (!media.paused) media.pause();
+    for (const media of ran) if (media.paused) issued.set(media, (issued.get(media) ?? 0) + 1);
   }
   return all.every(media => media.paused);
 }
 
-/** Gives the open video the sound that this page took away. What the person muted stays muted. */
+/**
+ * Whether the picture really moves on. The player also says that it plays while its first picture stands still. So two
+ * looks at the same press, piece and advertisement have to show progress that no jump explains.
+ */
+function advances(press: Press, media: HTMLVideoElement, ad: boolean) {
+  if (media.paused || media.ended || media.seeking) { step = null; return false; }
+  const next = { press, media: piece(media), ad, seeks, at: media.currentTime, time: clock() };
+  const before = step;
+  if (!before || before.press !== press || before.media !== next.media || before.ad !== ad || before.seeks !== seeks) { step = next; return false; }
+  const went = next.at - before.at, took = (next.time - before.time) / 1000;
+  if (went < 0 || went > took * Math.max(media.playbackRate || 1, 1) + .5) { step = next; return false; }
+  return took >= .2 && went >= .04;
+}
+
+/** Gives the open video the sound that this page took away. What the person muted stays muted. When the browser answers with a pause, that pause is final too. */
 function sound() {
   const player = site(), media = video();
   if (!player || !media) return;
   if (theirs) { loud = player; return; }
   if (loud === player && !quieted.has(media)) return;
-  const ran = !media.paused;
   if (loud !== player) ask(() => player.unMute(), null);
   media.muted = false;
   quieted.delete(media);
   if (!ask(() => player.isMuted(), false)) loud = player;
-  if (ran && media.paused && !answered) {
-    answered = own = true;
-    ask(() => player.playVideo(), null);
-  }
 }
 
-/** The browser pauses a video by itself when it ends and when another one is loaded into its place. */
-const natural = (media: HTMLVideoElement) => media.ended || media.readyState === 0;
+/** Ends a press because of a pause that nobody can account for. Only the person's next Play starts the video. */
+function interrupted() { revoke(); rested = true; }
+
+/** The video of the press [request] stands still although it had begun, and this page did not stop it. The browser has only not said so yet. */
+function broken(request: unknown) {
+  const media = video();
+  if (!held || held.request !== request || !held.went || !ours() || !media?.paused || media.ended || issued.get(media)) return false;
+  interrupted();
+  return true;
+}
 
 /** Ends a press that has lost its person, its time, or the visit it was made in. */
 function check() {
@@ -384,12 +407,20 @@ function told(event: Event) {
       if (press && !held && clock() - press.at < 1_000 && visit > clock() && mine(visitor) && holds(press.id))
         allow({ owner: visitor, id: press.id, request: '', until: clock() + PATIENCE });
     }
-    if (event.type === 'emptied' || event.type === 'playing') own = false;
-    if ((event.type === 'play' || event.type === 'playing') && held && ours()) held.went = true;
-    if (event.type === 'pause') {
-      if (own) own = false;
-      else if (held?.went && media.paused && !natural(media) && ours()) { revoke(); rested = true; }
+    if (event.type === 'seeking') seeks++;
+    if (event.type === 'emptied') {
+      serials.delete(media);
+      // Something else is loaded into it, without a word about a pause. What had not moved yet may begin once more.
+      if (held && !held.ran) held.went = false;
     }
+    if ((event.type === 'play' || event.type === 'playing') && held && ours()) held.went = true;
+    // It counts even when the video plays again by now. The end of a video is the only pause that explains itself.
+    if (event.type === 'pause' && !issued.get(media) && !media.ended && held && ours()) interrupted();
+  }
+  if (event.type === 'emptied' || event.type === 'playing') issued.delete(media);
+  else if (event.type === 'pause') {
+    const left = (issued.get(media) ?? 0) - 1;
+    if (left > 0) issued.set(media, left); else issued.delete(media);
   }
   report();
 }
@@ -448,8 +479,11 @@ function report(soon = true) {
   }
   if (held && ours()) {
     const media = video();
-    if (now.state === 'playing') held.ran = came = true;
-    else if (now.state === 'paused' && held.ran && media && !natural(media)) { revoke(); rested = true; }
+    if (now.state === 'playing') {
+      came = true;
+      if (media && !held.ran && advances(held, media, now.ad)) held.ran = true;
+    }
+    else if (held.went && media?.paused && !media.ended && media.readyState > 0 && !issued.get(media)) interrupted();
     // Until it plays, the player still speaks about the end it had reached before.
     else if (now.state === 'ended' && !held.ran) now.state = 'buffering';
     else if (now.state === 'ended' && !isShort()) revoke();
@@ -459,15 +493,21 @@ function report(soon = true) {
   if (!held) silence(true);
   else if (!ours()) silence(false);
   else {
-    if (wanted && !now.ad && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !small()) ask(() => site()?.playVideo(), null);
-    if (now.state === 'playing') sound();
+    // Only what has never begun is asked for again.
+    if (wanted && !held.went && !now.ad && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !small()) ask(() => site()?.playVideo(), null);
+    if (!held.ran) silence(false);
+    else if (now.state === 'playing') sound();
+    // The browser can answer sound with a pause, at that very moment.
+    broken(held.request);
   }
   now.request = granted;
   if (rested) now.rested = true;
   if (strayed) now.strayed = strayed;
   if (theirs) now.quiet = true;
-  if (held && now.state === 'playing' && ours()) now.heard = true;
-  const { time, buffered, start, end, ...state } = now;
+  const media = video();
+  if (held?.ran && now.state === 'playing' && ours() && !media?.paused) now.heard = true;
+  if (media) { now.media = `${piece(media)}/${seeks}`; now.clock = media.currentTime; }
+  const { time, buffered, start, end, clock: _, ...state } = now;
   const steady = JSON.stringify(state);
   const since = Date.now() - lastAt;
   if (steady === last && (!soon || since < 250) && since < 1000) return;
@@ -528,18 +568,35 @@ function offer(id: string) {
   runtime?.feed('choices').set(value);
 }
 
-/** In the page that browses nothing plays, except while the person looks at that page itself. True when nothing does. */
+/** What the person has started with the website's own Play, in a page that only browses. */
+let begun: HTMLMediaElement | null = null;
+/**
+ * A page that browses never has sound, also while the person looks at it. A video there runs only after a finger on the
+ * website's own Play during a visit, and without sound. True when nothing else plays.
+ */
 function still() {
   const all = [...document.querySelectorAll<HTMLMediaElement>('video,audio')];
-  if (visit <= clock()) for (const media of all) if (!media.paused) media.pause();
-  return visit > clock() || all.every(media => media.paused);
+  if (visit <= clock()) begun = null;
+  for (const media of all) {
+    if (!media.muted) media.muted = true;
+    if (!media.paused && media !== begun) media.pause();
+  }
+  return all.every(media => media.paused || media === begun);
+}
+function browsed(event: Event) {
+  const press = clicked;
+  if (event.type === 'play' && press && clock() - press.at < 1_000 && visit > clock()) { clicked = null; begun = event.target as HTMLMediaElement; }
+  still();
 }
 let looking: ReturnType<typeof setTimeout> | undefined;
 
 export function startPlayer(page: PageRuntime) {
   runtime = page;
   if (!isPlayer()) {
-    for (const event of ['play', 'playing']) document.addEventListener(event, still, true);
+    for (const event of ['play', 'playing', 'volumechange']) document.addEventListener(event, browsed, true);
+    document.addEventListener('click', event => {
+      clicked = event.isTrusted && visit > clock() && (event.target as Element | null)?.closest?.(PLAYS) ? { at: clock(), id: '' } : null;
+    }, true);
     still();
     return;
   }
@@ -550,7 +607,7 @@ export function startPlayer(page: PageRuntime) {
     moved = JSON.parse(sessionStorage.getItem(MOVED) ?? 'null');
     arrived = named(moved?.request);
   } catch { /* A new page of the player starts without a video. */ }
-  for (const event of ['loadstart', 'emptied', 'play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
+  for (const event of ['loadstart', 'emptied', 'play', 'playing', 'pause', 'waiting', 'seeking', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if (/^(VIDEO|AUDIO)$/.test((target.target as Element | null)?.nodeName ?? '')) told(target); }, true);
   // While the person visits this page, a finger on the website's own Play is theirs once the browser really starts this video.
   document.addEventListener('click', event => {
@@ -695,7 +752,7 @@ export const playerControls = {
     // The app names the video and its address. A Short of YouTube's choice has no name yet, or by now the one it led to.
     if (asked !== (id ?? '') && !(asked === '' && /^\/shorts\/$/.test(path)) || !due(order)) return { done: false };
     // It ran under this very name and somebody paused it, or its time is up.
-    if (!left) return { done: false, rested: true };
+    if (!left || broken(request)) return { done: false, rested: true };
     const target = to.pathname + to.search;
     cancelPreview?.();
     leaving = false;
@@ -715,7 +772,7 @@ export const playerControls = {
     if (!isPlayer() || !mine(owner) || !player || !id || current() !== id || ask(() => player.getVideoData()?.video_id, '') !== id) return { done: false };
     const left = patience(request, until);
     if (!due(order)) return { done: false };
-    if (!left) return { done: false, rested: true };
+    if (!left || broken(request)) return { done: false, rested: true };
     cancelPreview?.();
     allow({ owner, id, request: named(request), until: clock() + left });
     if (typeof from === 'number') player.seekTo(from, true);
@@ -736,8 +793,9 @@ export const playerControls = {
   /** The app shows this page itself, and says so again every second while it does. Only then can a finger here start a video. */
   visit: ({ on, owner, order }: { on: boolean; owner?: string; order?: string }) => {
     if (!isPlayer()) {
-      // The page that browses may play while it is seen. After that whatever starts in it is paused, at any time.
+      // What the person starts here runs without sound for as long as the page is seen.
       clearTimeout(looking);
+      if (!on) clicked = null;
       visit = on ? clock() + 3_000 : 0;
       if (on) looking = setTimeout(still, 3_050);
       return { done: still() };

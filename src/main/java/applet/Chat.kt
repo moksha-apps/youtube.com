@@ -122,10 +122,15 @@ class Chat(private val desk: Desk) {
         var kept = false
         try {
             val slot = desk.app.stand().holdReader(session)
-            // It is only read, so it never has sound.
-            try { session.setAudioMuted(CHAT, true) } catch (_: ClientFailure) { }
+            // It is only read, so it never has sound. Nothing is loaded into it before the browser has confirmed that.
+            var silent = false
+            for (turn in 0..3) {
+                if (turn > 0) delay(300)
+                silent = try { session.setAudioMuted(CHAT, true) } catch (_: ClientFailure) { false }
+                if (silent || over) break
+            }
             // The desk may have closed while the browser started.
-            if (over) { desk.app.stand().drop(slot); return null }
+            if (over || !silent) { desk.app.stand().drop(slot); return null }
             return Reader(session, slot).also { reader = it; kept = true }
         } finally { if (!kept) session.close() }
     }

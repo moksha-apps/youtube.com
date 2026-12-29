@@ -481,8 +481,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     private var looking: Job? = null
     /**
-     * The page that browses plays and has sound only while the person looks at it. The page hears that every second, so a
-     * new page in it hears it too, and it pauses whatever starts in it at any other time.
+     * The page that browses never has sound, also while the person looks at it. Only then may a video run in it, after
+     * their own Play. The page hears that every second, so a new page in it hears it too.
      */
     private fun seen(now: Live, shown: Boolean) {
         looking?.cancel()
@@ -498,7 +498,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     /** True once the browser and the page have both taken it. */
     private suspend fun listen(now: Live, on: Boolean): Boolean {
-        val said = try { now.session.setAudioMuted(MAIN, !on) } catch (_: ClientFailure) { false }
+        val said = try { now.session.setAudioMuted(MAIN, true) } catch (_: ClientFailure) { false }
         return try { now.session.control(MAIN, "visit", args("on" to on), Json) { JSONObject(it).optBoolean("done") } } catch (_: ClientFailure) { false } && said
     }
 
@@ -650,7 +650,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             val opened = try {
                 current() && foreground && (context != CHAT || source.chat.ready()) && now.session.loadPath(context, path) && current() && foreground &&
-                    now.session.showWebsite(context, WebsiteSheet(title, if (context == CHAT) "www.youtube.com" else "m.youtube.com", stand().paint(palette.paper), stand().paint(palette.accent)))
+                    now.session.showWebsite(context, WebsiteSheet(title, when (context) { CHAT -> "www.youtube.com"; PLAYER -> "m.youtube.com"; else -> "m.youtube.com · no sound here" }, stand().paint(palette.paper), stand().paint(palette.accent)))
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
