@@ -60,14 +60,15 @@ fun Controls(app: App) {
 private fun BoxScope.StopHere(desk: Desk, frame: Frame) {
     val player = desk.player
     if (player.picture) return
-    Stand.beside(player, frame)?.let { BesideAd(player, it) }
+    val beside = Stand.beside(player, frame)?.also { BesideAd(player, it) }
     if (!player.sounding || desk.sheet.let { it != null && desk.shows(it) }) return
     val low = frame.bottom + frame.tabs
-    val own = !player.hushing && when (player.stage) {
+    // A button that offers Play stops nothing.
+    val own = !player.hushing && (player.control.press != Act.PLAY || !player.audio.may) && when (player.stage) {
         Stage.HIDDEN -> false
         Stage.MINI -> player.docked && frame.keyboard <= low
-        // The large button in the middle of the picture, or the one beside an ad.
-        Stage.WATCH -> player.spread && (player.advert || player.raised || player.preparing)
+        // The large button in the middle of the picture, or the one beside an ad. The first is away while a finger moves the time.
+        Stage.WATCH -> player.spread && (beside != null || player.stops)
         Stage.SHORTS -> true
     }
     if (own) return
@@ -179,7 +180,9 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     val still = now.id == player.id && now.state == "paused"
     val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null && (player.preparing || !(now.id == player.id && now.state == "ended"))
     LaunchedEffect(shown) { player.raised = shown }
-    DisposableEffect(Unit) { onDispose { player.raised = false } }
+    val stops = !waits && !ad && player.countdown == null && if (shown) aim == null else player.preparing
+    SideEffect { player.stops = stops }
+    DisposableEffect(Unit) { onDispose { player.raised = false; player.stops = false } }
     LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
     val finished = now.id == player.id && now.state == "ended" && !now.live && !waits && !ad && player.countdown == null && !player.preparing
 

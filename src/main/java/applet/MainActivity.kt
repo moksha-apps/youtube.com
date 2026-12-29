@@ -74,6 +74,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) {
+        // It stops whatever may be heard at that moment, so it can't come too late.
+        if (intent.getStringExtra("press") == STOP) { app.sounding?.stop(); return }
         val press = Act.entries.find { it.name == intent.getStringExtra("press") } ?: return
         val desk = app.desk ?: return
         val shown = Control(press, intent.getLongExtra("since", -1), intent.getStringExtra("video") ?: return)
@@ -84,7 +86,7 @@ class MainActivity : ComponentActivity() {
             pass = null
         }
         desk.player.act(shown)
-        if (pass == null) small(Small(desk.player.floats, desk.player.control, desk.player.tall))
+        if (pass == null) small(wants())
     } }
     /** The button that the small window shows now. The next one has another number. */
     private class Pass(val number: Long, val desk: Desk, val control: Control)
@@ -114,7 +116,7 @@ class MainActivity : ComponentActivity() {
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
         ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
         if (Build.VERSION.SDK_INT >= 31) calls?.let { getSystemService(AudioManager::class.java)?.addOnModeChangedListener(mainExecutor, it) }
-        scope.launch { snapshotFlow { app.desk?.let { desk -> Small(desk.player.floats, desk.player.control, desk.player.tall) } ?: Small() }.collect(::small) }
+        scope.launch { snapshotFlow { wants() }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var held: Player? = null
             override fun handleOnBackStarted(event: BackEventCompat) { held = app.desk?.takeIf { it.sheet == null }?.player?.takeIf { it.folds } }
@@ -148,7 +150,9 @@ class MainActivity : ComponentActivity() {
     }
 
     /** What the small window needs to know. Without an open account it is wanted by nobody. */
-    private data class Small(val wanted: Boolean = false, val control: Control = Control(Act.PLAY, 0, ""), val tall: Boolean = false)
+    private data class Small(val wanted: Boolean = false, val control: Control = Control(Act.PLAY, 0, ""), val tall: Boolean = false, val ends: Boolean = false)
+    /** [Small.ends]: nothing asks for sound any more, and the browser has not confirmed yet that there is none. */
+    private fun wants() = app.desk?.let { Small(it.player.floats, it.player.control, it.player.tall, it.player.hushing) } ?: Small(ends = app.retiring != null)
 
     /** Leaving the app while a video plays keeps its picture, when the person wants that. */
     private fun small(it: Small) {
@@ -159,17 +163,17 @@ class MainActivity : ComponentActivity() {
         val number = ++passes
         pass = app.desk?.let { desk -> Pass(number, desk, it.control) }
         // The button names its video and what it does. A new one takes the last one's power away, so an old Pause cannot start what came after.
-        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName).putExtra("video", it.control.video).putExtra("press", it.control.press.name).putExtra("since", it.control.since).putExtra("pass", number), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
-        val name = if (it.control.press == Act.CANCEL) "Preparing. Cancel" else it.control.press.said()
-        val icon = Icon.createWithResource(this, when (it.control.press) { Act.PAUSE -> android.R.drawable.ic_media_pause; Act.PLAY -> android.R.drawable.ic_media_play; Act.CANCEL -> android.R.drawable.ic_menu_close_clear_cancel })
-        return PictureInPictureParams.Builder().setAspectRatio(if (it.tall) Rational(9, 16) else Rational(16, 9)).setActions(if (it.control.video.isEmpty()) emptyList() else listOf(RemoteAction(icon, name, name, press)))
+        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName).putExtra("video", it.control.video).putExtra("press", if (it.ends) STOP else it.control.press.name).putExtra("since", it.control.since).putExtra("pass", number), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        val name = if (it.ends) "Stop the sound" else if (it.control.press == Act.CANCEL) "Preparing. Cancel" else it.control.press.said()
+        val icon = Icon.createWithResource(this, if (it.ends) android.R.drawable.ic_menu_close_clear_cancel else when (it.control.press) { Act.PAUSE -> android.R.drawable.ic_media_pause; Act.PLAY -> android.R.drawable.ic_media_play; Act.CANCEL -> android.R.drawable.ic_menu_close_clear_cancel })
+        return PictureInPictureParams.Builder().setAspectRatio(if (it.tall) Rational(9, 16) else Rational(16, 9)).setActions(if (it.control.video.isEmpty() && !it.ends) emptyList() else listOf(RemoteAction(icon, name, name, press)))
             .apply { if (Build.VERSION.SDK_INT >= 31) setAutoEnterEnabled(it.wanted) }.build()
     }
 
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val desk = app.desk ?: return
-        if (Build.VERSION.SDK_INT < 31 && desk.player.floats) runCatching { enterPictureInPictureMode(shape(Small(true, desk.player.control, desk.player.tall))) }
+        if (Build.VERSION.SDK_INT < 31 && desk.player.floats) runCatching { enterPictureInPictureMode(shape(wants().copy(wanted = true))) }
     }
 
     override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
@@ -203,5 +207,5 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
-    private companion object { const val TOGGLE = "applet.TOGGLE" }
+    private companion object { const val TOGGLE = "applet.TOGGLE"; const val STOP = "STOP" }
 }

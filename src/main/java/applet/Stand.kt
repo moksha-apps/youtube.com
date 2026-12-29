@@ -91,7 +91,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
         // Mounting moves this view. What it shows must survive that.
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.still ?: app.still), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, LocalStop provides app.desk?.player, content = content) } }
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.still ?: app.still), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, LocalStop provides app, content = content) } }
     }
 
     /** New views for a new session. Those of the last one are gone by now. */

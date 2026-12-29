@@ -325,6 +325,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Ends the open session and shows [next] at once. */
     private fun shut(next: State): Live? {
         opening?.cancel()
+        val player = desk?.player ?: retiring
         desk?.close()
         state = next
         checking = false
@@ -333,8 +334,29 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         live = null
         last?.scope?.cancel()
         stand().clear()
+        // This ends the session's pages before it returns, and their sound with them.
         last?.session?.close()
+        player?.audio?.gone()
+        retiring = null
         return last
+    }
+
+    /** The player of somebody whose things are closed already, for as long as its page may still be heard. */
+    internal var retiring by mutableStateOf<Player?>(null)
+        private set
+    /** Whatever may be heard now, or in a moment. Every screen has a button that stops it. */
+    internal val sounding: Player? get() = desk?.player?.takeIf { it.sounding } ?: retiring
+    /** Ends what is open while its session stays. The button that stops its sound outlives it, until the browser confirms silence or ends the page. */
+    private fun retire(now: Live) {
+        val player = desk?.player
+        desk?.close()
+        if (player?.audio?.may != true) return
+        retiring = player
+        scope.launch {
+            do delay(50) while (retiring === player && player.audio.may && !now.session.closed)
+            if (now.session.closed) player.audio.gone()
+            if (retiring === player) retiring = null
+        }
     }
 
     /** The person said to open the one that was found. It counts for the session that opens now, and never for a later one. */
@@ -391,7 +413,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         now.over = true
         // A session that ended no longer says that its website was closed.
         now.website = false
-        desk?.close()
+        retire(now)
         told = null
         state = State.Broken(now.person, unkept, loud)
     }
@@ -416,7 +438,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (phase == "guest" && !now.person.guest) { if (desk != null) expired(now.person) }
         else if (held != null) {
             if (desk?.owner == held.owner || !strange(now, held.owner, phase) || now.approves(held.owner)) admit(now, held.owner)
-            else { now.approves(""); desk?.close(); told = null; state = State.Found(held.owner, now.person) }
+            else { now.approves(""); retire(now); told = null; state = State.Found(held.owner, now.person) }
         }
     }
 
@@ -616,7 +638,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (desk != null || now.admitted) {
             // The session's pages belong to the one before, or to the time before YouTube signed this account out. The same profile opens again with new ones.
             now.over = true
-            desk?.close()
+            retire(now)
             told = null
             state = State.Opening(person)
             now.scope.launch { runCatching { now.session.flushProfile() }; if (live === now) enter(person, deliberate = now.deliberate) }

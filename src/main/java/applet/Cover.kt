@@ -16,7 +16,14 @@ private const val SLOW = 12_000L
 
 /** Lies over everything for as long as it is not proven whose page is open. */
 @Composable
-fun Cover(app: App) {
+fun Cover(app: App) = Box(Modifier.fillMaxSize()) {
+    Closed(app)
+    // The page of what is covered, or of somebody whose things are closed already, is not confirmed to be silent yet.
+    app.sounding?.let { StopChip(it, Modifier.align(Alignment.TopCenter).padding(top = px(LocalFrame.current.top) + 6.dp)) }
+}
+
+@Composable
+private fun Closed(app: App) {
     val state = app.state
     if (state == State.Welcome) {
         Welcome({ app.chooseEntry(true) }, { app.chooseEntry(false) }) { BrowserSettings(app) }

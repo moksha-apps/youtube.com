@@ -89,14 +89,14 @@ private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: Ani
     return state
 }
 
-internal val LocalStop = staticCompositionLocalOf<Player?> { null }
+internal val LocalStop = staticCompositionLocalOf<App?> { null }
 
 /** The room above a sheet or a question. Once the button that stops the sound was there its place is kept, so nothing jumps. */
 @Composable
 private fun above(): androidx.compose.ui.unit.Dp {
-    val player = LocalStop.current
+    val app = LocalStop.current
     var kept by remember { mutableStateOf(false) }
-    val needed = player?.sounding == true
+    val needed = app?.sounding != null
     SideEffect { if (needed) kept = true }
     return if (needed || kept) 60.dp else 24.dp
 }
@@ -115,7 +115,7 @@ private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxSco
         Box(Modifier.fillMaxSize().inert(ending)) {
             content()
             // The page below cannot be reached from here, so what stops its sound is here too.
-            LocalStop.current?.let { player -> if (player.sounding) StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) }
+            LocalStop.current?.sounding?.let { player -> StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) }
         }
     }
 

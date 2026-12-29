@@ -262,8 +262,8 @@ class Player(private val desk: Desk) {
         }
     }
 
-    /** The browser's sound for the page that plays. Nothing else in the applet asks for it. */
-    internal val audio = Audio(live.scope, { muted -> try { live.session.setAudioMuted(PLAYER, muted) } catch (_: ClientFailure) { false } }) {
+    /** The browser's sound for the page that plays. Nothing else in the applet asks for it. It outlives the account's things, so silence is still asked for after those are closed. */
+    internal val audio = Audio(desk.app.scope, { muted -> try { live.session.setAudioMuted(PLAYER, muted) } catch (_: ClientFailure) { false } }) {
         // The browser did not confirm that it took the sound away. It is asked again, and a page that still may have sound is ended.
         if (runs) halt(MUTE)
         endless()
@@ -273,12 +273,17 @@ class Player(private val desk: Desk) {
     val sounding by derivedStateOf { audio.may || preparing || runs && !(now.id == id && now.state == "ended") }
     /** Nothing asks for sound any more, and the browser has not confirmed yet that there is none. */
     val hushing by derivedStateOf { audio.may && !runs }
+    /** The controls over the picture have a button on the screen now that stops what plays. */
+    internal var stops by mutableStateOf(false)
     /** YouTube's ad has the picture, with buttons of its own in it. */
     val advert by derivedStateOf { now.ad && now.id == id && id.isNotEmpty() && !picture }
     /** What the button does that is there while [sounding]. */
     fun stop() {
         if (runs) return pause()
-        if (audio.may) live.scope.launch { if (!audio.silent()) drop() }
+        if (audio.may) desk.app.scope.launch {
+            // With the account closed already nothing else in the session is needed any more.
+            if (!audio.silent() && !drop() && desk.app.retiring === this@Player) live.session.close()
+        }
     }
     /** Whether [of] may have sound at this very moment: everything about it is as it was, and the page said so just now. */
     private fun lasts(of: Piece?) = of != null && voice == of && of.turn == turn && of.proof != null && of.proof == proof && of.away == away && !asleep && (runs || away) &&
@@ -619,7 +624,7 @@ class Player(private val desk: Desk) {
         mountedState = false
         following?.cancel()
         audio.gone(); established = false
-        desk.app.stand().dropPlayer()
+        if (desk.app.live === live) desk.app.stand().dropPlayer()
         now = Now()
         return true
     }
