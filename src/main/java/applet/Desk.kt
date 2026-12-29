@@ -368,7 +368,11 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val tabs: List<Tab> get() = Tab.entries.filter { it != Tab.SHORTS || prefs.shorts }
 
     /** The menu or choice shown over everything. */
-    var sheet by mutableStateOf<Sheets?>(null)
+    var showing by mutableStateOf<Showing?>(null)
+        private set
+    var sheet: Sheets?
+        get() = showing?.sheet
+        set(next) { if (next != showing?.sheet) showing = next?.let(::Showing) }
     /**
      * The person closes the sheet. A draft in sight that this phone cannot keep stays open and says so, with a way to try
      * again and one to discard it.
@@ -376,8 +380,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun dismiss() {
         val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
         if (draft == null || draft.shut || !draft.unkept) { sheet = null; return }
-        val asked = sheet
-        scope.launch { if (draft.store() && !draft.unkept && sheet === asked) sheet = null }
+        val asked = showing
+        scope.launch { if (draft.store() && !draft.unkept && showing === asked) sheet = null }
     }
 
     fun show(next: Tab) {

@@ -145,8 +145,8 @@ class MainActivity : ComponentActivity() {
     private fun back(): Boolean {
         val desk = app.desk ?: return false
         if (app.uncover()) return true
-        // Its own window hears Back as soon as it is in front. Before anybody has seen it, Back says nothing about it.
-        desk.sheet?.let { if (app.asked === it || !desk.shows(it)) desk.sheet = null; return true }
+        // Its own window hears Back as soon as it is in front. Until it has been seen Back says nothing about it, unless it never comes.
+        desk.showing?.let { if (app.asked === it || !desk.shows(it.sheet)) desk.sheet = null; return true }
         if (desk.player.back() || desk.back()) return true
         if (desk.player.stage == Stage.MINI) { desk.player.dismiss(); return true }
         return false

@@ -199,13 +199,13 @@ internal fun Desk.asks(sheet: Sheets) = when (sheet) {
 /** The short questions, each with a way out and one answer that acts. */
 @Composable
 internal fun AskOf(desk: Desk) {
-    val asked = desk.sheet?.takeIf(desk::asks)
+    val asked = desk.showing?.takeIf { desk.asks(it.sheet) }
     // A tap beside a question, or Back, is about the one that was on the screen.
-    Ask(asked, { if (asked != null && desk.sheet === asked) desk.sheet = null }) { ask ->
+    Ask(asked, { if (asked != null && desk.showing === asked) desk.sheet = null }) { one ->
         // A question stays in sight for a moment after its answer. It cannot answer the next one, nor answer twice.
-        fun answer(act: () -> Unit) { if (desk.sheet === ask) { desk.sheet = null; act() } }
+        fun answer(act: () -> Unit) { if (desk.showing === one) { desk.sheet = null; act() } }
         fun leave() = answer { }
-        when (ask) {
+        when (val ask = one.sheet) {
             is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. ${if (desk.app.counted(ask.person)) "" else "${App.UNCOUNTED}. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { answer { desk.player.clearQueue() } }

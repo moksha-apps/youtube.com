@@ -25,6 +25,9 @@ import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.LocalFocusManager
@@ -34,9 +37,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
-import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.*
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -66,29 +69,53 @@ internal fun Modifier.inert(on: Boolean): Modifier {
 /** Whether this is going away, so that it is only a picture. */
 internal val AnimatedVisibilityScope.leaving @Composable get() = transition.targetState != EnterExitState.Visible
 
-/** Where something that opens and closes is. The last value stays on screen until it is out of sight. */
-private class Opening<T : Any> {
-    var last by mutableStateOf<T?>(null)
+/** One opening of a sheet or a question. The next one is another, also when it asks the very same. */
+class Showing(val sheet: Sheets)
+
+/** What somebody has seen of one opening. It begins anew with each, and nothing an earlier one drew counts for it. */
+private class Turn(val of: Any) {
+    /** Said by the drawing itself, since a frame that was only counted may have drawn nothing. */
+    val drawn = CompletableDeferred<Unit>()
+    var seen by mutableStateOf(false)
+}
+
+/** Where something that opens and closes is. The last one stays on screen until it is out of sight. */
+private class Opening {
+    var last by mutableStateOf<Showing?>(null)
     /** What should be open now. */
-    var wanted: T? = null
+    var wanted: Showing? = null
     val part = Animatable(0f)
     /** How fast a finger threw it, in parts a second. */
     var thrown = 0f
     /** Android has shown its window. Building that takes a while, and a movement that began before would be over unseen. */
     var there by mutableStateOf(false)
-    /** What a frame has shown so far that somebody can read it. Until then it takes no answer. */
-    var seen by mutableStateOf<Any?>(null)
-    /** Says from the drawing itself that this was on it, since a frame that was only counted may have drawn nothing. */
-    val drawn = Channel<Any>(Channel.CONFLATED)
+    var turn: Turn? = null
+    /** Still not drawn after a time in which it should have been. It takes no answer, but it can be closed. */
+    var lost by mutableStateOf<Any?>(null)
+    /** Whether a frame has shown what is open now so far that somebody can read it. Until then it takes no answer. */
+    val ready get() = turn.let { it != null && it.of === wanted && it.seen }
+    val stuck get() = !ready && wanted.let { it != null && lost === it }
+    /** Where the sheet or the question itself is. */
+    var panel: LayoutCoordinates? = null
 }
+
+/** How long an opening may take to be drawn, in milliseconds. */
+private const val DRAWN = 1_000L
 
 /** From here on, of the way in, something is plain enough to be answered. */
 private const val PLAIN = .5f
 
 @Composable
-private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: AnimationSpec<Float>): Opening<T> {
-    val state = remember { Opening<T>() }
+private fun opening(value: Showing?, enter: AnimationSpec<Float>, leave: AnimationSpec<Float>): Opening {
+    val state = remember { Opening() }
+    val app = LocalStop.current
     state.wanted = value
+    // A window that never draws may not hold anybody, so from then on Back and the room beside it close it.
+    LaunchedEffect(value) {
+        if (value == null) return@LaunchedEffect
+        delay(DRAWN)
+        if (!state.ready) { state.lost = value; app?.asked = value }
+    }
     val still = LocalReducedMotion.current
     LaunchedEffect(value != null, value, still) {
         if (value != null) {
@@ -121,8 +148,8 @@ private fun above(): androidx.compose.ui.unit.Dp {
 
 /** A window of its own, without a dim or a movement from Android. It has every touch and key from the start, also those it does not answer yet. */
 @Composable
-private fun Over(state: Opening<*>, asked: Any?, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
-    Dialog({ if (asked != null && state.seen === asked) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+private fun Over(state: Opening, asked: Any?, leave: () -> Unit, shut: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+    Dialog({ if (state.ready) leave() else if (state.stuck) shut() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.setDimAmount(0f); window?.setWindowAnimations(0)
@@ -130,43 +157,71 @@ private fun Over(state: Opening<*>, asked: Any?, leave: () -> Unit, content: @Co
             val away = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             window?.setFlags(if (asked == null) away else 0, away)
         }
-        Within(state, asked, content)
+        Within(state, asked, shut, content)
     }
 
 /** What is in that window. Only the button that stops the sound acts before [asked] has been seen. */
 @Composable
-private fun Within(state: Opening<*>, asked: Any?, content: @Composable BoxScope.() -> Unit) {
+private fun Within(state: Opening, asked: Any?, shut: () -> Unit, content: @Composable BoxScope.() -> Unit) {
     val app = LocalStop.current
+    val turn = remember(state, asked) { asked?.let(::Turn) }
+    state.turn = turn
+    val close by rememberUpdatedState(shut)
     // The first frame puts the window up and draws it, the second comes after that.
     LaunchedEffect(state) { repeat(2) { withFrameNanos { } }; state.there = true }
-    LaunchedEffect(state, asked) {
-        if (asked == null) return@LaunchedEffect
-        while (state.drawn.receive() !== asked) Unit
+    LaunchedEffect(turn) {
+        turn?.drawn?.await() ?: return@LaunchedEffect
         // It was drawn for the frame that ends now, so it is on the screen with the next.
         withFrameNanos { }
-        state.seen = asked
+        turn.seen = true
         app?.asked = asked
     }
-    DisposableEffect(state) { onDispose { state.there = false; if (app?.asked === state.seen) app?.asked = null; state.seen = null } }
+    DisposableEffect(turn) { onDispose { if (app?.asked === asked) app?.asked = null } }
+    DisposableEffect(state) { onDispose { state.there = false; state.turn = null } }
     Box(Modifier.fillMaxSize().inert(asked == null)) {
-        val ready = asked == null || state.seen === asked
-        Box(Modifier.fillMaxSize().drawBehind { if (asked != null && state.part.value >= PLAIN) state.drawn.trySend(asked) }
-            .pointerInput(state) { touches({ state.seen != null && state.seen === state.wanted }, app?.touch) }
-            .onPreviewKeyEvent { state.seen !== state.wanted }
-            .then(if (ready) Modifier else Modifier.clearAndSetSemantics { })) { content() }
+        val keys = remember { HashMap<Key, Any>() }
+        Box(Modifier.fillMaxSize().drawBehind { if (state.part.value >= PLAIN) turn?.drawn?.complete(Unit) }
+            .pointerInput(state) { touches(state, app?.touch) { close() } }
+            .onPreviewKeyEvent { state.refuses(it, keys) }
+            .then(if (turn == null || turn.seen) Modifier else Modifier.clearAndSetSemantics { if (state.stuck) { contentDescription = "Close"; onClick { close(); true } } })) { content() }
         // The page below cannot be reached from here, so what stops its sound is here too.
         app?.sounding?.let { player -> CompositionLocalProvider(LocalGrip provides Grip.FREE) { StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) } }
     }
 }
 
-/** Passes on the touches that begin while [open]. One that began before that, or on what was there before, does nothing until every finger is up. */
-private suspend fun PointerInputScope.touches(open: () -> Boolean, touch: Touch?) = awaitPointerEventScope {
-    var refused = false
+/** Whether a key does nothing. One that went down before this opening was seen stays without effect until it is up. Back is for the window. */
+private fun Opening.refuses(event: KeyEvent, held: HashMap<Key, Any>): Boolean {
+    if (event.key == Key.Back) return false
+    val turn = turn.takeIf { ready }
+    if (event.type == KeyEventType.KeyDown && event.nativeKeyEvent.repeatCount == 0) if (turn == null) held -= event.key else held[event.key] = turn
+    val known = held[event.key]
+    if (event.type == KeyEventType.KeyUp) held -= event.key
+    return turn == null || event.type != KeyEventType.Unknown && known !== turn
+}
+
+/**
+ * Passes on the touches that begin once an opening was seen, for as long as it is that one. Any other does nothing until
+ * every finger is up. When an opening was never drawn, a tap beside it still closes it.
+ */
+private suspend fun PointerInputScope.touches(state: Opening, touch: Touch?, close: () -> Unit) = awaitPointerEventScope {
+    var turn: Turn? = null
+    var beside: Any? = null
+    var from = Offset.Zero
     while (true) {
         val all = awaitPointerEvent(PointerEventPass.Initial).changes
-        if (all.all { it.changedToDownIgnoreConsumed() }) { refused = !open(); touch?.began() }
-        if (refused) all.forEach { it.consume() }
-        if (all.none { it.pressed }) { awaitPointerEvent(PointerEventPass.Final); touch?.ended() }
+        if (all.all { it.changedToDownIgnoreConsumed() }) {
+            touch?.began()
+            turn = state.turn.takeIf { state.ready }
+            from = all.first().position
+            beside = state.wanted.takeIf { state.stuck && all.size == 1 && state.panel?.takeIf { it.isAttached }?.boundsInRoot()?.contains(from) != true }
+        }
+        if (turn == null || turn !== state.turn || !state.ready) all.forEach { it.consume() }
+        if (all.size > 1 || (all.first().position - from).getDistance() > viewConfiguration.touchSlop) beside = null
+        if (all.none { it.pressed }) {
+            awaitPointerEvent(PointerEventPass.Final); touch?.ended()
+            if (beside != null && beside === state.wanted && state.stuck) close()
+            beside = null
+        }
     }
 }
 
@@ -195,14 +250,14 @@ private class Hand {
 
 /** A sheet from the bottom edge. It follows the finger, also when its content is already at the top. */
 @Composable
-fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
+fun Sheet(value: Showing?, shut: () -> Unit, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(Sheets) -> Unit) {
     val state = opening(value, Motion.sheet(), Motion.sheetOut())
     val open = state.part
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
     val leave by rememberUpdatedState(back)
     val wanted by rememberUpdatedState(value)
-    Over(state, value, { leave() }) {
+    Over(state, value, { leave() }, shut) {
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val hand = remember { Hand() }
@@ -253,7 +308,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
         Scrim({ open.value }) { dismiss() }
         val shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
         Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = above()).widthIn(max = 560.dp).fillMaxWidth()
-            .onSizeChanged { height = it.height }
+            .onSizeChanged { height = it.height }.onPlaced { state.panel = it }
             .graphicsLayer { translationY = (1f - open.value) * size.height }
             .clip(shape).background(colors.edge).padding(top = 1.dp).clip(shape).background(card)
             .pointerInput(Unit) { hand.watch(this) }
@@ -261,7 +316,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
             .draggable(rememberDraggableState(::drag), Orientation.Vertical, onDragStopped = { release(it) })
             .navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
             Spacer(Modifier.align(Alignment.CenterHorizontally).padding(top = 9.dp, bottom = 5.dp).size(36.dp, 4.dp).background(if (colors.dark) colors.edge else Night.muted, CircleShape))
-            Column(Modifier.weight(1f, false).heightIn(max = 760.dp).nestedScroll(pulling).animateContentSize(Motion.quick()).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { content(shown) }
+            Column(Modifier.weight(1f, false).heightIn(max = 760.dp).nestedScroll(pulling).animateContentSize(Motion.quick()).verticalScroll(rememberScrollState()).padding(bottom = 18.dp)) { key(shown) { content(shown.sheet) } }
         }
         over()
     }
@@ -278,17 +333,17 @@ fun SheetTitle(title: String, detail: String = "") = Column(Modifier.fillMaxWidt
 
 /** A question in the middle of the window, for what cannot be taken back. */
 @Composable
-fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
+fun Ask(value: Showing?, close: () -> Unit, content: @Composable ColumnScope.(Showing) -> Unit) {
     val state = opening(value, Motion.quick(), Motion.quickOut())
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
-    Over(state, value, { dismiss() }) {
+    Over(state, value, { dismiss() }, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
-        Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = above()).widthIn(max = 420.dp).fillMaxWidth()
+        Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = above()).widthIn(max = 420.dp).fillMaxWidth().onPlaced { state.panel = it }
             .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .96f + part * .04f; scaleY = scaleX }
             .shadow(12.dp, RoundedCornerShape(4.dp)).background(card, RoundedCornerShape(4.dp)).border(1.dp, colors.edge, RoundedCornerShape(4.dp))
             .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
-            .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp).semantics { paneTitle = "Question" }) { content(shown) }
+            .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp).semantics { paneTitle = "Question" }) { key(shown) { content(shown) } }
     }
 }
 

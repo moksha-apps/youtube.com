@@ -21,9 +21,9 @@ internal val LocalGrip = staticCompositionLocalOf { Grip.FREE }
 
 /** What the finger on the glass, or a key that is held, found when it came down. A screen reader's press has neither. */
 class Touch(private val app: App) {
-    private class Found(val desk: Desk?, val place: Place?, val sheet: Sheets?, val main: Held?, val video: String?, val playing: Held?)
+    private class Found(val desk: Desk?, val place: Place?, val showing: Showing?, val main: Held?, val video: String?, val playing: Held?)
     private var found: Found? = null
-    private fun look() = app.desk.let { Found(it, it?.place, it?.sheet, it?.live?.main?.now, it?.player?.id, it?.live?.playing?.now) }
+    private fun look() = app.desk.let { Found(it, it?.place, it?.showing, it?.live?.main?.now, it?.player?.id, it?.live?.playing?.now) }
 
     fun began() { found = look() }
     fun ended() { found = null }
@@ -34,7 +34,7 @@ class Touch(private val app: App) {
         if (grip == Grip.FREE) return true
         val now = look()
         fun kept(was: Held?, now: Held?) = was == null || was == now
-        return was.desk === now.desk && was.place === now.place && was.sheet === now.sheet && kept(was.main, now.main) &&
+        return was.desk === now.desk && was.place === now.place && was.showing === now.showing && kept(was.main, now.main) &&
             (grip == Grip.PAGE || was.video == now.video && kept(was.playing, now.playing))
     }
 }
