@@ -245,7 +245,10 @@ function persist() {
   if (wanted && wanted.moves < 3 && Date.now() - wanted.movedAt > 10_000 && (!opened(wanted.path, wanted.id) || snapshot().state === 'opening')) move();
 }
 
-/** With Autoplay on, the website counts down to its own next video. The app asks that itself, so only this one countdown is cancelled. */
+/**
+ * With Autoplay on, the website counts down to its own next video. The app asks that itself, so only this one countdown
+ * is cancelled. In another language the button is not found, and the app decides about the video once the website has moved.
+ */
 function hold() {
   if (dressed) [...document.querySelectorAll<HTMLElement>('player-endscreen button')].find(one => /^cancel$/i.test((one.textContent ?? '').trim()))?.click();
 }
@@ -357,6 +360,8 @@ const withPlayer = (work: (player: Json, args: any) => void): Control => args =>
 const press = (label: string) => {
   want(null);
   const button = () => document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
+  // The website names these buttons in its own language. Which is which is not guessed.
+  if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
   if (!button() || button()!.disabled) return { done: false };
   quiet(false);

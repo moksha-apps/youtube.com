@@ -3,7 +3,7 @@ import { lists, suggested, took } from './browse.ts';
 import { chatControls, startChat } from './chat.ts';
 import { commandControls, commands } from './commands.ts';
 import { settle, writeEvidence } from './evidence.ts';
-import { account, GUEST, inEnglish, ORIGIN, ownerId, tidyAddress } from './identity.ts';
+import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
 import { listen } from './network.ts';
 import { playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
@@ -31,7 +31,6 @@ function start(page: PageRuntime) {
   if (startChat(page.location)) return;
   if (page.location.origin !== ORIGIN) return;
   quiet();
-  tidyAddress();
   connect(page, onScreen);
   listen(answer => {
     if (!answer.owner || answer.owner !== ownerId()) return;
@@ -45,7 +44,6 @@ function start(page: PageRuntime) {
   let phase = '';
   const look = () => {
     const owner = ownerId();
-    if (owner !== null && !inEnglish()) return false;
     const next = owner === null ? 'pending' : owner === GUEST ? 'guest' : 'ready';
     if (next !== phase) page.feed('session').set({ phase: phase = next });
     if (owner !== null) info('me', { owner: account() });
