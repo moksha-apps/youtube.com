@@ -38,6 +38,9 @@ enum class Part(val title: String) {
         var query by mutableStateOf("")
         /** Whether the field to search this list is open. */
         var finding by mutableStateOf(false)
+            private set
+        val wish = Wish(false)
+        fun find() { finding = true; wish.ask() }
         /** Whether videos that can no longer be played stay out of the list. */
         var tidy by mutableStateOf(false)
         /** What the bar says under the title. */
@@ -54,6 +57,7 @@ enum class Part(val title: String) {
     class Search(val start: String = "", val channel: String = "") : Place() {
         var text by mutableStateOf(start)
         var spoken by mutableStateOf<String?>(null)
+        val wish = Wish()
     }
     class Arrange(videos: List<Video>) : Place() {
         // Each occurrence has its own row key, even when the video is repeated.
@@ -593,7 +597,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class PersonMenu(val person: Person) : Sheets
     data object Sleep : Sheets
     data class CommentOptions(val video: String, val comment: Comment) : Sheets
-    data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets
+    data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets { val wish = Wish() }
     data object Talk : Sheets
     /** What the live chat shows. */
     data object Chat : Sheets

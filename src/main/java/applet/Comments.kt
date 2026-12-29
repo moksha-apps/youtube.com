@@ -232,11 +232,9 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = roomy(1))
     }
     Column(Modifier.padding(horizontal = Gutter)) {
-        val focus = remember { FocusRequester() }
-        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
-            Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", enabled = !it.going, lines = 9, high = 88.dp)
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going, lines = 9, high = 88.dp)
         Label(if (failed) "This phone could not save the draft. It stays here until it is saved or you discard it." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
             Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {

@@ -21,10 +21,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.*
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
@@ -34,6 +39,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 
 // Buttons, choices and fields.
 
@@ -157,6 +164,34 @@ fun CheckMark(on: Boolean, modifier: Modifier = Modifier) {
     Box(modifier.size(22.dp).background(fill, Corner).border(1.5.dp, if (on) accent else if (colors.brand) Color(0xFFA47F70) else muted, Corner), Alignment.Center) {
         if (on) Icon(Glyph.CHECK, color = onAccent, size = 16.dp)
     }
+}
+
+/**
+ * That the person wants to write in a field, as asked by a press. It is met once. It lives with the page or sheet and not
+ * with what is drawn, so a field that is drawn again, or an account that is proven again, does not take the focus back.
+ */
+@Stable
+class Wish(open: Boolean = true) {
+    internal var open by mutableStateOf(open)
+    fun ask() { open = true }
+}
+
+/** Gives the field the focus once [wish] is there, its window is in front and it can be written in. The keyboard comes only to a field that has the focus. */
+@Composable
+fun Modifier.wished(wish: Wish, ready: Boolean): Modifier {
+    val focus = remember { FocusRequester() }
+    val window = LocalWindowInfo.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    var has by remember { mutableStateOf(false) }
+    LaunchedEffect(wish, wish.open, ready) {
+        if (!wish.open || !ready) return@LaunchedEffect
+        snapshotFlow { window.isWindowFocused }.first { it }
+        // A page that is still coming in may refuse it for some frames.
+        withTimeoutOrNull(1_000) { while (!has) { withFrameNanos { }; runCatching { focus.requestFocus() }; withFrameNanos { } } }
+        if (has) keyboard?.show()
+        wish.open = false
+    }
+    return focusRequester(focus).onFocusChanged { has = it.isFocused }
 }
 
 /** A line to write in. [trail] sits at its end, such as a button that empties it. */

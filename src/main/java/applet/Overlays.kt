@@ -155,6 +155,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val hand = remember { Hand() }
+        val still by rememberUpdatedState(LocalReducedMotion.current)
         // One finger moves one sheet. A sheet that takes its place meanwhile is not moved and not closed by it.
         fun drag(by: Float) {
             if (height <= 0 || wanted == null) return
@@ -179,7 +180,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
                 if (wanted == null) return
                 state.thrown = 0f
             }
-            open.animateTo(1f, Motion.settle(), if (hand.cancelled) 0f else -speed / height.coerceAtLeast(1))
+            if (still) open.snapTo(1f) else open.animateTo(1f, Motion.settle(), if (hand.cancelled) 0f else -speed / height.coerceAtLeast(1))
         }
         val pulling = remember { object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {

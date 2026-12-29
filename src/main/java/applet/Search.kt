@@ -32,7 +32,6 @@ internal fun searchPath(asked: String, channel: String = "", sift: Sift = Sift()
 @Composable
 fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
     val frame = LocalFrame.current
-    val focus = remember { FocusRequester() }
     val manager = LocalFocusManager.current
     var field by remember(place) { mutableStateOf(TextFieldValue(place.text, TextRange(place.text.length))) }
     fun go(text: String) {
@@ -48,8 +47,8 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
             place.text = it
             field = TextFieldValue(it, TextRange(it.length))
             place.spoken = null
+            place.wish.ask()
         }
-        focus.requestFocus()
     }
     val proven = desk.proven
     val hint = if (place.channel.isEmpty()) "Search YouTube" else "Search this channel"
@@ -63,10 +62,10 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 Box(Modifier.weight(1f).padding(start = 10.dp)) {
                     if (field.text.isEmpty()) Label(hint, color = muted)
                     // The words stay for when the account is proven again. Until then nobody can read or change them.
-                    Veil(!proven && field.text.isNotEmpty()) { BasicTextField(field, { if (desk.proven) { field = it; place.text = it.text } }, Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, readOnly = !proven, singleLine = true,
+                    Veil(!proven && field.text.isNotEmpty()) { BasicTextField(field, { if (desk.proven) { field = it; place.text = it.text } }, Modifier.fillMaxWidth().wished(place.wish, proven).onFocusChanged { focused = it.isFocused }.semantics { contentDescription = hint }, readOnly = !proven, singleLine = true,
                         textStyle = TextStyle(color = ink, fontSize = 15.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent), keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search, autoCorrectEnabled = false), keyboardActions = KeyboardActions { if (desk.proven) go(field.text) }) }
                 }
-                if (proven && field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; focus.requestFocus() }
+                if (proven && field.text.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { field = TextFieldValue(""); place.text = ""; place.wish.ask() }
             }
             if (field.text.isEmpty()) IconButton(Glyph.MIC, "Voice search") { (desk.app.activity as MainActivity).listen(place) }
         }

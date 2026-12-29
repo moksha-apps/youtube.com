@@ -12,8 +12,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -143,7 +141,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
             }
             place.searchable -> {
                 if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }
-                if (!bare) IconButton(Glyph.SEARCH, "Search this list") { place.finding = true }
+                if (!bare) IconButton(Glyph.SEARCH, "Search this list") { place.find() }
                 if (desk.proven && listing?.optBoolean("editable") == true && !place.kept) IconButton(Glyph.EDIT, "Edit playlist") { desk.app.website(place.path, "Edit playlist") }
                 if (listing != null) IconButton(Glyph.MORE, "Playlist options") { desk.sheet = Sheets.PlaylistMenu(listing, place) }
                 if (place.path == "/feed/playlists" && !desk.live.guest) IconButton(Glyph.ADD, "New playlist") { desk.visit(Destination.PLAYLIST) }
@@ -163,12 +161,10 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
 /** Takes the place of the title while a list is searched. It looks only through what the phone has of the list. */
 @Composable
 private fun FindBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
-    val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(start = 4.dp, end = Gutter), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.BACK, "Close the search") { place.unfind() }
-        Veil(!desk.proven, Modifier.weight(1f)) { Field(place.query, { if (desk.proven) place.query = it }, if (place.path == "/feed/history") "Search watch history" else "Find in this list", Modifier.fillMaxWidth().padding(vertical = 6.dp).focusRequester(focus), icon = Glyph.SEARCH, high = 44.dp) {
-            if (place.query.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { place.query = ""; focus.requestFocus() }
+        Veil(!desk.proven, Modifier.weight(1f)) { Field(place.query, { if (desk.proven) place.query = it }, if (place.path == "/feed/history") "Search watch history" else "Find in this list", Modifier.fillMaxWidth().padding(vertical = 6.dp).wished(place.wish, desk.proven), icon = Glyph.SEARCH, high = 44.dp) {
+            if (place.query.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { place.query = ""; place.wish.ask() }
         } }
     }
     Divider()
