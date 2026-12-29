@@ -189,13 +189,15 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     var saverPreviews by flag("saverPreviews", true)
     var saverAsks by flag("saverAsks", false)
     var rate by word("rate", "1")
-    /** The searches are there but could not be opened. New ones then last until the applet closes, and do not replace those. */
-    private var unread = false
-    var searches by mutableStateOf(recentQueries(runCatching { vault.unlock(store.getString("past", null)) }.onFailure { unread = true }.getOrNull().orEmpty().split('\n')))
+    private val kept: String? = store.getString("past", null).let { kept -> if (kept.isNullOrEmpty()) "" else runCatching { vault.unlock(kept) }.getOrNull()?.takeIf(String::isNotBlank) }
+    /** The searches are there but could not be opened. New ones then last until the applet closes. Only clearing them all replaces those. */
+    var unread by mutableStateOf(kept == null)
         private set
-    private fun past(now: List<String>) {
+    var searches by mutableStateOf(recentQueries(kept.orEmpty().split('\n')))
+        private set
+    private fun past(now: List<String>, all: Boolean = false) {
         searches = now
-        if (unread && now.isNotEmpty()) return
+        if (unread && !all) return
         runCatching { if (now.isEmpty()) "" else vault.lock(now.joinToString("\n")) }.onSuccess { store.edit().putString("past", it).apply(); unread = false }
     }
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
@@ -213,7 +215,8 @@ class Prefs(private val store: SharedPreferences, private val vault: Vault) {
     }.getOrDefault(false) }
 
     fun searched(text: String) = past(recentQueries(listOf(text) + searches))
-    fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text })
+    /** Null clears them all, also those that could not be opened. */
+    fun unsearched(text: String?) = past(if (text == null) emptyList() else searches.filter { it != text }, text == null)
     /**
      * The one write about each [effect] that was sent and is not settled yet, whichever button sent it. It is on disk
      * before the press, so that a restart cannot lose it. False when the disk did not take it, or another one waits there.
@@ -310,9 +313,11 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
      */
     fun dismiss() {
         val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
-        if (draft == null || draft.shut || draft.text.isEmpty() || !draft.unkept) { sheet = null; return }
+        if (draft == null || draft.shut || !draft.unkept) { sheet = null; return }
         val asked = sheet
-        scope.launch { if (draft.store() && sheet === asked) sheet = null }
+        // Whoever has read that already may leave. The text is still here then, and saving it is tried again.
+        val read = draft.failed
+        scope.launch { if ((draft.store() || read) && sheet === asked) sheet = null }
     }
 
     fun show(next: Tab) {

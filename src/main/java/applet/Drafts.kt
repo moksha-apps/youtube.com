@@ -50,11 +50,13 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             !shut
         }
 
-        /** The person gives it up. False when the disk still has an older text of it. */
+        /** The person gives it up. False when the phone could not delete it, and then the text stays in sight. */
         suspend fun discard(): Boolean {
             waiting?.cancel()
-            text = ""
-            return writing.withLock { (!over && prefs.saveDraft(key, "")).also { if (it) kept = ""; failed = !it } }
+            return writing.withLock {
+                val given = text
+                (!over && prefs.saveDraft(key, "")).also { if (it) { kept = ""; if (text == given) text = "" }; failed = !it }
+            }
         }
     }
 }

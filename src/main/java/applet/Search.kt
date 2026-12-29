@@ -76,11 +76,14 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         LaunchedEffect(typed, proven) { if (typed.isNotEmpty() && proven) { delay(120); if (desk.proven) desk.feeds.tell("suggest", args("text" to typed)) } }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
-            if (past.isNotEmpty() && field.text.isBlank()) item("recent-header") {
+            if ((past.isNotEmpty() || desk.prefs.unread) && field.text.isBlank()) item("recent-header") {
                 Veil(!desk.proven) { Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp, top = 6.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                     Label("RECENT", Modifier.weight(1f).semantics { heading() }, 11, colors.error, FontWeight.Medium, family = Mono, spacing = 1.sp)
                     Action("Clear all", tone = Tone.PLAIN) { desk.sheet = Sheets.ClearSearches }
                 } }
+            }
+            if (desk.prefs.unread && field.text.isBlank()) item("recent-unread") {
+                Veil(!desk.proven) { Label("Your earlier searches could not be opened. They stay on this phone, and new ones are not saved. “Clear all” deletes them and starts anew.", Modifier.padding(horizontal = Gutter, vertical = 8.dp), 13, muted) }
             }
             itemsIndexed(past, { _, it -> "recent $it" }) { i, one ->
                 Veil(!desk.proven) { Column {

@@ -245,7 +245,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }
             IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
-            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty()) { discard = true }
+            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty() || failed) { discard = true }
             Spacer(Modifier.weight(1f))
             Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank(), action = ::post)
         }
