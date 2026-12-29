@@ -357,9 +357,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
         if (draft == null || draft.shut || !draft.unkept) { sheet = null; return }
         val asked = sheet
-        // Whoever has read that already may leave. The text is still here then, and saving it is tried again.
-        val read = draft.failed
-        scope.launch { if ((draft.store() || read) && sheet === asked) sheet = null }
+        scope.launch { if (draft.store() && sheet === asked) sheet = null }
     }
 
     fun show(next: Tab) {

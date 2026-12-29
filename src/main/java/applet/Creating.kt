@@ -24,7 +24,6 @@ import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
 import kotlinx.coroutines.launch
-import org.json.JSONObject
 
 private const val TITLE_MAX = 100
 private const val WORDS_MAX = 5_000
@@ -40,7 +39,7 @@ private val REMIXES = listOf("Video and audio", "Audio only", "Off")
 /** What the person prepares for YouTube. It is one draft of this account, encrypted like the drafts of comments. Nothing here sends it. */
 @Stable
 internal class Making(private val draft: Drafts.Draft) {
-    private val fields by derivedStateOf { if (draft.text.isEmpty()) JSONObject() else runCatching { JSONObject(draft.text) }.getOrNull() }
+    private val fields get() = draft.fields
     /** The draft is there but does not open. It is left as it is until the person discards it. */
     val shut get() = draft.shut || fields == null
     val ready get() = draft.ready
@@ -48,13 +47,10 @@ internal class Making(private val draft: Drafts.Draft) {
     val failed get() = draft.failed
     val unkept get() = draft.unkept
     val any get() = shut || draft.text.isNotEmpty()
-    operator fun get(name: String): String = fields?.optString(name).orEmpty()
+    operator fun get(name: String): String = (fields?.get(name) as? String).orEmpty()
     operator fun set(name: String, value: String) {
         val now = fields?.takeIf { !shut } ?: return
-        val next = JSONObject()
-        for (one in now.keys()) next.put(one, now.get(one))
-        if (value.isEmpty()) next.remove(name) else next.put(name, value)
-        draft.write(if (next.length() == 0) "" else next.toString())
+        draft.write(textOf(if (value.isEmpty()) now - name else now + (name to value)))
     }
     fun save() = draft.save()
     /** Reads it once more. What is on the disk stays as it is, whether it opens now or not. */

@@ -1,12 +1,25 @@
 package applet
 
+import android.util.JsonReader
+import android.util.JsonToken
+import android.util.JsonWriter
 import androidx.compose.runtime.*
+import java.io.StringWriter
+import java.math.BigDecimal
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** The comments and replies one account is writing, each for its own video. They outlive the sheet they are written in. */
 class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
+    private companion object {
+        /** What is written here is saved even while the applet's window is going away. */
+        val saving = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+        /** One at a time, so that a window opened anew reads what the last one was still saving. */
+        val writing = Mutex()
+        /** The first change is saved at once. Those that follow wait this long for each other. */
+        const val TOGETHER = 300L
+    }
     private val open = HashMap<String, Draft>()
     private var over = false
     fun of(video: String, parent: String): Draft = draftKey(video, parent).let { key -> open.getOrPut(key) { Draft(key) } }
@@ -36,8 +49,9 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
         var failed by mutableStateOf(false)
             private set
         val unkept get() = text != kept.orEmpty()
-        private val writing = Mutex()
-        private var waiting: Job? = null
+        /** The text as named fields. Null when it is not wholly that, see [fieldsOf]. */
+        internal val fields by derivedStateOf { fieldsOf(text) }
+        private var busy: Job? = null
 
         init { scope.launch { read() } }
 
@@ -52,13 +66,12 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
         fun write(next: String) {
             if (!ready || shut || going) return
             text = next
-            waiting?.cancel()
-            waiting = scope.launch { delay(350); scope.launch { store() } }
+            if (busy?.isActive != true) busy = saving.launch { while (unkept && !going && store()) delay(TOGETHER) }
         }
-        fun save() { if (unkept && !shut) scope.launch { store() } }
+        fun save() { if (unkept && !shut) saving.launch { store() } }
 
-        /** True once the disk has everything that is written. */
-        suspend fun store(): Boolean = writing.withLock {
+        /** True once the disk has everything that is written. Whoever asks may go away meanwhile, and it is saved all the same. */
+        suspend fun store(): Boolean = saving.async { writing.withLock {
             while (text != kept && !shut) {
                 val next = text
                 if (over || !prefs.saveDraft(key, next)) { failed = true; return@withLock false }
@@ -66,16 +79,61 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             }
             failed = shut
             !shut
-        }
+        } }.await()
 
         /** The person gives it up. False when the phone could not delete it, and then the text stays in sight. */
         suspend fun discard(): Boolean {
             if (going) return false
             going = true
-            waiting?.cancel()
             return try {
                 writing.withLock { (!over && prefs.saveDraft(key, "")).also { if (it) { kept = ""; text = "" }; failed = !it } }
             } finally { going = false }
         }
     }
 }
+
+/**
+ * Reads a draft that has fields. Null when any of it is not understood: something after its end, a name used twice, or a
+ * field of ours ([FIELDS]) that is no text. Such a draft must not be edited, because saving it would drop that part.
+ */
+internal fun fieldsOf(text: String): Map<String, Any?>? {
+    if (text.isEmpty()) return emptyMap()
+    return runCatching { JsonReader(text.reader()).use { from ->
+        @Suppress("UNCHECKED_CAST") val all = part(from, 0) as? Map<String, Any?>
+        all?.takeIf { from.peek() == JsonToken.END_DOCUMENT && FIELDS.none { name -> name in it && it[name] !is String } }
+    } }.getOrNull()
+}
+
+/** Numbers keep every digit, since a field this version does not know is written back as it was. */
+private fun part(from: JsonReader, depth: Int): Any? {
+    require(depth < 20)
+    return when (from.peek()) {
+        JsonToken.BEGIN_OBJECT -> LinkedHashMap<String, Any?>().also {
+            from.beginObject()
+            while (from.hasNext()) { val name = from.nextName(); require(name !in it); it[name] = part(from, depth + 1) }
+            from.endObject()
+        }
+        JsonToken.BEGIN_ARRAY -> ArrayList<Any?>().also { from.beginArray(); while (from.hasNext()) it += part(from, depth + 1); from.endArray() }
+        JsonToken.STRING -> from.nextString()
+        JsonToken.NUMBER -> BigDecimal(from.nextString())
+        JsonToken.BOOLEAN -> from.nextBoolean()
+        JsonToken.NULL -> { from.nextNull(); null }
+        else -> error("no value")
+    }
+}
+
+internal fun textOf(fields: Map<String, Any?>): String = if (fields.isEmpty()) "" else StringWriter().also { out -> JsonWriter(out).use { put(it, fields) } }.toString()
+
+private fun put(to: JsonWriter, value: Any?) {
+    when (value) {
+        is Map<*, *> -> { to.beginObject(); for ((name, one) in value) { to.name(name as String); put(to, one) }; to.endObject() }
+        is List<*> -> { to.beginArray(); for (one in value) put(to, one); to.endArray() }
+        is Number -> to.value(value)
+        is Boolean -> to.value(value)
+        is String -> to.value(value)
+        else -> to.nullValue()
+    }
+}
+
+/** Every field [Making] writes. All of them are text. */
+private val FIELDS = listOf("title", "words", "children", "adults", "altered", "comments", "remix", "location", "tags", "language", "licence", "kind", "right", "choices", "seen", "day") + (1..5).map { "choice$it" }
