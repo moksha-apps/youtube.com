@@ -678,7 +678,7 @@ export const playerControls = {
   /** Ends the press `request` and every one before it. With `waits` the app only waits for a proof, and asks for the same
    *  press again. It is done once nothing plays. A command that a later one has overtaken stops nothing. */
   pause: args => {
-    if (args?.order !== undefined && !due(args.order)) return { done: false, late: true };
+    if (args?.order !== undefined && !due(args.order)) return { done: false };
     revoke(args?.waits === true);
     if (args?.waits !== true) finish(named(args?.request));
     const silent = silence(true);
@@ -710,23 +710,36 @@ export const playerControls = {
   rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
   quality: withPlayer((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
-  captions: withPlayer((player, { id, into }) => {
-    const video = current(), owner = ownerId();
-    const mine = ++captioned;
+  /** Shows one caption track of [video], in its own words or translated. It is done once the player itself names that track and language. */
+  captions: async ({ video: asked, owner, id, into }: { video?: string; owner?: string; id: string; into?: string }) => {
+    const player = site(), turn = ++captioned;
+    // Only for the same person, video and player, and only the last choice.
+    const still = () => turn === captioned && !!player && site() === player && isVideo(asked) && current() === asked
+      && ask(() => player.getVideoData()?.video_id, '') === asked && mine(owner);
+    const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    if (!still()) return { done: false };
+    const track = id ? captions().find(one => one.vssId === id) : undefined;
     const language = into ? languages().find(one => one.languageCode === into) : undefined;
-    if (into && !language) return;
+    if (id && !track || into && (!language || track?.isTranslatable !== true)) return { done: false };
     if (id) player.loadModule('captions');
     // The website's caption part needs a moment to load, and has its own list.
-    const set = (left: number) => {
-      // Only for the same person, video and player, and only the last choice.
-      if (mine !== captioned || current() !== video || ownerId() !== owner || site() !== player) return;
+    for (let left = 20; ; left--) {
       const found = id && (ask(() => player.getOption('captions', 'tracklist', { includeAsr: true }), []) as Json[]).find(one => one.vss_id === id);
       const translation = language && { translationLanguage: { languageCode: language.languageCode, languageName: text(language.languageName) } };
-      if (found || !id) player.setOption('captions', 'track', found ? { ...found, ...translation } : {});
-      else if (left) setTimeout(set, 250, left - 1);
-    };
-    set(20);
-  }),
+      if (found || !id) { player.setOption('captions', 'track', found ? { ...found, ...translation } : {}); break; }
+      if (!left) return { done: false };
+      await pause(250);
+      if (!still()) return { done: false };
+    }
+    for (let left = 10; left; left--) {
+      const shown: Json = ask(() => player.getOption('captions', 'track'), {});
+      if ((shown.vss_id ?? '') === id && (shown.translationLanguage?.languageCode ?? '') === (into ?? '')) { setTimeout(report, 0); return done; }
+      await pause(200);
+      if (!still()) return { done: false };
+    }
+    setTimeout(report, 0);
+    return { done: false };
+  },
   audioTrack: ({ id, track }: { id: string; track: string }) => {
     const player = site();
     if (!isPlayer() || !player || !id || id !== current() || ask(() => player.getVideoData()?.video_id, '') !== id) return { done: false };
@@ -751,7 +764,7 @@ export const playerControls = {
   previousShort: (asked: Asked) => press('Previous video', asked ?? {}),
   /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
   leave: args => {
-    if (args?.order !== undefined && !due(args.order)) return { done: false, late: true };
+    if (args?.order !== undefined && !due(args.order)) return { done: false };
     revoke();
     finish(named(args?.request));
     silence(true);
