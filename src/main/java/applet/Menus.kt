@@ -176,16 +176,18 @@ internal fun Desk.asks(sheet: Sheets) = when (sheet) {
 /** The short questions, each with a way out and one answer that acts. */
 @Composable
 internal fun AskOf(desk: Desk) {
-    fun leave() { desk.sheet = null }
-    Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
+    Ask(desk.sheet?.takeIf(desk::asks), { if (desk.sheet?.let(desk::asks) == true) desk.sheet = null }) { ask ->
+        // A question stays in sight for a moment after its answer. It cannot answer the next one, nor answer twice.
+        fun answer(act: () -> Unit) { if (desk.sheet === ask) { desk.sheet = null; act() } }
+        fun leave() = answer { }
         when (ask) {
-            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
-            Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
-            Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
-            Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { leave(); desk.app.leavePrivate() }
-            is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi, and pages already use some mobile data. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { leave(); ask.play() }
-            Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
-            Sheets.Bedtime -> Question("Time for bed?", "It's past the bedtime you set. Playback is paused.", "Settings", { leave(); desk.settings(Part.TIME) }, "Keep watching") { leave(); desk.player.play() }
+            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
+            Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { answer { desk.player.editQueue { clear() } } }
+            Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { answer { desk.prefs.unsearched(null) } }
+            Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { answer { desk.app.leavePrivate() } }
+            is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi, and pages already use some mobile data. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { ask.play() }
+            Sheets.Break -> Question("Time for a break?", "You've been watching for ${desk.prefs.breakMinutes} minutes.", "Settings", { answer { desk.settings(Part.TIME) } }, "Keep watching") { answer { desk.player.play() } }
+            Sheets.Bedtime -> Question("Time for bed?", "It's past the bedtime you set. Playback is paused.", "Settings", { answer { desk.settings(Part.TIME) } }, "Keep watching") { answer { desk.player.play() } }
             else -> Unit
         }
     }

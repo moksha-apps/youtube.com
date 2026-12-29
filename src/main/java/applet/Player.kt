@@ -662,7 +662,7 @@ class Player(private val desk: Desk) {
      * no leaves all of them as they are. A yes runs [go] and holds until the applet closes. [next] may be playing already.
      * The question is about this account as it was proven then, this page, this window, this open video and what [still]
      * says of the other one. When any of them changes, it goes away unanswered and gives no permission. [no] runs whenever
-     * it ends without a yes, and hears whether the person said so.
+     * it ends without a yes, and hears whether the person said so. A yes counts only while this very question is open.
      */
     internal fun consent(next: String = "", still: () -> Boolean = { true }, no: (Boolean) -> Unit = {}, go: () -> Unit) {
         if (next.isNotEmpty() && next == id || !asks) return go()
@@ -673,13 +673,16 @@ class Player(private val desk: Desk) {
         val page = live.playing.now?.turn
         fun window() = listOf(stage, picture, away, live.website, desk.app.foreground)
         val window = window()
-        // The page that plays may prove itself for the first time meanwhile, but not once more.
-        fun proven() = live.guest || desk.proven && live.main.now?.turn == main &&
-            (live.playing.now?.turn == page || page == null && live.playing.now?.owner == desk.owner)
+        // The page that plays may prove itself for the first time meanwhile, but not once more. While it has proven nothing, the start waits until it has.
+        fun proven() = live.guest || desk.proven && main != null && live.main.now?.turn == main &&
+            live.playing.now.let { if (page == null) it == null || it.owner == desk.owner else it?.turn == page }
         fun holds() = desk.app.desk === desk && !asleep && id == from && desk.place == place && window() == window && proven() && still()
         var over = false
         var said = false
-        val ask = Sheets.Mobile { if (!over && holds()) { over = true; said = true; mobileAllowed = true; go() } }
+        lateinit var ask: Sheets.Mobile
+        ask = Sheets.Mobile {
+            if (!over && desk.sheet === ask && holds()) { over = true; said = true; mobileAllowed = true; desk.sheet = null; go() }
+        }
         desk.sheet = ask
         desk.scope.launch {
             snapshotFlow { desk.sheet === ask && holds() }.first { !it }
