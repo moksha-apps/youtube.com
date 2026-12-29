@@ -127,11 +127,13 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val listing = head?.takeIf { it.optString("kind") == "playlist" }
     val bare = listing != null && desk.feeds.list(place.path).let { it.known && it.rows.isEmpty() }
     val hidden = !desk.proven && desk.personal(place, head)
-    val title = when { hidden && place.isList && !place.kept -> ""; listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
+    // Which channel this is belongs to the account, so nothing of it is said or offered while the account is not proven.
+    val unnamed = hidden && place.channel.isNotEmpty()
+    val title = when { unnamed -> "Subscriptions"; hidden && place.isList && !place.kept -> ""; listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
     if (place.path.startsWith("/results?") || place.part == "search") return ResultsBar(desk, place)
     AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> Box(Modifier.inert(finding != place.finding)) { if (finding) FindBar(desk, place) else PageBar(title, if (hidden) "" else if (place.kept) listOf(listing?.optString("count").orEmpty(), desk.feeds.list(place.path).playtime()).filter(String::isNotEmpty).joinToString(" · ") else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
-            place.isPost -> Unit
+            place.isPost || unnamed -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
             place.tagged -> IconButton(Glyph.SHARE, "Share hashtag") { desk.send("https://www.youtube.com${place.path}", place.title) }
             place.channel.isNotEmpty() -> {
