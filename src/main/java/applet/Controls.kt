@@ -313,6 +313,7 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
             members -> Action("See membership", tone = Tone.GOLD, action = site)
             else -> {
                 if (said == CALL) Action("Play anyway", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.again() }
+                else if (said == AD) Action("Play", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.play() }
                 else Action("Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
                 // Without a page below, that says what is wrong and leads to the website by itself.
                 if (player.about.value != null || player.problem.isNotEmpty()) Action("Original page", tone = Tone.NIGHT, action = site)

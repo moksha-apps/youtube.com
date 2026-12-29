@@ -153,8 +153,10 @@ type Press = {
   id: string; not: string;
   /** The browser has begun to play the video since the press. */
   went: boolean;
-  /** The picture has been seen to move on, see {@link advances}. Nothing has sound before that. */
+  /** The picture of the video itself, not of an advertisement, has moved on once. From then on the press has no time limit. */
   ran: boolean;
+  /** The piece whose picture has been seen to move on, see {@link advances}. Only that piece has sound, and none has it during an ad. */
+  sounds: string;
 };
 let held: Press | null = null;
 
@@ -287,8 +289,10 @@ const issued = new WeakMap<HTMLMediaElement, number>();
 const serials = new WeakMap<HTMLMediaElement, number>();
 let serial = 0, seeks = 0;
 const piece = (media: HTMLMediaElement) => serials.get(media) ?? (serials.set(media, ++serial), serial);
+/** What plays at this moment. A jump, another file, another size that was asked for or an advertisement makes it another piece. */
+const running = (media: HTMLMediaElement, ad: boolean) => `${piece(media)}/${seeks}${ad ? '/ad' : ''}`;
 /** Where the picture was when it was looked at first. */
-let step: { press: Press; media: number; ad: boolean; seeks: number; at: number; time: number } | null = null;
+let step: { press: Press; piece: string; at: number; time: number } | null = null;
 
 /** The move to another Short that waits until the comments are closed. */
 let closing: ReturnType<typeof setTimeout> | undefined;
@@ -310,7 +314,7 @@ function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?
   clearTimeout(closing);
   closing = undefined;
   want(null);
-  held = { not: '', ...press, went: false, ran: false };
+  held = { not: '', ...press, went: false, ran: false, sounds: '' };
   held.went = ours() && video()?.paused === false;
   granted = press.request;
   meant = press.id;
@@ -360,9 +364,9 @@ function silence(stop: boolean) {
  */
 function advances(press: Press, media: HTMLVideoElement, ad: boolean) {
   if (media.paused || media.ended || media.seeking) { step = null; return false; }
-  const next = { press, media: piece(media), ad, seeks, at: media.currentTime, time: clock() };
+  const next = { press, piece: running(media, ad), at: media.currentTime, time: clock() };
   const before = step;
-  if (!before || before.press !== press || before.media !== next.media || before.ad !== ad || before.seeks !== seeks) { step = next; return false; }
+  if (!before || before.press !== press || before.piece !== next.piece) { step = next; return false; }
   const went = next.at - before.at, took = (next.time - before.time) / 1000;
   if (went < 0 || went > took * Math.max(media.playbackRate || 1, 1) + .5) { step = next; return false; }
   return took >= .2 && went >= .04;
@@ -456,8 +460,21 @@ function hold() {
   if (dressed) only([...document.querySelectorAll<HTMLElement>('player-endscreen button')].filter(one => /^cancel$/i.test((one.textContent ?? '').trim())))?.click();
 }
 
+/** Tells of an advertisement at the moment YouTube marks one, and not only at the next look. */
+const marks = typeof MutationObserver === 'undefined' ? null : new MutationObserver(() => {
+  if (watched?.classList.contains('ad-showing') !== marked) report();
+});
+let watched: Element | null = null, marked = false;
+
 function report(soon = true) {
   if (!isPlayer()) return;
+  const player = site();
+  if (marks && player !== watched) {
+    marks.disconnect();
+    if (player) marks.observe(player, { attributes: true, attributeFilter: ['class'] });
+    watched = player;
+  }
+  marked = player?.classList.contains('ad-showing') === true;
   noticed();
   dress();
   hold();
@@ -481,7 +498,11 @@ function report(soon = true) {
     const media = video();
     if (now.state === 'playing') {
       came = true;
-      if (media && !held.ran && advances(held, media, now.ad)) held.ran = true;
+      if (media && held.sounds !== running(media, now.ad)) {
+        held.sounds = '';
+        if (advances(held, media, now.ad)) held.sounds = running(media, now.ad);
+      }
+      if (held.sounds && !now.ad) held.ran = true;
     }
     else if (held.went && media?.paused && !media.ended && media.readyState > 0 && !issued.get(media)) interrupted();
     // Until it plays, the player still speaks about the end it had reached before.
@@ -495,7 +516,9 @@ function report(soon = true) {
   else {
     // Only what has never begun is asked for again.
     if (wanted && !held.went && !now.ad && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !small()) ask(() => site()?.playVideo(), null);
-    if (!held.ran) silence(false);
+    const media = video();
+    // An advertisement is silent, and after it the video has to be seen moving again. So it is after every jump.
+    if (!media || now.ad || held.sounds !== running(media, now.ad)) silence(false);
     else if (now.state === 'playing') sound();
     // The browser can answer sound with a pause, at that very moment.
     broken(held.request);
@@ -505,8 +528,8 @@ function report(soon = true) {
   if (strayed) now.strayed = strayed;
   if (theirs) now.quiet = true;
   const media = video();
-  if (held?.ran && now.state === 'playing' && ours() && !media?.paused) now.heard = true;
-  if (media) { now.media = `${piece(media)}/${seeks}`; now.clock = media.currentTime; }
+  if (media && held?.sounds && held.sounds === running(media, now.ad) && now.state === 'playing' && ours() && !media.paused) now.heard = true;
+  if (media) { now.media = running(media, now.ad === true); now.clock = media.currentTime; }
   const { time, buffered, start, end, clock: _, ...state } = now;
   const steady = JSON.stringify(state);
   const since = Date.now() - lastAt;
@@ -819,7 +842,7 @@ export const playerControls = {
   head: withItem(player => player.seekToLiveHead()),
   rate: withItem((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
-  quality: withItem((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
+  quality: withItem((player, { to }) => { seeks++; player.setPlaybackQualityRange(to || 'auto', to || 'auto'); }),
   /** Shows one caption track of [video], in its own words or translated. It is done once the player itself names that track and language. */
   captions: async ({ video: asked, owner, id, into }: { video?: string; owner?: string; id: string; into?: string }) => {
     const player = site(), turn = ++captioned;

@@ -76,6 +76,7 @@ private const val PAUSED = "The video is paused"
 private const val STOPPED = "Stopped before it started"
 private const val MUTE = "This phone's browser did not confirm that it can silence a video. An update of Android System WebView may help"
 internal const val CALL = "You're in a call, so the video waits"
+internal const val AD = "YouTube's ad was still on when the time for this start was over. Press Play to go on"
 private const val SOUND = "This phone's browser did not turn the sound on. Press Play to try again"
 /** How old a word of the page may be to give it sound, in milliseconds. */
 private const val NEWS = 3_000
@@ -239,12 +240,16 @@ class Player(private val desk: Desk) {
     private fun ends() { turn++; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
     /** The page has ended the press, by a pause or because its time was up. Nothing but the person's next Play goes on. */
     private fun rests() {
+        val waited = preparing && now.ad && now.id == id && left <= 1_000
         ends()
         starting?.cancel(); pausing?.cancel()
         rested = true
+        if (waited) problem = AD
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         if (problem.isEmpty() && (now.id != id || now.busy)) problem = LATE
     }
+    /** Why nothing is heard although the time of the press is over. */
+    private fun tardy() = if (id.isEmpty()) "none" else if (now.id != id) LATE else if (now.ad) AD else if (now.state == "failed") "" else LATE
     /** Nothing new started. What [ran] before goes on once the page says so under the new name, and otherwise it stops. */
     private fun keeps(ran: Boolean) {
         start = null
@@ -1146,9 +1151,9 @@ class Player(private val desk: Desk) {
             it.optJSONObject("broadcast")?.broadcast(), it.optString("request"), it.optString("strayed"), it.optBoolean("quiet"))
         val piece = Piece(turn, document, now.request, away, now.id, it.optString("media"), now.ad, proof)
         val moves = advances(it, piece)
-        val sounds = now.playing && moves && it.optBoolean("heard") && !asleep && ready && attested == heardAt && (away && now.request.isEmpty() || runs && now.id == id && now.request == request)
+        val sounds = now.playing && moves && it.optBoolean("heard") && !now.ad && !asleep && ready && attested == heardAt && (away && now.request.isEmpty() || runs && now.id == id && now.request == request)
         // The time of the press counts up to the moment something is really heard.
-        if (now.playing && preparing && !away && left <= 0) return halt(LATE)
+        if (now.playing && preparing && !away && left <= 0) return halt(tardy())
         voiceAt = heardAt - (System.currentTimeMillis() - it.optLong("sentAt")).coerceAtLeast(0)
         aloud(piece.takeIf { sounds })
         // The website moves to another Short by itself. While a start waits, only the page that agreed to it can say where it led.
@@ -1330,7 +1335,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch { snapshotFlow { if (preparing && !away) turn else -1 }.collectLatest { mine ->
             if (mine < 0) return@collectLatest
             delay(left.coerceAtLeast(0) + 100)
-            if (turn == mine && preparing && !away) halt(if (id.isEmpty()) "none" else if (now.id == id && now.state == "failed") "" else LATE)
+            if (turn == mine && preparing && !away) halt(tardy())
         } }
     }
 
