@@ -145,6 +145,7 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
             is Place.Search -> SearchScreen(desk, at, room)
             is Place.Settings -> SettingsScreen(desk, at, room)
             is Place.People -> Veil(!desk.proven, lines = true) { PeopleScreen(desk, at, room) }
+            is Place.Make -> Veil(!desk.proven, lines = true) { MakeScreen(desk, at, room) }
         }
     }
 }

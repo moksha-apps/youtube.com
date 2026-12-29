@@ -74,6 +74,11 @@ enum class Part(val title: String) {
     }
     class Settings(val part: Part = Part.MAIN) : Place()
     class People : Place()
+    /** The details of a video, or a post, that the person writes down before YouTube's own page takes over. */
+    class Make(val post: Boolean) : Place() {
+        /** The second step of a video: who it is for. */
+        var audience by mutableStateOf(false)
+    }
 }
 
 internal fun isBedtime(now: java.time.LocalDateTime, bedtime: String, reminded: String): Boolean {
@@ -327,7 +332,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** The page that Back would show, or nothing where Back leaves the applet. */
     val beneath: Spot? get() {
         // Back only closes the search of a list first, so there is no page to show yet.
-        if ((place as? Place.Page)?.finding == true) return null
+        if ((place as? Place.Page)?.finding == true || (place as? Place.Make)?.let { it.audience || proven && making(it).any } == true) return null
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
         if (tab == Tab.HOME) return null
@@ -381,11 +386,15 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun back(): Boolean {
         // The search of a list closes before its page does.
         (place as? Place.Page)?.takeIf { it.finding }?.let { it.unfind(); return true }
+        (place as? Place.Make)?.let { if (unmake(it)) return true }
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
         if (tab != Tab.HOME) { show(Tab.HOME); return true }
         return false
     }
+
+    /** Takes [page] away if it is still the open one. */
+    internal fun leave(page: Place) { val stack = stacks.getValue(tab); if (stack.lastOrNull() === page) stack.removeAt(stack.lastIndex) }
 
     /** Follows a link of the website to the screen that shows it. */
     fun follow(path: String, title: String = "") {
@@ -569,6 +578,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class Forget(val person: Person) : Sheets
+    /** Asked before the page of a draft closes. */
+    data class Keep(val place: Place.Make) : Sheets
     data class Licence(val title: String, val file: String) : Sheets
     /** Asked before a video uses mobile data. */
     data class Mobile(val play: () -> Unit) : Sheets

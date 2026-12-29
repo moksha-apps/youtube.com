@@ -70,6 +70,7 @@ internal fun TopBar(desk: Desk, place: Place) {
             is Place.Arrange -> PageBar("Arrange playback", back = back)
             is Place.Settings -> PageBar(place.part.title, back = back)
             is Place.People -> PageBar("Manage accounts", back = back)
+            is Place.Make -> PageBar(if (place.post) "Create a post" else if (place.audience) "Audience" else "Video details", back = back) { MakeActions(desk, place) }
             is Place.Search -> Unit
         }
         if (night) Row(Modifier.fillMaxWidth().background(Night.page).padding(start = Gutter, end = 8.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {

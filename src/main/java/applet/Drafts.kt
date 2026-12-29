@@ -11,6 +11,9 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
     private var over = false
     fun of(video: String, parent: String): Draft = draftKey(video, parent).let { key -> open.getOrPut(key) { Draft(key) } }
 
+    /** A draft that belongs to no video. Its name can't be that of a comment, which starts with a video of eleven letters. */
+    fun own(name: String): Draft = "comment ${digest(name)}".let { key -> open.getOrPut(key) { Draft(key) } }
+
     /** Whatever the disk has not taken yet is tried once more. */
     fun flush() { for (draft in open.values) draft.save() }
     /** The account was removed from this phone. Nothing of it is written any more. */
