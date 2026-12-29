@@ -132,7 +132,7 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
         item("save") { Pill(Glyph.SAVE, "Save", value != null && desk.following) {
             desk.actions.save(id, player.title)
         } }
-        if (!desk.live.guest) item("report") { Pill(Glyph.FLAG, "Report") { desk.app.website(player.path, "Report") } }
+        if (!desk.live.guest) item("report") { Pill(Glyph.FLAG, "Report on YouTube") { desk.app.website(player.path, "Report") } }
         item("site") { Pill(Glyph.WEB, "Original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) } }
     }
 }

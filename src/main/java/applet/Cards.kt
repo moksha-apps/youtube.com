@@ -231,9 +231,8 @@ fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
             if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = roomy(1))
         }
         if (LocalFrom.current?.path?.startsWith("/results?") == true && channel.who.id.isNotEmpty()) Follow(desk, channel.who.id, if (desk.live.guest) false else channel.subscribed.takeIf { desk.proven }, desk.feeds.info("page:${LocalFrom.current?.path}").value?.optLong("at") ?: 0, Modifier.padding(start = 12.dp), channel.who.path, channel.who.name)
-        // Every channel of this page is one the account follows.
         else if (LocalFrom.current?.path == "/feed/channels" && channel.who.id.isNotEmpty() && channel.subscribed != false)
-            IconButton(Glyph.BELL, "Subscription to ${channel.who.name}", enabled = desk.proven) { desk.sheet = Sheets.Subscription(channel.who.id, channel.who.path, channel.who.name, true) }
+            IconButton(Glyph.BELL, "Notifications from ${channel.who.name}, on YouTube", enabled = desk.proven) { desk.sheet = Sheets.Subscription(channel.who.id, channel.who.path, channel.who.name, channel.subscribed) }
         else Icon(Glyph.FORWARD, color = muted, size = 18.dp)
     }
     Divider()

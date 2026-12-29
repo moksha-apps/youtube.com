@@ -28,7 +28,7 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     if ("take" in acts) Line(Glyph.DELETE, "Remove from this playlist", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "take") }
     if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "forget") }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
 }
 
 @Composable
@@ -39,7 +39,7 @@ internal fun PostMenu(desk: Desk, post: Post) {
     Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
     if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
 }
 
 @Composable
@@ -51,7 +51,7 @@ internal fun ChannelMenu(desk: Desk, sheet: Sheets.ChannelMenu) {
     if (id.isChannel) Line(Glyph.SHARE, "Share channel") { leave(); desk.send("https://www.youtube.com/channel/$id", name) }
     Line(Glyph.INFO, "About") { desk.sheet = Sheets.ChannelAbout(sheet.head) }
     Line(Glyph.WEB, "Open original page", "Membership and channel options are there") { leave(); desk.app.website(sheet.path, name) }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report channel", "Opens the original page", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report channel", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(sheet.path, "Report") }
 }
 
 @Composable
@@ -110,7 +110,8 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     SheetTitle(sheet.name.ifEmpty { "Subscription" })
     val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    Line(Glyph.PERSON_OFF, "Unsubscribe", "On YouTube's own page", tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
+    if (sheet.now == null) Line(Glyph.PERSON, "Check your subscription", "YouTube did not say here whether you follow this channel") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
+    if (sheet.now == true) Line(Glyph.PERSON_OFF, "Unsubscribe", "On YouTube's own page", tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
 }
 
 /** What can be done with a playlist before it is opened. */

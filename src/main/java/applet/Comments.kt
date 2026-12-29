@@ -184,7 +184,7 @@ internal fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
     if (desk.live.person.privateViewing) return
     Line(Glyph.WEB, "Like, dislike or translate", "Opens the original page") { act { desk.app.website(path, "Comment") } }
     if (comment.mine && !desk.live.guest) Line(Glyph.EDIT, "Edit or delete", "Opens the original page") { act { desk.app.website(path, "Comment") } }
-    else Line(Glyph.FLAG, "Report", "Opens the original page", tint = colors.error) { act { desk.app.website(path, "Comment") } }
+    else Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { act { desk.app.website(path, "Comment") } }
 }
 
 private const val DRAFT_MAX = 10_000

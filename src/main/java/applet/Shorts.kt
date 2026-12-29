@@ -225,7 +225,7 @@ internal fun ColumnScope.ShortMenu(desk: Desk) {
     if (!desk.live.guest) {
         Line(Glyph.HIDE, "Not interested", original) { leave(); desk.app.website(player.path, "Short") }
         Line(Glyph.PERSON_OFF, "Don't recommend this channel", original) { leave(); desk.app.website(player.path, "Short") }
-        Line(Glyph.FLAG, "Report", original, tint = colors.error) { leave(); desk.app.website(player.path, "Report") }
+        Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(player.path, "Report") }
         Line(Glyph.CHAT, "Send feedback", original) { leave(); desk.visit(Destination.FEEDBACK) }
     } else Line(Glyph.WEB, "Open on YouTube") { leave(); desk.app.website(player.path, "Short") }
 }
