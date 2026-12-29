@@ -94,7 +94,8 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
      * it. Whatever contradicts something else is in doubt, and stays that for whoever asks. Null when the list can't be read.
      */
     private fun classify(): Found? {
-        val kept = store.all
+        // Reading either file can fail as a whole, and that is damage like any other.
+        val (kept, visited) = try { store.all to owners() } catch (_: Exception) { return null }
         val list = try {
             when (val text = kept["all"]) {
                 null -> NOBODY
@@ -109,7 +110,7 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         var unknown = false
         val marks = (NOW + BEFORE).associateWith { name -> when (val set = kept[name]) { null -> emptySet(); is Set<*> -> set.map { "$it" }.toSet(); else -> { whole = false; unknown = true; emptySet() } } }
         /** The channels that were used in each profile, or null when that can't be read. */
-        val used = owners().filterKeys { it.startsWith(OWNERS) }.entries.associate { (name, value) ->
+        val used = visited.filterKeys { it.startsWith(OWNERS) }.entries.associate { (name, value) ->
             name.removePrefix(OWNERS) to (value as? Set<*>)?.takeIf { set -> set.all { it is String && it.matches(OWNER) } }?.map { "$it" }
         }
         if (marks.values.any { "" in it }) whole = false
