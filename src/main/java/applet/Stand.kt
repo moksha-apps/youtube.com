@@ -11,6 +11,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -22,6 +23,7 @@ import computer.nirvana.moksha.sdk.Session
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** The window in pixels, and what the system draws over it. */
@@ -72,6 +74,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         addView(cover)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> measured(insets); insets }
         scope.launch { snapshotFlow { arrange() }.collect(::draw) }
+        // Home does not use this font, so the first other tab would read its file while it slides in.
+        scope.launch(Dispatchers.IO) { runCatching { ResourcesCompat.getFont(activity, applet.android.R.font.ibm_plex_mono) } }
     }
 
     private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
