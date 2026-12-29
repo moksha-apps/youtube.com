@@ -34,7 +34,7 @@ internal fun PlayerSettings(desk: Desk) {
     Line(Glyph.CAPTIONS, "Captions", value = if (tracks.isEmpty()) "None" else tracks.find { it.id == choices?.track }?.label ?: "Off", chevron = true, enabled = tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
     if (choices != null && choices.audio.size > 1) Line(Glyph.WEB, "Audio track", value = choices.audio.find { it.id == choices.active }?.label.orEmpty(), chevron = true) { desk.sheet = Sheets.Audio }
     Line(Glyph.MOON, "Sleep timer", value = sleepName(player.sleep), chevron = true) { desk.sheet = Sheets.Sleep }
-    if (!live) Line(null, "Loop video", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
+    if (!live) Line(null, "Stay on this video", "At its end it waits, and one press plays it again", on = player.repeatVideo) { player.repeatVideo = !player.repeatVideo }
     Line(null, "Autoplay next video", on = desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
     Line(Glyph.WEB, "Open the original page") { desk.sheet = null; desk.app.website(player.path, player.title) }
 }

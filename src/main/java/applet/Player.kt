@@ -71,8 +71,8 @@ private const val COUNT = 5
 private const val LATE = "This video is taking long to load"
 private const val FAR = "YouTube could not be reached"
 private const val UNPROVEN = "This stopped until YouTube says whose page is open"
-private const val OVER = "This video has ended"
-private const val PAUSED = "The video is paused"
+internal const val OVER = "This video has ended"
+internal const val PAUSED = "The video is paused"
 private const val STOPPED = "Stopped before it started"
 private const val MUTE = "This phone's browser did not confirm that it can silence a video. An update of Android System WebView may help"
 internal const val CALL = "You're in a call, so the video waits"
@@ -237,7 +237,7 @@ class Player(private val desk: Desk) {
     private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; released = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
     /** Nothing asks for the last start any more. What plays goes on, and what does not is left to the person. */
     private fun settled() { fresh = false; start = null; starting?.cancel() }
-    private fun ends() { turn++; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
+    private fun ends() { turn++; listed = false; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
     /** The page has ended the press, by a pause or because its time was up. Nothing but the person's next Play goes on. */
     private fun rests() {
         val waited = preparing && now.ad && now.id == id && left <= 1_000
@@ -397,6 +397,11 @@ class Player(private val desk: Desk) {
         }
     }
 
+    /** "Play all" started the list that plays, and nothing has come between since. Any stop ends that, and then each video needs its own Play. */
+    private var listed by mutableStateOf(false)
+    /** What may start by itself after this. That is the rest of such a list, or anything while Autoplay is on. */
+    private fun onward(): Video? = if (repeatVideo) null else if (desk.prefs.autoplay) next() else if (listed) waiting() else null
+
     /** [still] says whether these are the videos of the list on the screen, after the person was asked. */
     fun startList(first: Video, rest: List<Video>, still: () -> Boolean = { true }) = consent(first.id, still) {
         previous.clear()
@@ -404,6 +409,7 @@ class Player(private val desk: Desk) {
         clearQueue()
         queue.addAll(rest)
         play(first)
+        listed = runs && id == first.id
     }
 
     fun editQueue(edit: MutableList<Video>.() -> Unit) {
@@ -421,8 +427,23 @@ class Player(private val desk: Desk) {
     }
     /** Lets the queue go round, or end. */
     fun goRound(on: Boolean) { repeatQueue = on; if (on) arrange(above.toList(), queue.toList()) }
-    /** Takes the open video out of the queue. The next one plays, and without one the video closes. */
-    fun leaveOut() { if (queue.isEmpty()) close() else advance(0, false) }
+    /** Takes the open video out of the queue. The next one takes its place and waits for Play. Without one the video closes. */
+    fun leaveOut() {
+        val item = queue.firstOrNull()
+        if (item == null || stage == Stage.SHORTS || stage == Stage.HIDDEN) return close()
+        queue.removeAt(0)
+        ends()
+        starting?.cancel(); sizing?.cancel()
+        hush()
+        if (sleep == -1L) sleepIn(0)
+        repeatVideo = false; clip = null; declined = ""; over = ""; resume = null; given = false; dressedFor = ""
+        id = item.id; path = path(item); seed = item
+        thread = null; panel = Panel.NONE
+        laid = id
+        problem = PAUSED
+    }
+    /** The video that took the place of a removed one and has not been asked for yet. */
+    private var laid = ""
 
     /** The playlist whose rest waits in the queue in a new order. Its own order does not count again until something is chosen anew. */
     private var shuffled by mutableStateOf("")
@@ -654,7 +675,7 @@ class Player(private val desk: Desk) {
 
     private fun idIn(path: String) = Regex("[?&]v=([\\w-]{11})").find(path)?.groupValues?.get(1).orEmpty()
     /** Opens what the person chose. */
-    fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) = consent(idIn(path)) { shuffled = ""; bring(path, video, from, tapped) }
+    fun open(path: String, video: Video? = null, from: Double? = null, tapped: Tapped? = null) = consent(idIn(path)) { shuffled = ""; listed = false; bring(path, video, from, tapped) }
 
     private fun bring(path: String, video: Video?, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
@@ -699,6 +720,7 @@ class Player(private val desk: Desk) {
             // The end of the video was the end of that one.
             if (sleep == -1L) sleepIn(0)
         }
+        laid = ""
         this.path = path
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
@@ -806,7 +828,11 @@ class Player(private val desk: Desk) {
         }
     }
 
-    fun again() { talks = talks || problem == CALL; begin(id, path, seed, true) }
+    fun again() {
+        // Nobody has agreed yet to play this one on mobile data.
+        if (laid.isNotEmpty() && laid == id) return consent(still = { laid == id }) { laid = ""; again() }
+        talks = talks || problem == CALL; begin(id, path, seed, true)
+    }
     /** Loads the page that plays once more, since it did not say whose it is. That is no Play, so the video waits for one. */
     fun reprove() {
         if (path.isEmpty() || !mountedState) return
@@ -1219,11 +1245,11 @@ class Player(private val desk: Desk) {
         val spent = shuffled.isNotEmpty() && shuffled == playlistId(path)
         // Only what has really played for this press goes on by itself.
         val goes = runs && released && !asleep && !picture && over != id && desk.following
-        if (goes && queue.isNotEmpty() || goes && spent && desk.prefs.autoplay && next() != null) {
+        if (goes && (queue.isNotEmpty() || spent) && onward() != null) {
             if (asks) { ends(); problem = OVER }
             return advance()
         }
-        if (!goes || spent || !desk.prefs.autoplay) { ends(); problem = OVER; return }
+        if (!goes || spent || queue.isNotEmpty() || repeatVideo || !desk.prefs.autoplay && !(listed && inOrder() != null)) { ends(); problem = OVER; return }
         val list = playlistId(path)
         val there = "/watch?v=$next" + if (list.isEmpty()) "" else "&list=$list"
         // On mobile data nothing changes until the person has said yes.
@@ -1263,26 +1289,25 @@ class Player(private val desk: Desk) {
         if (picture) { over = id; return ends() }
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return ends() }
         if (stage == Stage.SHORTS) return
-        if (repeatVideo && !now.live) { play(); return }
         // The person is being asked about another video already.
         if (desk.sheet is Sheets.Mobile) return
-        if (counts) count()
+        if (counts) count() else ends()
     }
-    private val counts get() = (desk.prefs.autoplay || queue.isNotEmpty()) && desk.following && next() != null
+    private val counts get() = desk.following && onward() != null
     /** Counts down to the next video. */
     private fun count() {
         counting?.cancel()
         if (!counts || declined == id) return stay()
         val from = id
-        val next = next()
+        val next = onward()
         proposed = next
         countdown = COUNT
         counting = desk.scope.launch {
             // Whose list this is and what comes next have to stay the same all the way.
-            val watch = launch { snapshotFlow { counts && next().same(next) }.first { !it }; count() }
+            val watch = launch { snapshotFlow { counts && onward().same(next) }.first { !it }; count() }
             for (left in COUNT downTo 1) { countdown = left; delay(1_000) }
             if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
-            if (!next().same(next)) return@launch count()
+            if (!onward().same(next)) return@launch count()
             watch.cancel()
             countdown = null
             advance()
@@ -1292,9 +1317,13 @@ class Player(private val desk: Desk) {
     /** Starts [video], the one that was shown, before the countdown is over. */
     fun hasten(video: Video) { if (next().same(video)) advance() else if (countdown != null) count() }
 
+    /** What is left of the queue and of the playlist. */
+    private fun waiting(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
+    /** What the person can go on with once this video is over and nothing follows by itself. */
+    val offered get() = if (desk.following) waiting() else null
+
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
-    fun next(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }
-        ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
+    fun next(): Video? = waiting() ?: desk.around.list("related:$id").rows.firstNotNullOfOrNull { it as? Video }
 
     internal fun ofList() = playlist
     // One video may belong to several playlists. Ignore cached details from the previous list.
@@ -1401,6 +1430,7 @@ class Player(private val desk: Desk) {
         val first = start ?: desk.feeds.list("/").rows.firstNotNullOfOrNull { row -> (row as? Strip)?.takeIf { it.shorts }?.items?.firstNotNullOfOrNull { it as? ShortVideo }?.id }
         full = false
         stage = Stage.SHORTS
+        listed = false
         parted()
         desk.scope.launch { dropped.snapTo(0f); folded.snapTo(0f) }
         // Home does not always hold Shorts.

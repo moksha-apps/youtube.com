@@ -380,7 +380,11 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
             else -> {
                 if (said == CALL) Action("Play anyway", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.again() }
                 else if (said == AD) Action("Play", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.play() }
-                else Action("Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
+                else if (said == PAUSED) Action("Play", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.again() }
+                else {
+                    if (said == OVER && player.offered != null) Action("Play next", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.skip() }
+                    Action(if (said == OVER) "Watch again" else "Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
+                }
                 // Without a page below, that says what is wrong and leads to the website by itself.
                 if (player.about.value != null || player.problem.isNotEmpty()) Action("Original page", tone = Tone.NIGHT, action = site)
             }
@@ -402,7 +406,7 @@ private fun Over(title: String, detail: String, modifier: Modifier = Modifier, e
 private fun Finished(desk: Desk, modifier: Modifier) {
     val player = desk.player
     // What YouTube offers next is about the account. Watching the same video again is not.
-    val more = if (!desk.following) emptyList() else desk.around.list("related:${player.id}").rows.asSequence().filterIsInstance<Video>().filter { !it.unavailable && !it.live && !it.upcoming }.take(2).toList()
+    val more = if (!desk.following || player.offered != null) emptyList() else desk.around.list("related:${player.id}").rows.asSequence().filterIsInstance<Video>().filter { !it.unavailable && !it.live && !it.upcoming }.take(2).toList()
     Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = Gutter, end = Gutter, top = 10.dp, bottom = 12.dp), Arrangement.spacedBy(8.dp, Alignment.CenterVertically), Alignment.CenterHorizontally) {
         Row(Modifier.weight(1f, false).padding(horizontal = 36.dp), Arrangement.spacedBy(10.dp)) {
             for (video in more) Column(Modifier.weight(1f, false).widthIn(max = 260.dp).clip(Corner).clickable(role = Role.Button) { player.play(video) }) {
@@ -410,6 +414,8 @@ private fun Finished(desk: Desk, modifier: Modifier) {
                 Label(video.title, Modifier.padding(top = 4.dp), 12.5f, Night.ink, FontWeight.Bold, 2)
             }
         }
+        val next = player.offered
+        if (next != null) Action("Play next: ${next.title}", Modifier.fillMaxWidth(), Tone.NIGHT, icon = Glyph.PLAY) { if (player.offered == next) player.skip() }
         Action("Watch again", Modifier.fillMaxWidth(), Tone.NIGHT, icon = Glyph.REFRESH) { player.play() }
     }
 }

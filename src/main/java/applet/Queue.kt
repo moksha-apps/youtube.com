@@ -132,7 +132,7 @@ internal fun QueueSheet(desk: Desk) {
         if (waiting.isEmpty()) item("empty") { Label("Nothing waits yet. Add videos from their menu.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, muted) }
     }
     Divider()
-    Line(null, "Autoplay", "Play something similar when the queue ends", desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
+    Line(null, "Autoplay", "Go on by itself with the queue, and then with something similar", desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }
 }
 
 @Composable

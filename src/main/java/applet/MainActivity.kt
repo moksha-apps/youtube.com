@@ -75,8 +75,21 @@ class MainActivity : ComponentActivity() {
 
     private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) {
         val press = Act.entries.find { it.name == intent.getStringExtra("press") } ?: return
-        app.desk?.player?.act(Control(press, intent.getLongExtra("since", -1), intent.getStringExtra("video") ?: return))
+        val desk = app.desk ?: return
+        val shown = Control(press, intent.getLongExtra("since", -1), intent.getStringExtra("video") ?: return)
+        // A press can arrive late or twice. Stopping does no harm then. A Play counts once, and only while the window still offers that very one.
+        if (press == Act.PLAY) {
+            val held = pass ?: return
+            if (held.number != intent.getLongExtra("pass", -1) || held.desk !== desk || held.control != shown || desk.player.control != shown) return
+            pass = null
+        }
+        desk.player.act(shown)
+        if (pass == null) small(Small(desk.player.floats, desk.player.control, desk.player.tall))
     } }
+    /** The button that the small window shows now. The next one has another number. */
+    private class Pass(val number: Long, val desk: Desk, val control: Control)
+    private var pass: Pass? = null
+    private var passes = android.os.SystemClock.elapsedRealtimeNanos()
 
     /**
      * The sound moves to the phone's own speaker, because headphones or a Bluetooth speaker went away. The video is
@@ -143,8 +156,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun shape(it: Small): PictureInPictureParams {
+        val number = ++passes
+        pass = app.desk?.let { desk -> Pass(number, desk, it.control) }
         // The button names its video and what it does. A new one takes the last one's power away, so an old Pause cannot start what came after.
-        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName).putExtra("video", it.control.video).putExtra("press", it.control.press.name).putExtra("since", it.control.since), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
+        val press = PendingIntent.getBroadcast(this, 1, Intent(TOGGLE).setPackage(packageName).putExtra("video", it.control.video).putExtra("press", it.control.press.name).putExtra("since", it.control.since).putExtra("pass", number), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_CANCEL_CURRENT)
         val name = if (it.control.press == Act.CANCEL) "Preparing. Cancel" else it.control.press.said()
         val icon = Icon.createWithResource(this, when (it.control.press) { Act.PAUSE -> android.R.drawable.ic_media_pause; Act.PLAY -> android.R.drawable.ic_media_play; Act.CANCEL -> android.R.drawable.ic_menu_close_clear_cancel })
         return PictureInPictureParams.Builder().setAspectRatio(if (it.tall) Rational(9, 16) else Rational(16, 9)).setActions(if (it.control.video.isEmpty()) emptyList() else listOf(RemoteAction(icon, name, name, press)))
