@@ -36,6 +36,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         Sheets.Quality -> QualitySheet(desk)
         Sheets.Speed -> SpeedSheet(desk)
         Sheets.Captions -> CaptionsSheet(desk)
+        Sheets.Translate -> TranslateSheet(desk)
         Sheets.Audio -> AudioSheet(desk)
         Sheets.Sleep -> SleepSheet(desk)
         Sheets.Chat -> ChatSheet(desk)

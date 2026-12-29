@@ -55,8 +55,10 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
 
 @Immutable data class Offer(val id: String, val label: String, val playable: Boolean = true)
 @Immutable class Choices(val id: String = "", val quality: String = "", val rate: Double = 1.0, val qualities: List<Offer> = emptyList(), val rates: List<Double> = emptyList(), val tracks: List<Offer> = emptyList(), val track: String = "", val background: Boolean = false,
-    val audio: List<Offer> = emptyList(), val active: String = "") {
-    fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background, audio, active)
+    val audio: List<Offer> = emptyList(), val active: String = "",
+    /** The languages the captions can be translated into, and the one they are in. */
+    val languages: List<String> = emptyList(), val into: String = "") {
+    fun of(track: String, into: String = "") = Choices(id, quality, rate, qualities, rates, tracks, track, background, audio, active, languages, into)
 }
 
 private const val COUNT = 5
@@ -777,6 +779,13 @@ class Player(private val desk: Desk) {
         choices = choices.of(id)
         tell("captions", "id" to id)
     }
+    /** For this video only, and only while captions are on. An empty [code] shows them as they were written. */
+    fun translate(code: String) {
+        val track = choices.takeIf { it.id == id }?.track.orEmpty()
+        if (track.isEmpty() || code.isNotEmpty() && code !in choices.languages) return
+        choices = choices.of(track, code)
+        tell("captions", "id" to track, "into" to code)
+    }
     /** YouTube names captions `.en`, and `a.en` when it made them itself from what is said. */
     private fun tongue(id: String) = id.substringAfter('.').substringBefore('-').lowercase()
     /** The captions of this video, with those the person can likely read first: chosen before, the phone's languages, English, what is said. */
@@ -1145,5 +1154,6 @@ class Player(private val desk: Desk) {
         it.optJSONArray("qualities").objects().map { one -> Offer(one.optString("id"), one.optString("label"), one.optBoolean("playable", true)) },
         it.optJSONArray("rates").let { all -> if (all == null) emptyList() else List(all.length()) { at -> all.optDouble(at) } },
         it.optJSONArray("tracks").objects().map { one -> Offer(one.optString("id"), one.optString("name")) }, it.optString("track"), it.optBoolean("background"),
-        it.optJSONArray("audio").objects().map { one -> Offer(one.optString("id"), one.optString("label")) }, it.optString("active"))
+        it.optJSONArray("audio").objects().map { one -> Offer(one.optString("id"), one.optString("label")) }, it.optString("active"),
+        it.optJSONArray("languages").let { all -> if (all == null) emptyList() else List(all.length()) { at -> all.optString(at) }.filter(String::isNotEmpty) }, it.optString("into"))
 }

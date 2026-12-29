@@ -134,7 +134,25 @@ internal fun CaptionsSheet(desk: Desk) {
     SheetTitle("Captions")
     Pick("Off", player.choices.track.isEmpty()) { choose("") }
     for (track in player.captions) Pick(track.label, track.id == player.choices.track) { choose(track.id) }
+    val choices = player.choices.takeIf { it.id == player.id }
+    if (choices != null && choices.track.isNotEmpty() && choices.languages.isNotEmpty())
+        Line(Glyph.WEB, "Auto-translate", value = if (choices.into.isEmpty()) "Off" else tongueName(choices.into), chevron = true) { desk.sheet = Sheets.Translate }
     Line(Glyph.TEXT, "Caption style", chevron = true) { desk.settings(Part.CAPTIONS) }
+}
+
+/** YouTube sends the codes of the languages, and Android knows what they are called here. */
+private fun tongueName(code: String): String = java.util.Locale.forLanguageTag(code).displayName.ifEmpty { code }.replaceFirstChar(Char::uppercase)
+
+@Composable
+internal fun TranslateSheet(desk: Desk) {
+    val player = desk.player
+    val choices = player.choices.takeIf { it.id == player.id }
+    val names = remember(choices?.languages) { choices?.languages.orEmpty().map { it to tongueName(it) }.sortedBy { it.second } }
+    SheetTitle("Auto-translate", "A machine translates the captions.")
+    if (choices == null || choices.track.isEmpty()) return
+    fun choose(code: String) { desk.sheet = null; player.translate(code) }
+    Pick("Off", choices.into.isEmpty()) { choose("") }
+    for ((code, name) in names) Pick(name, code == choices.into) { choose(code) }
 }
 
 @Composable
@@ -142,7 +160,21 @@ internal fun AudioSheet(desk: Desk) {
     val player = desk.player
     val choices = player.choices.takeIf { it.id == player.id } ?: return
     SheetTitle("Audio track")
-    for (track in choices.audio) Pick(track.label, track.id == choices.active) { desk.sheet = null; player.audio(track.id) }
+    for (track in choices.audio) {
+        val (name, kind) = audioName(track.label)
+        Pick(name, track.id == choices.active, kind) { desk.sheet = null; player.audio(track.id) }
+    }
+}
+
+private val AUDIO_KINDS = listOf("original" to "Original", "dubbed" to "Dubbed", "descriptive" to "Audio description")
+
+/** The language, and what kind of track YouTube's own name says it is. A name that says nothing stays as it is. */
+internal fun audioName(label: String): Pair<String, String> {
+    for ((word, kind) in AUDIO_KINDS) {
+        val name = label.removeSuffix(")").let { if (it.endsWith(word, true)) it.dropLast(word.length).trimEnd(' ', '(', '-', ',') else "" }
+        if (name.isNotEmpty()) return name to kind
+    }
+    return label to ""
 }
 
 @Composable

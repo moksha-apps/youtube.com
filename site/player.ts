@@ -341,6 +341,12 @@ export function audioTracks(player: Json): Json[] {
     typeof one.languageInfo.displayName === 'string' && one.languageInfo.displayName).slice(0, 60) : [];
 }
 
+/** What YouTube can translate captions into. */
+const languages = (): Json[] => {
+  const all = ask(() => site()?.getPlayerResponse()?.captions?.playerCaptionsTracklistRenderer?.translationLanguages, []);
+  return Array.isArray(all) ? all.filter(one => typeof one?.languageCode === 'string' && /^[\w-]{2,20}$/.test(one.languageCode)).slice(0, 300) : [];
+};
+
 /** What can be chosen for this video. */
 function offer(id: string) {
   const player = site();
@@ -364,7 +370,8 @@ function offer(id: string) {
       .filter((one: Json, at: number, all: Json[]) => one.id && one.id !== 'auto' && all.findIndex(other => other.id === one.id) === at),
     rates: ask(() => player.getAvailablePlaybackRates(), [1]),
     tracks: tracks.map(one => ({ code: one.languageCode, name: text(one.name) || one.languageCode, auto: one.kind === 'asr', id: one.vssId ?? '' })),
-    track: track?.vss_id ?? '',
+    track: track?.vss_id ?? '', into: track?.translationLanguage?.languageCode ?? '',
+    languages: tracks.some(one => one.vssId === track?.vss_id && one.isTranslatable === true) ? languages().map(one => one.languageCode) : [],
     background: ask(() => player.getVideoData().backgroundable, false) === true,
   };
   const encoded = JSON.stringify(value);
@@ -550,16 +557,19 @@ export const playerControls = {
   rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
   quality: withPlayer((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
-  captions: withPlayer((player, { id }) => {
+  captions: withPlayer((player, { id, into }) => {
     const video = current(), owner = ownerId();
     const mine = ++captioned;
+    const language = into ? languages().find(one => one.languageCode === into) : undefined;
+    if (into && !language) return;
     if (id) player.loadModule('captions');
     // The website's caption part needs a moment to load, and has its own list.
     const set = (left: number) => {
       // Only for the same person, video and player, and only the last choice.
       if (mine !== captioned || current() !== video || ownerId() !== owner || site() !== player) return;
       const found = id && (ask(() => player.getOption('captions', 'tracklist', { includeAsr: true }), []) as Json[]).find(one => one.vss_id === id);
-      if (found || !id) player.setOption('captions', 'track', found || {});
+      const translation = language && { translationLanguage: { languageCode: language.languageCode, languageName: text(language.languageName) } };
+      if (found || !id) player.setOption('captions', 'track', found ? { ...found, ...translation } : {});
       else if (left) setTimeout(set, 250, left - 1);
     };
     set(20);

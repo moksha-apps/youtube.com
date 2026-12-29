@@ -529,6 +529,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Audio : Sheets
     data object Speed : Sheets
     data object Captions : Sheets
+    data object Translate : Sheets
     data object More : Sheets
     data object ClearQueue : Sheets
     data object ShortDetails : Sheets
