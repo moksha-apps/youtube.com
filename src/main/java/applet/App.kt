@@ -106,6 +106,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     /** Whether every channel that was ever used in this account is written down. Earlier builds did not always do that. */
     fun counted(person: Person) = marks(person.handle) != null && try { traces.getBoolean(COUNTED + person.handle, false) } catch (_: ClassCastException) { false }
+    /** An account was removed whose channels were not all written down. */
+    var partly by mutableStateOf(try { traces.getBoolean(PARTLY, false) } catch (_: ClassCastException) { true })
+        private set
     val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
@@ -252,6 +255,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (before?.handle == person.handle) before = people.chosen
         val pictures = listOfNotNull(desk?.images, albums.remove(person.handle))
         val counted = counted(person)
+        // Said for as long as the applet's storage is there. It names nobody.
+        if (!counted) { partly = true; traces.edit().putBoolean(PARTLY, true).apply() }
         val writers = (owners(person.handle) + traced(person.handle)).mapNotNull { drafts.remove(settings(it, person.handle)) }
         writers.forEach { it.stop() }
         choose("Removing the account")
@@ -266,11 +271,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             val forgotten = gone && traces.edit().remove(person.handle).remove("${person.handle} again").remove(COUNTED + person.handle).commit() && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
             val text = when {
                 gone && !forgotten -> "The account is gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
-                gone && !counted -> "The account is gone from this phone. An older version did not write down every channel, so drafts and settings of a channel you used only then may still be here. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
-                gone -> "The account is gone from this phone, with everything this applet kept for it"
-                erased -> "Its lists, drafts and settings are erased. Its browser sign-in is still on this phone, but it does not open here again. You can end it in your Google Account under Your devices"
+                gone && counted -> "The account is gone from this phone, with everything this applet kept for it"
+                gone -> "The account is gone from this phone"
+                erased -> "${if (counted) "Its lists, drafts and settings" else "The lists, drafts and settings known to be its own"} are erased. Its browser data and sign-in are still on this phone, but it does not open here again. You can end the sign-in in your Google Account under Your devices"
                 else -> "Some of its saved data could not be erased, and Manage accounts keeps saying so. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
-            }
+            } + if (counted) "" else ". $UNCOUNTED"
             if (state is State.Choosing) state = State.Choosing(text) else tell(text, open = true)
         }
     }
@@ -763,6 +768,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
         const val COUNTED = "all "
+        private const val PARTLY = "removed partly"
+        /** What a removal can't promise when an earlier version did not write down every channel. */
+        const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
         const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
     }
 }

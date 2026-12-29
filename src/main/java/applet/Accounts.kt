@@ -33,7 +33,7 @@ internal fun AccountsSheet(desk: Desk) {
         }
     }
     Others(desk) { leave(); app.add() }
-    if (app.people.all.isNotEmpty() || app.people.leftover) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
+    if (app.people.all.isNotEmpty() || app.people.leftover || app.partly) Line(Glyph.SETTINGS, "Manage accounts") { leave(); desk.open(Place.People()) }
     if (!desk.live.person.privateViewing && !app.people.frozen) Line(Glyph.HIDE, "Turn on Incognito") { desk.sheet = Sheets.Private }
     Label("Each account keeps its own sign-in, drafts and settings inside the YouTube applet.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
@@ -116,6 +116,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
         Line(Glyph.INFO, "Saved data we can't match to an account") { told = !told }
         if (told) Label("It is left as it is and can't be opened here. It may belong to an account that was removed, or to one whose saved details are damaged. YouTube's site may still be signed in there", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
     }
+    if (app.partly) Label("An account was removed from this phone. ${App.UNCOUNTED}.", Modifier.padding(start = Gutter, end = Gutter, top = 14.dp), 13, muted)
     Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google, and YouTube's site may stay signed in to it on this phone.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }
 
