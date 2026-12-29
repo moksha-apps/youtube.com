@@ -203,6 +203,8 @@ class Vault(private val file: File) {
             random.nextBytes(fresh)
             file.parentFile?.mkdirs()
             val lock = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, master()) }
+            // What the old key locked is still there, so the old key is too.
+            if (file.length() > 0) File(file.path + ".old").let { old -> if (!old.exists()) file.copyTo(old) }
             file.writeBytes(lock.iv + lock.doFinal(fresh))
         }, "AES")
     }

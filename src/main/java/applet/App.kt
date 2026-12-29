@@ -146,15 +146,20 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     fun add() = leave {
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { switch(people.current) }
+        if (people.unread) return@leave refuse()
         // A sign-in that was begun goes on where it was. If Google finished it, the account opens and is kept.
         val begun = people.unfinished.lastOrNull()
         val fresh = begun ?: people.fresh()
         if (begun == null && !people.started(fresh)) {
-            if (live == null) { attempt = Attempt(people.current, false); state = State.Broken(people.current) }
-            return@leave tell("This phone could not write down a new account", open = true)
+            return@leave refuse("This phone could not write down a new account")
         }
         before = people.current
         enter(fresh, adding = true)
+    }
+    /** A new account would have to be written over the list that is there. */
+    private fun refuse(why: String = "The accounts saved on this phone could not be read, so no account was added. They were left as they are") {
+        if (live == null) { attempt = Attempt(people.current, false); state = State.Broken(people.current) }
+        tell(why, open = true)
     }
     fun switch(person: Person) {
         if (person.handle != live?.person?.handle || state !is State.Open) leave {
@@ -195,7 +200,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     /** Goes on with a sign-in that was begun earlier. */
     fun resume(person: Person) = leave {
-        if ((people.unfinished + people.older).any { it.handle == person.handle }) { before = people.current; enter(person, adding = true) }
+        if (people.unread) return@leave refuse()
+        if (!people.closed(person.handle) && (people.unfinished + people.older.map { it.person }).any { it.handle == person.handle }) { before = people.current; enter(person, adding = true) }
     }
     /** Google's page once more, in the session that is open. */
     fun signInAgain() {
@@ -243,7 +249,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
     private fun enter(whom: Person, adding: Boolean = false) {
-        val person = if (whom.handle in removed) people.current else whom
+        val person = if (whom.handle in removed || people.closed(whom.handle)) people.current else whom
         val signs = adding && person === whom
         attempt = Attempt(person, signs)
         opening?.cancel()

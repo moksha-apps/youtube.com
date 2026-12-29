@@ -179,7 +179,12 @@ internal fun AskOf(desk: Desk) {
     fun leave() { desk.sheet = null }
     Ask(desk.sheet?.takeIf(desk::asks), ::leave) { ask ->
         when (ask) {
-            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+            is Sheets.Forget -> when (desk.past(ask.person)) {
+                Past.REMOVED -> Question("Finish removing this account?", "You removed it in an earlier version. What is left of its sign-in, lists, drafts and settings leaves this phone when the app starts next.", "Not now", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+                Past.PRIVATE -> Question("Finish closing Incognito?", "What is left of it leaves this phone when the app starts next.", "Not now", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+                Past.UNSURE, Past.BEGUN -> Question("Remove this profile?", "Its sign-in, if it has one, and its lists, drafts and settings leave this phone. Nothing changes at Google.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+                null -> Question("Remove ${desk.named(ask.person).title}?", "Its sign-in, lists, drafts and settings leave this phone. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { leave(); desk.app.remove(ask.person) }
+            }
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.player.editQueue { clear() }; leave() }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { desk.prefs.unsearched(null); leave() }
             Sheets.Private -> Question("Turn off incognito?", "Searches and videos from this session are forgotten now.", "Stay", ::leave, "Turn off") { leave(); desk.app.switch(desk.app.people.current) }
