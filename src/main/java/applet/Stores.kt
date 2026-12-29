@@ -12,12 +12,15 @@ import org.xmlpull.v1.XmlPullParser
  * replace it. So an empty one is believed only when no file was there, or when the file itself says that it is empty.
  *
  * A write that was cut short leaves a spare copy. Android deletes the file and puts the spare in its place before it has
- * read any of it. So every value of the spare is read here first. When it is damaged, Android never gets to open either
- * of the two, and what the file itself says is shown without a way to write.
+ * read any of it. So every value of the spare is read here first. While the file itself can still be read, this phone's
+ * own reader also gets a copy of the spare under another name, because it alone decides what is lost. When either of
+ * them finds damage, Android never gets to open the two, and what the file says is shown without a way to write.
  */
 internal object Stores {
     /** What was read well since the applet started. From then on Android keeps it in memory. */
     private val sound = HashSet<String>()
+    /** Where Android reads the copy of a spare. It is gone again when the answer is there. */
+    private const val TRIAL = "trial"
 
     /** [Unreadable] when something was there before that can't be read now, and [Fixed] when it can only be read. */
     @Synchronized fun open(context: Context, name: String): SharedPreferences {
@@ -28,6 +31,8 @@ internal object Stores {
     /** Only for a removal that the person asked for. A change that is still on its way would put the file back, so it goes first. */
     fun erase(context: Context, name: String): Boolean {
         if (synchronized(this) { sound.remove(name) }) runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().commit() }
+        // An applet that was stopped in the middle can have left a copy of it.
+        synchronized(this) { context.deleteSharedPreferences(TRIAL) }
         return context.deleteSharedPreferences(name)
     }
 
@@ -35,8 +40,12 @@ internal object Stores {
         val file = File(File(context.dataDir, "shared_prefs"), "$name.xml")
         val spare = File("${file.path}.bak")
         val fresh = Files.notExists(file.toPath()) && Files.notExists(spare.toPath())
-        // Both stay as they are when the spare is damaged, also at the next start.
-        if (!Files.notExists(spare.toPath()) && values(spare) == null) return values(file)?.let(::Fixed)
+        if (!Files.notExists(spare.toPath())) {
+            val readable = values(file)
+            val held = values(spare)
+            // Both stay as they are then, also at the next start. Without a readable file there is nothing that Android could take away.
+            if (held == null || readable != null && !taken(context, spare, held)) return readable?.let(::Fixed)
+        }
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {
             val store = context.getSharedPreferences(name, mode)
@@ -45,6 +54,13 @@ internal object Stores {
         }
         return null
     }
+
+    /** Whether Android itself reads all of [held] in a copy of the [spare]. The two real files are not touched for that. */
+    private fun taken(context: Context, spare: File, held: Map<String, Any?>): Boolean = try {
+        context.deleteSharedPreferences(TRIAL)
+        spare.copyTo(File(spare.parentFile, "$TRIAL.xml"), overwrite = true)
+        context.getSharedPreferences(TRIAL, Context.MODE_PRIVATE).all == held
+    } catch (_: Exception) { false } finally { context.deleteSharedPreferences(TRIAL) }
 
     /**
      * Everything in the file. Null when any of it is not what Android writes there: another kind of value, a name used
@@ -81,7 +97,8 @@ internal object Stores {
             "null" -> null
             else -> error("unknown value")
         }
-        check(text.step() == XmlPullParser.END_TAG)
+        // Not even a blank may stand in one of these. Android would refuse the whole file for it.
+        check(text.next() == XmlPullParser.END_TAG)
         return value
     }
 
