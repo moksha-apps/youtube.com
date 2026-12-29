@@ -43,6 +43,9 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     var named by remember(sheet) { mutableStateOf(false) }
     var title by remember(sheet) { mutableStateOf("") }
     var length by remember(sheet) { mutableStateOf(minOf(30L, sheet.duration - sheet.seconds).toString()) }
+    /** What the fields held before the person changed any: the start, the length and the name. */
+    var given by remember(sheet) { mutableStateOf(Triple(time, length, title)) }
+    var replacing by remember(sheet) { mutableStateOf(false) }
     val start = shareTime(time, sheet.duration)
     val id = sheet.videoId
     fun current() = desk.app.desk === desk && desk.sheet === sheet && desk.player.id == id
@@ -87,11 +90,17 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
             Modifier.padding(horizontal = Gutter), 14, colors.error)
     }
     desk.player.clip?.takeIf { it.id == id && it.end <= sheet.duration }?.let { clip ->
-        Line(Glyph.CLOCK, "Last preview · ${clip.title}", if (title.isBlank() || title.trim() == clip.title) "Load the name and times for this video" else "Replaces the name and times you entered") {
-            time = clock(clip.start.toDouble())
-            length = (clip.end - clip.start).toString()
-            title = clip.title
-            named = true
+        val last = Triple(clock(clip.start.toDouble()), (clip.end - clip.start).toString(), clip.title)
+        val held = Triple(time, length, title)
+        val edited = held != given && held != last
+        fun load() { time = last.first; length = last.second; title = last.third; given = last; replacing = false }
+        Line(Glyph.CLOCK, "Last preview · ${clip.title}", if (edited) "Asks before it replaces the name and times you entered" else "Load the name and times for this video") { if (edited) replacing = true else load() }
+        if (replacing && edited) Column(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) {
+            Label("Replace the name and times you entered?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Action("Keep mine") { replacing = false }
+                Action("Replace", tone = Tone.MAIN) { load() }
+            }
         }
     }
     ShareField("Name", title, 100, counter = "${title.length}/100") { title = it }
