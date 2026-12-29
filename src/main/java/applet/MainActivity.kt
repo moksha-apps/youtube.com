@@ -124,24 +124,27 @@ class MainActivity : ComponentActivity() {
         scope.launch { snapshotFlow { wants() }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var held: Player? = null
-            override fun handleOnBackStarted(event: BackEventCompat) { held = app.desk?.takeIf { it.sheet == null }?.player?.takeIf { it.folds } }
+            override fun handleOnBackStarted(event: BackEventCompat) { held = app.desk?.takeIf { it.sheet == null && !app.checking }?.player?.takeIf { it.folds } }
             override fun handleOnBackProgressed(event: BackEventCompat) {
                 val desk = app.desk ?: return
                 val player = held
                 when {
+                    // Behind the cover nothing moves.
+                    app.checking -> { desk.leaving = null; player?.rest(); held = null }
                     desk.sheet != null -> Unit
                     player != null -> player.lean(event.progress * .3f)
                     desk.player.stage == Stage.HIDDEN || desk.player.stage == Stage.MINI -> desk.leaving = event.progress
                 }
             }
             override fun handleOnBackCancelled() { app.desk?.leaving = null; held?.rest(); held = null }
-            override fun handleOnBackPressed() { app.desk?.leaving = null; held = null; if (!back()) finish() }
+            override fun handleOnBackPressed() { app.desk?.leaving = null; if (app.checking) held?.rest(); held = null; if (!back()) finish() }
         })
         app.begin()
     }
 
     private fun back(): Boolean {
         val desk = app.desk ?: return false
+        if (app.uncover()) return true
         // Its own window hears Back as soon as it is in front. Before anybody has seen it, Back says nothing about it.
         desk.sheet?.let { if (app.asked === it || !desk.shows(it)) desk.sheet = null; return true }
         if (desk.player.back() || desk.back()) return true

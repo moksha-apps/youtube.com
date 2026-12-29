@@ -65,6 +65,8 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
     var website by mutableStateOf(false)
     internal var asked = false
     internal var openingLink = false
+    /** The visit to the website that was asked for and is not in front yet. */
+    internal var coming: Any? = null
     /** Somebody's things were open in it, so its pages may hold more than the one that browses. */
     internal var admitted = false
     /** The person signed in here or let another channel in, so what is found about it is written down once. Any other start only looks. */
@@ -728,6 +730,22 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         else { desk?.drafts?.flush(); desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
+    /**
+     * Back while the cover is up. It ends a visit that is still on its way, so the cover goes as soon as the account is
+     * proven again. Nothing behind the cover hears of it, because nobody can see what it would change.
+     */
+    fun uncover(): Boolean {
+        val now = live ?: return false
+        if (!checking || desk == null) return false
+        if (now.coming != null && !now.website) {
+            now.coming = null
+            now.visits++
+            now.main.resting = !foreground
+            now.scope.launch { again(now) }
+        }
+        return true
+    }
+
     /** Cover the previous account before navigation can replace its document. The [context] shows the page. */
     fun website(path: String, title: String, context: String = MAIN, shown: () -> Unit = {}) {
         val source = desk ?: return
@@ -742,6 +760,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!current()) { if (context == CHAT) source.chat.stayed(); return }
         hide()
         now.main.resting = true
+        val visiting = Any()
+        now.coming = visiting
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
             var silent = true
             val opened = try {
@@ -751,6 +771,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
+            val wanted = now.coming === visiting
+            if (wanted) now.coming = null
+            // Back came while the browser was already opening it.
+            if (opened && !wanted) { try { now.session.showWebsite(context, false) } catch (_: ClientFailure) { broken(now) }; return@launch }
             // The page that came to the front counts as a visit of its own, so only the account is compared.
             if (opened && live === now && desk === source && !now.over) shown()
             if (!opened && context == CHAT) source.chat.stayed()
