@@ -12,10 +12,17 @@ const MARK = 'moksha=chat';
 const KEPT = 400;
 const PART = 80;
 const WORDS = 1200;
-/** Letters of all entries together, and of one answer. A few long messages weigh more than many short ones. */
+/** Bytes of all entries together, of one whole answer, and of one entry. A few long messages weigh more than many short ones. */
 const KEPT_SIZE = 300_000;
 const PART_SIZE = 48_000;
+const ENTRY_SIZE = 12_000;
 const LINK = 1000;
+const ID = 200;
+/** How many deleted messages one entry names. */
+const GONE = 50;
+const encoder = new TextEncoder();
+const bytes = (value: unknown) => encoder.encode(JSON.stringify(value)).length;
+const isId = (id: unknown): id is string => typeof id === 'string' && id.length > 0 && id.length <= ID;
 
 interface Row {
   id: string; kind: 'text' | 'paid' | 'member' | 'notice'; name?: string; photo?: string; role?: string; verified?: boolean;
@@ -24,7 +31,7 @@ interface Row {
 interface Entry { n: number; size: number; row?: Row; on?: string; gone?: string[] }
 
 const state = {
-  doc: '', address: '', known: false, size: 0, /** The last entry that made room for newer ones. */ dropped: 0, note: '', ended: false, count: 0, heard: 0, failed: false,
+  doc: '', address: '', known: false, size: 0, /** The last entry that made room for newer ones. */ dropped: 0, note: '', /** YouTube named no next answer. That alone does not say why. */ stopped: false, count: 0, heard: 0, failed: false,
   view: '', views: {} as Record<string, string>, entries: [] as Entry[], authors: new Map<string, string>(),
 };
 
@@ -43,14 +50,16 @@ export function words(message: Json): { text: string; links?: [number, number, s
   return links.length ? { text: whole.slice(0, WORDS), links: links.slice(0, 20) } : { text: whole.slice(0, WORDS) };
 }
 
+const short = (url: string | undefined) => url && url.length <= LINK ? url : undefined;
+
 /** One message as the app draws it, or null for what it does not show. Menus and buttons of a message are not read. */
 export function row(item: Json): Row | null {
   const [name, it] = Object.entries<Json>(item ?? {})[0] ?? [];
-  if (!it?.id) return null;
+  if (!isId(it?.id)) return null;
   const by = (from: Json) => {
     const badges: string[] = (from.authorBadges ?? []).map((one: Json) => one?.liveChatAuthorBadgeRenderer).flatMap((badge: Json) => badge?.icon?.iconType ?? (badge?.customThumbnail ? 'MEMBER' : []));
     return {
-      name: text(from.authorName).slice(0, 100), photo: picture(from.authorPhoto, 64), verified: badges.includes('VERIFIED'),
+      name: text(from.authorName).slice(0, 100), photo: short(picture(from.authorPhoto, 64)), verified: badges.includes('VERIFIED'),
       role: ['OWNER', 'MODERATOR', 'MEMBER'].find(role => badges.includes(role))?.toLowerCase(),
     };
   };
@@ -78,7 +87,11 @@ export function row(item: Json): Row | null {
 }
 
 function put(entry: Omit<Entry, 'n' | 'size'>) {
-  const size = JSON.stringify(entry).length;
+  // With its number and the comma after it, as it stands in the answer.
+  const weigh = () => bytes({ n: state.count + 1, ...entry }) + 1;
+  let size = weigh();
+  if (size > ENTRY_SIZE && entry.row?.links) { const { links: _, ...row } = entry.row; entry = { ...entry, row }; size = weigh(); }
+  if (size > ENTRY_SIZE) return;
   state.entries.push({ n: ++state.count, size, ...entry });
   state.size += size;
   while (state.entries.length > 1 && (state.entries.length > KEPT || state.size > KEPT_SIZE)) {
@@ -88,19 +101,20 @@ function put(entry: Omit<Entry, 'n' | 'size'>) {
   }
 }
 
-function forget(ids: string[]) {
+function forget(all: unknown[]) {
+  const ids = all.filter(isId);
   if (!ids.length) return;
   for (const id of ids) state.authors.delete(id);
   state.entries = state.entries.filter(entry => !entry.row || !ids.includes(entry.row.id));
   state.size = state.entries.reduce((sum, entry) => sum + entry.size, 0);
-  put({ gone: ids });
+  for (let at = 0; at < ids.length; at += GONE) put({ gone: ids.slice(at, at + GONE) });
 }
 
 function add(item: Json, on?: string) {
   const next = row(item);
   if (!next) return;
   const author = Object.values<Json>(item)[0]?.authorExternalChannelId;
-  if (author) state.authors.set(next.id, author);
+  if (isId(author)) state.authors.set(next.id, author);
   if (state.authors.size > KEPT) state.authors.delete(state.authors.keys().next().value!);
   put(on ? { row: next, on } : { row: next });
 }
@@ -110,7 +124,7 @@ function follow(actions: Json) {
     if (action?.addChatItemAction) add(action.addChatItemAction.item);
     else if (action?.replaceChatItemAction) {
       const { targetItemId, replacementItem } = action.replaceChatItemAction;
-      if (row(replacementItem)) add(replacementItem, targetItemId); else if (targetItemId) forget([targetItemId]);
+      if (row(replacementItem)) add(replacementItem, isId(targetItemId) ? targetItemId : undefined); else if (targetItemId) forget([targetItemId]);
     } else if (action?.markChatItemAsDeletedAction || action?.removeChatItemAction) {
       const id = (action.markChatItemAsDeletedAction ?? action.removeChatItemAction).targetItemId;
       if (id) forget([id]);
@@ -139,7 +153,7 @@ export function first(data: Json): boolean {
   if (!chat && !note) return false;
   state.known = true;
   state.heard = Date.now();
-  if (chat) { choices(chat); follow(chat.actions); state.ended = !chat.continuations?.length; }
+  if (chat) { choices(chat); follow(chat.actions); state.stopped = !chat.continuations?.length; }
   else state.note = (text(note.text) || 'Chat is turned off for this live stream.').slice(0, 300);
   return true;
 }
@@ -151,19 +165,21 @@ function next(status: number, body: Json) {
   state.failed = false;
   state.heard = Date.now();
   follow(chat.actions);
-  if (!chat.continuations?.length) state.ended = true;
+  state.stopped = !chat.continuations?.length;
 }
 
-/** The reader's browser profile never signs in. If somebody were signed in here, nothing of the page would be read. */
-function signedIn(): boolean {
-  try { return (window as Json).ytcfg?.get?.('LOGGED_IN') === true; } catch { return true; }
+/** The reader's browser profile never signs in. Until the page says itself that nobody is signed in, nothing of it is read. */
+function guest(): boolean {
+  try { return (window as Json).ytcfg?.get?.('LOGGED_IN') === false; } catch { return false; }
 }
 
-/** The website may move on inside its document. What it shows then is no longer this chat. */
+/** The website may move on inside its document. Without the mark and the very chat that was asked for, it is another page. */
 function still(): boolean {
-  if (location.pathname !== PATH) return false;
-  const now = new URLSearchParams(location.search).get('v');
-  return !now || now === new URLSearchParams(state.address).get('v');
+  if (location.pathname !== PATH || !location.search.slice(1).split('&').includes(MARK)) return false;
+  const asked = new URLSearchParams(state.address);
+  const now = new URLSearchParams(location.search);
+  const names = ['v', 'continuation'];
+  return names.some(name => asked.get(name)) && names.every(name => asked.get(name) === now.get(name));
 }
 
 /** Nothing on this page can be seen, focused, tapped or typed in. */
@@ -203,35 +219,36 @@ export function startChat(location: Pick<Location, 'pathname' | 'search'>): bool
     if (reads(path)) reply.then(async response => {
       let body: Json = null;
       try { body = await response.clone().json(); } catch { /* A failure page is not JSON. */ }
-      try { next(response.status, body); } catch { console.warn('YouTube: a chat answer did not read'); }
+      try { if (still() && guest()) next(response.status, body); } catch { console.warn('YouTube: a chat answer did not read'); }
     }, () => { state.failed = true; });
     return reply;
   } as typeof window.fetch;
   seal();
-  const look = setInterval(() => { seal(); if (!signedIn() && first((window as Json).ytInitialData)) clearInterval(look); }, 100);
+  const look = setInterval(() => { seal(); if (still() && guest() && first((window as Json).ytInitialData)) clearInterval(look); }, 100);
   document.addEventListener('focusin', seal, true);
   return true;
 }
 
 const chat: Control = (args: Json) => {
   if (!state.doc || typeof args?.key !== 'string' || !state.address.slice(1).split('&').includes(args.key)) return { here: false };
-  if (!still() || signedIn() || !seal()) return { here: false };
+  if (!still() || !guest() || !seal()) return { here: false };
   const after = args.doc === state.doc ? Number(args.after) || 0 : 0;
   const waiting = state.entries.filter(entry => entry.n > after);
+  const answer = {
+    here: true, doc: state.doc, known: state.known, note: state.note, stopped: state.stopped, failed: state.failed,
+    // Entries the app never got are gone, so it starts again with everything that is still here.
+    reset: after < state.dropped,
+    quiet: state.heard ? Date.now() - state.heard : 0, view: state.view, views: state.views,
+    after: state.count, more: false, entries: [] as Omit<Entry, 'size'>[],
+  };
   const part: Entry[] = [];
-  let size = 0;
+  let size = bytes(answer);
   for (const entry of waiting) {
     if (part.length && (part.length >= PART || size + entry.size > PART_SIZE)) break;
     part.push(entry);
     size += entry.size;
   }
-  return {
-    here: true, doc: state.doc, known: state.known, note: state.note, ended: state.ended, failed: state.failed,
-    // Entries the app never got are gone, so it starts again with everything that is still here.
-    reset: after < state.dropped,
-    quiet: state.heard ? Date.now() - state.heard : 0, view: state.view, views: state.views,
-    after: part.at(-1)?.n ?? after, more: waiting.length > part.length, entries: part.map(({ size: _, ...entry }) => entry),
-  };
+  return { ...answer, after: part.at(-1)?.n ?? after, more: waiting.length > part.length, entries: part.map(({ size: _, ...entry }) => entry) };
 };
 
 export const chatControls = { chat };

@@ -95,14 +95,15 @@ class Chat(private val desk: Desk) {
             snapshotFlow {
                 val player = desk.player
                 when {
+                    player.panel != Panel.CHAT || player.stage != Stage.WATCH || !desk.app.foreground -> Rest
                     desk.live.website || desk.app.checking || visiting -> Hold
-                    player.panel == Panel.CHAT && player.stage == Stage.WATCH && desk.app.foreground -> Follow(player.id, desk.app.reach.offline, tries)
-                    else -> Rest
+                    else -> Follow(player.id, desk.app.reach.offline, tries)
                 }
             }.collectLatest { want ->
                 when (want) {
                     is Follow -> follow(want.video)
-                    Hold -> Unit
+                    // A visit to YouTube can last. Its browser does not wait here all that time.
+                    Hold -> { delay(HELD); release() }
                     // A short look elsewhere does not lose the place in the chat.
                     Rest -> { delay(10_000); release() }
                 }
@@ -110,14 +111,15 @@ class Chat(private val desk: Desk) {
         }
     }
 
-    fun retry() { if (held.isEmpty()) phase = Phase.LOADING; page = null; stuck = false; tries++ }
+    /** Loads the chat anew, whatever it had come to. Its messages stay until the new ones are there. */
+    fun retry() { phase = Phase.LOADING; page = null; stuck = false; tries++ }
     fun choose(next: String) { desk.prefs.chatView = next; if (phase == Phase.OPEN && next != view) switching = true }
 
     /** A session of its own in the reader's profile. An Incognito visit reads in its own profile, which goes with it. */
     private suspend fun open(): Reader? {
         reader?.let { if (it.session.failure.value == null) return it else release() }
         val person = desk.live.person
-        val profile = (if (person.privateViewing) person.handle else desk.app.people.reader()) ?: return null
+        val profile = (if (person.privateViewing) person.handle else desk.app.people.reader()?.takeIf { it != person.handle }) ?: return null
         val session = Session.open(desk.app.activity, Bindings.CONFIG, Bindings.MODULE, slot = "chat.${++count}", profile = profile)
         var kept = false
         try {
@@ -183,7 +185,7 @@ class Chat(private val desk: Desk) {
                 val wish = desk.prefs.chatView
                 val to = views[wish]
                 // A page that does not say what it shows is asked once, and only because the person chose.
-                if (!tried && to != null && shown != wish && (shown.isNotEmpty() || switching) && !told.optBoolean("ended")) {
+                if (!tried && to != null && shown != wish && (shown.isNotEmpty() || switching) && !told.optBoolean("stopped")) {
                     switching = true
                     asked = wish
                     if (!load(id, "continuation=$to")) return failed()
@@ -199,9 +201,14 @@ class Chat(private val desk: Desk) {
                 val last = parts.last()
                 view = shown
                 switching = false
-                // The last messages come before the end does.
-                if (last.optBoolean("ended") && !last.optBoolean("more")) { stuck = false; phase = Phase.ENDED; return release() }
                 phase = Phase.OPEN
+                // The page has nothing to ask for next. Only the stream itself says that it has ended.
+                if (last.optBoolean("stopped") && !last.optBoolean("more")) {
+                    stuck = false
+                    withTimeoutOrNull(WAIT) { snapshotFlow { desk.player.now.let { it.id == id && it.broadcast?.status == "ended" } }.first { it } } ?: return failed()
+                    phase = Phase.ENDED
+                    return release()
+                }
                 val quiet = last.optLong("quiet")
                 stuck = last.optBoolean("failed") && quiet > 15_000 || quiet > 90_000
             } else if (told != null && met === now) return failed()
@@ -285,6 +292,7 @@ class Chat(private val desk: Desk) {
         const val KEPT_SIZE = 200_000
         const val PARTS = 12
         const val WAIT = 20_000L
+        const val HELD = 30_000L
         /** Each session in this process needs a name of its own. */
         var count = 0
     }
