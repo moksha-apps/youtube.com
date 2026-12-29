@@ -14,7 +14,8 @@ import org.xmlpull.v1.XmlPullParser
  * A write that was cut short leaves a spare copy. Android deletes the file and puts the spare in its place before it has
  * read any of it. So every value of the spare is read here first. While there still is a file, this phone's own reader
  * also gets a copy of the spare under another name, because it alone decides what is lost. When there is damage in
- * either of the two, Android never gets to open them, and what the sound one says is shown without a way to write.
+ * either of the two, Android never gets to open them, and what the sound one says is shown without a way to write. Only
+ * a file without a single byte has nothing to lose, so Android may put a sound spare in its place.
  */
 internal object Stores {
     /** What was read well since the applet started. From then on Android keeps it in memory. */
@@ -45,10 +46,12 @@ internal object Stores {
         val gone = Files.notExists(file.toPath())
         val fresh = gone && Files.notExists(spare.toPath())
         if (!Files.notExists(spare.toPath())) {
-            val readable = if (gone) null else values(file)
+            // There is nothing that Android could take away then.
+            val free = gone || Files.isRegularFile(file.toPath()) && Files.size(file.toPath()) == 0L
+            val readable = if (free) null else values(file)
             val held = values(spare)
-            // Both stay as they are then, also at the next start. Only without a file is there nothing that Android could take away.
-            if (held == null || !gone && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let(::Fixed)
+            // Both stay as they are then, also at the next start.
+            if (held == null || !free && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let(::Fixed)
         }
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {
