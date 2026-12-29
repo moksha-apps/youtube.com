@@ -48,7 +48,7 @@ sealed interface State {
 data class Told(val text: String, val action: String = "", val at: Long = System.nanoTime(), val open: Boolean = false, val run: () -> Unit = {})
 
 /** One try to open somebody's YouTube. Another try is for the same person and the same wish to sign in. */
-@Immutable class Attempt(val person: Person, val adding: Boolean)
+@Immutable class Attempt(val person: Person, val adding: Boolean, val deliberate: Boolean = adding)
 
 /** One open session with the website, in the browser profile of one person. */
 class Live(val session: Session, val person: Person, scope: CoroutineScope, private var approved: String = "") {
@@ -66,6 +66,8 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
     internal var openingLink = false
     /** Somebody's things were open in it, so its pages may hold more than the one that browses. */
     internal var admitted = false
+    /** The person signed in here or let another channel in, so what is found about it is written down once. Any other start only looks. */
+    internal var deliberate = false
     /** Counts how often the website came to the front, so that a check of an earlier visit does not end a later one. */
     internal var visits = 0
     internal val since = SystemClock.elapsedRealtime()
@@ -80,13 +82,15 @@ class Live(val session: Session, val person: Person, scope: CoroutineScope, priv
 class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> Stand) {
     private val store = Lenient(activity.getSharedPreferences("app", Context.MODE_PRIVATE))
     val people = People(activity) { store.all }
+    /** The channels that opened since the start, also those that are not written down. */
+    private val loose = HashMap<String, Set<String>>()
     val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
         get() = look.value
         set(value) { desk?.prefs?.theme = value.name; wear(value, asked = true) }
     /** Each account has its own look. The last one is kept, so that the next start opens with it. Something else in its place stays until the person picks a look. */
-    private fun wear(value: Theme, asked: Boolean = false) { look.value = value; if (asked || store.fits("theme", value.name)) store.edit().putString("theme", value.name).apply() }
+    private fun wear(value: Theme, asked: Boolean = false) { look.value = value; if (asked || store.fits("theme", value.name) && store.getString("theme", null) != value.name) store.edit().putString("theme", value.name).apply() }
     val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
     var state by mutableStateOf(initialScreen(people.chosen ?: Person.GUEST, people.all.isNotEmpty() || people.frozen,
@@ -140,7 +144,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun privateViewing() = leave {
         val guest = people.privateGuest()
         // Leave the regular profile selected. A killed process can never restore this one.
-        if (people.started(guest)) enter(guest) else tell(if (people.frozen) stuck else "Could not create an isolated browser profile", open = true)
+        if (people.started(guest)) enter(guest, deliberate = true) else tell(if (people.frozen) stuck else "Could not create an isolated browser profile", open = true)
     }
     fun leavePrivate() = leave { home() }
     /** Always in a profile that nobody has used. Only [resume] goes on with an earlier one. */
@@ -177,7 +181,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
     private fun known(person: Person) = people.all.any { it.handle == person.handle }
-    fun retry() = attempt.let { enter(it.person, it.adding) }
+    fun retry() = attempt.let { enter(it.person, it.adding, deliberate = it.deliberate) }
     /** Asks the first page again whose it is, without closing what is open. A page that failed to load can say nothing, so it is loaded again. The page that plays has [Player.reprove]. */
     fun prove() {
         val now = live ?: return
@@ -261,19 +265,20 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** The channels that are written down for somebody, in the list as well. */
     private fun channels(person: Person) = owners(person.handle) + people.all.filter { it.handle == person.handle && it.owner.isNotEmpty() }.map { it.owner }
     /** Null when it is there but can't be read. */
-    private fun scopes(handle: String): Set<String>? = try { store.getStringSet(People.OWNERS + handle, null).orEmpty() } catch (_: ClassCastException) { null }
+    private fun scopes(handle: String): Set<String>? = written(handle)?.plus(loose[handle].orEmpty())
+    private fun written(handle: String): Set<String>? = try { store.getStringSet(People.OWNERS + handle, null).orEmpty() } catch (_: ClassCastException) { null }
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
-    private fun enter(person: Person, adding: Boolean = false, approved: String = "") {
+    private fun enter(person: Person, adding: Boolean = false, approved: String = "", deliberate: Boolean = adding || approved.isNotEmpty()) {
         if (person.handle in removed || !people.opens(person)) return choose()
-        attempt = Attempt(person, adding)
+        attempt = Attempt(person, adding, deliberate)
         val last = shut(State.Opening(person))
         // Their own look from the start, when it is clear which of their channels opens.
         owners(person.handle).singleOrNull()?.let { wear(Theme.named(Lenient(activity.getSharedPreferences(settings(it, person.handle), Context.MODE_PRIVATE)).getString("theme", null))) }
         if (!person.guest) signedOut = null
         opening = scope.launch {
             withTimeoutOrNull(5_000) { while (last != null && !last.session.closed) delay(20) }
-            try { connect(person, adding, approved) }
+            try { connect(person, adding, approved, deliberate) }
             catch (cancelled: CancellationException) { throw cancelled }
             catch (failure: Exception) {
                 Log.w("applet", "session did not open", failure)
@@ -306,7 +311,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun allowed(found: State.Found) = !people.frozen || found.owner in channels(found.person)
 
     /** Opens a session and stays with it. A phone that is only slow to start its browser gets a few more tries before the person is asked. */
-    private suspend fun connect(person: Person, adding: Boolean, approved: String) {
+    private suspend fun connect(person: Person, adding: Boolean, approved: String, deliberate: Boolean) {
         var pause = 500L
         var tries = 0
         while (true) {
@@ -317,6 +322,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 opened = Session.open(activity, Bindings.CONFIG, Bindings.MODULE, profile = person.handle.ifEmpty { null })
                 val session = opened
                 val now = Live(session, person, scope, approval)
+                now.deliberate = deliberate
                 live = now
                 session.onSignal { signal -> now.scope.launch { react(now, signal) } }
                 stand().hold(now)
@@ -528,7 +534,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             desk?.close()
             told = null
             state = State.Opening(person)
-            now.scope.launch { runCatching { now.session.flushProfile() }; if (live === now) enter(person) }
+            now.scope.launch { runCatching { now.session.flushProfile() }; if (live === now) enter(person, deliberate = now.deliberate) }
             return
         }
         now.approves("")
@@ -540,10 +546,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         // While something can't be explained nothing is written down, not even a guest. A channel that nobody wrote down stays closed then.
         if (people.frozen) { if (!now.guest && owner !in scopes) return choose(FROZEN) }
         // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
-        else if (owner !in owners(person.handle) && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
+        else if (now.deliberate && owner !in written(person.handle).orEmpty() && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
+        // A start that nobody asked anything of writes nothing about the accounts. The channel is remembered for a removal.
+        loose[person.handle] = loose[person.handle].orEmpty() + owner
         if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); people.choose(person) }
         attempt = Attempt(person, false)
         now.admitted = true
+        // Earlier builds wrote no channel next to the name. With one channel ever used here the name can only be its own.
+        val sole = !person.guest && scopes.all { it == owner }
+        if (sole && scopes.isNotEmpty()) people.name(Person(person.handle, owner = owner), sole = true)
         val next = Desk(this, now, owner, activity)
         checking = false
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
@@ -556,7 +567,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 snapshotFlow { page.value?.optJSONObject("head") }.collect { head ->
                     val name = head?.optString("title").orEmpty()
                     if (name.isNotEmpty() && !named) { named = true; tell("You're using YouTube as $name") }
-                    if (name.isNotEmpty() && !person.guest) people.name(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar"), owner = owner))
+                    val complete = name.isNotEmpty() && head!!.optString("avatar").isNotEmpty()
+                    if (name.isNotEmpty() && !person.guest) people.name(Person(person.handle, name, head!!.optString("handle"), head.optString("avatar"), owner = owner), sole, save = now.deliberate && complete)
+                    if (complete) now.deliberate = false
                 }
             }
             // The name and picture of a new account or another channel are on this page. The first rows are not kept waiting for it.

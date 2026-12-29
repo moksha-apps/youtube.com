@@ -52,8 +52,12 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     var frozen by mutableStateOf(false)
         private set
     private var standing by mutableStateOf(emptyMap<String, Standing>())
-    var all by mutableStateOf(emptyList<Person>())
-        private set
+    /** The rows as they are written down. */
+    private var saved by mutableStateOf(emptyList<Person>())
+    /** What YouTube said about the open accounts since the start. It is written down only when the person changes something about the accounts. */
+    private var heard by mutableStateOf(emptyMap<String, Heard>())
+    /** The accounts as every list shows them, with the newest name and picture. */
+    val all get() = saved.map { row -> heard[row.handle]?.over(row) ?: row }
     /** The one sign-in that Google's page was opened for and that did not end. With more than one nobody can say whose it is. */
     var unfinished by mutableStateOf<Person?>(null)
         private set
@@ -62,14 +66,25 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     /** The Incognito profiles of this start. Those of an earlier one never open again. */
     private val fleeting = HashSet<String>()
 
-    init {
-        look()
-        // The first builds wrote the list down as it is.
-        if (word("all")?.startsWith("[") == true) write(all)
+    // The first builds wrote the list down as it is. It stays like that until the person changes something about it.
+    init { look() }
+
+    /** What a channel's own page said about it. [sole] when no other channel was ever open in this profile, so a row without a channel is about this one. */
+    private class Heard(val said: Person, val sole: Boolean) {
+        private fun same(row: Person) = row.owner == said.owner || row.owner.isEmpty() && (sole || row.name.isEmpty() || row.name == said.name)
+        private fun joined(row: Person) = row.copy(name = said.name.ifEmpty { row.name }, detail = said.detail.ifEmpty { row.detail }, avatar = said.avatar.ifEmpty { row.avatar }, owner = said.owner)
+        fun over(row: Person) = if (same(row)) joined(row) else said
+        /** What may be written down. A header with something missing never takes away what is known of another channel. */
+        fun kept(row: Person) = if (same(row)) joined(row) else if (said.name.isNotEmpty() && said.detail.isNotEmpty() && said.avatar.isNotEmpty()) said else row
+        fun then(next: Person, sole: Boolean) = Heard(if (next.owner == said.owner) joined(next).let { it.copy(name = next.name.ifEmpty { it.name }, detail = next.detail.ifEmpty { it.detail }, avatar = next.avatar.ifEmpty { it.avatar }) } else next, sole)
     }
 
     /** The [sound] rows of the list, and the handles that a damaged or repeated row names. Those stay reserved. [whole] when there was nothing else. */
     private class Listed(val sound: List<Person>, val disputed: Set<String>, val whole: Boolean)
+
+    /** The list as it was read last. The same text says the same, and opening it again takes the phone's key store each time. */
+    private var text0: String? = null
+    private var read0: Listed? = null
 
     /** What was found: the rows of the list, what each profile is, and whether all that could be explained. */
     private class Found(val rows: List<Person>, val standing: Map<String, Standing>, val whole: Boolean)
@@ -85,7 +100,7 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
                 null -> NOBODY
                 // An empty text is only a new list when nothing else is there.
                 "" -> if (kept.size == 1) NOBODY else return null
-                else -> rows(text as String)
+                else -> (text as String).let { if (it == text0) read0!! else rows(it).also { list -> text0 = it; read0 = list } }
             }
         } catch (_: Exception) { return null }
         val rows = list.sound
@@ -129,7 +144,7 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         if (found == null) unread = true
         if (found == null || !found.whole || found.standing.containsValue(Standing.DOUBT)) frozen = true
         standing = found?.standing.orEmpty()
-        all = found?.rows.orEmpty().filter { standing[it.handle] == Standing.ACCOUNT }
+        saved = found?.rows.orEmpty().filter { standing[it.handle] == Standing.ACCOUNT }
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
     /** The person asked to read a list again that could not be read. A list that still can't be stays as it is. */
@@ -151,16 +166,18 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
 
     /** Who was chosen, also a guest. Null when nobody was, or when that can't be read or can't be trusted: then the person is asked. */
     val chosen: Person? get() {
-        val handle = picked ?: if (unread) null else word("current")
+        val handle = picked ?: if (unread) null else word("current") ?: only
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
+    /** With one account and no choice written down there is nothing to ask. After a removal nobody was chosen, so the person is asked. */
+    private val only get() = if (frozen || store.contains("current") || handles(REMOVED).isNotEmpty()) null else saved.singleOrNull()?.handle
     /** What was chosen last can't be opened, and it can't be replaced for good either. */
     val stale get() = frozen && !unread && picked == null && chosen == null && store.contains("current")
     /** While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor changed. */
     fun choose(person: Person) {
         val edit = edit()
         if (person.handle.isNotEmpty() && standing[person.handle] != Standing.ACCOUNT) return
-        if (edit == null) picked = person.handle else { picked = null; edit.putString("current", person.handle).apply() }
+        if (edit == null) picked = person.handle else { picked = null; if (word("current") != person.handle) edit.putString("current", person.handle).apply() }
     }
 
     /** Whether there is saved data that belongs to none of the accounts here, as far as anybody can tell. */
@@ -213,19 +230,26 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     /** Puts the account of a finished sign-in in the list. False when the phone did not write it down. Its things may not open then, because the next start would not know it. */
     fun keep(person: Person): Boolean {
         look()
-        return standing[person.handle] == Standing.UNFINISHED && write(all + person) { putStringSet(UNFINISHED, handles(UNFINISHED) - person.handle) }
+        return standing[person.handle] == Standing.UNFINISHED && write(saved + person) { putStringSet(UNFINISHED, handles(UNFINISHED) - person.handle) }
     }
 
-    /** What YouTube calls an account that is in the list. It says nothing about a mark, so it never takes one away. */
-    fun name(person: Person) {
+    /**
+     * What YouTube calls the channel that is open and proven. Watching writes nothing down, so it is only remembered,
+     * unless [save] says that the person is signing in or let another channel in just now.
+     */
+    fun name(person: Person, sole: Boolean = false, save: Boolean = false) {
+        if (person.owner.isEmpty()) return
+        val next = heard[person.handle]?.then(person, sole) ?: Heard(person, sole)
+        heard = heard + (person.handle to next)
+        if (!save) return
         look()
-        if (all.any { it.handle == person.handle && it != person }) write(all.map { if (it.handle == person.handle) person else it })
+        if (saved.any { it.handle == person.handle && next.kept(it) != it }) write(saved)
     }
 
     /** False when the phone did not write it down. The account then stays in the list. */
     fun remove(person: Person): Boolean {
         look()
-        return all.any { it.handle == person.handle } && write(all.filter { it.handle != person.handle }) {
+        return saved.any { it.handle == person.handle } && write(saved.filter { it.handle != person.handle }) {
             putStringSet(REMOVED, handles(REMOVED) + person.handle)
             // Nobody was chosen in its place, so the person is asked.
             if (word("current") == person.handle) remove("current")
@@ -233,9 +257,10 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     }
 
     fun move(person: Person, by: Int): Boolean {
-        val at = all.indexOfFirst { it.handle == person.handle }
-        if (at < 0 || at + by !in all.indices) return false
-        val next = all.toMutableList()
+        look()
+        val at = saved.indexOfFirst { it.handle == person.handle }
+        if (at < 0 || at + by !in saved.indices) return false
+        val next = saved.toMutableList()
         next.add(at + by, next.removeAt(at))
         return write(next)
     }
@@ -243,10 +268,13 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     /** Its profile and everything the app kept for it are gone. */
     fun erased(handle: String) = edit()?.putStringSet(REMOVED, handles(REMOVED) - handle)?.commit().also { look() } == true
 
-    /** The new list has to be readable again before it takes the place of the one that is there. */
+    /**
+     * Only for something that the person does with the accounts. What YouTube said about them since the start goes with
+     * it. The new list has to be readable again before it takes the place of the one that is there.
+     */
     private fun write(next: List<Person>, also: SharedPreferences.Editor.() -> Unit = {}): Boolean {
         val edit = edit() ?: return false
-        val text = JSONArray(next.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar, "owner" to it.owner) }).toString()
+        val text = JSONArray(next.map { row -> heard[row.handle]?.kept(row) ?: row }.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar, "owner" to it.owner) }).toString()
         val sealed = runCatching { vault.lock(text).takeIf { vault.unlock(it) == text } }.getOrNull() ?: return false
         return edit.putString("all", sealed).apply(also).commit().also { look() }
     }
