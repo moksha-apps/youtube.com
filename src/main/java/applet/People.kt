@@ -164,13 +164,14 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         }
     }
 
-    /** Who was chosen, also a guest. Null when nobody was, or when that can't be read or can't be trusted: then the person is asked. */
+    /**
+     * Who was chosen, also a guest, whose name is empty. Null when nobody was, or when that can't be read or can't be
+     * trusted: then the person is asked. One account alone is no answer, because somebody else may hold the phone.
+     */
     val chosen: Person? get() {
-        val handle = picked ?: if (unread) null else word("current") ?: only
+        val handle = picked ?: if (unread) null else word("current")
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
-    /** With one account and no choice written down there is nothing to ask. After a removal nobody was chosen, so the person is asked. */
-    private val only get() = if (frozen || store.contains("current") || handles(REMOVED).isNotEmpty()) null else saved.singleOrNull()?.handle
     /** What was chosen last can't be opened, and it can't be replaced for good either. */
     val stale get() = frozen && !unread && picked == null && chosen == null && store.contains("current")
     /** While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor changed. */
