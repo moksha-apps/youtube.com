@@ -1254,8 +1254,10 @@ class Player(private val desk: Desk) {
         if (natural && counts) count() else ends()
     }
     private val counts get() = !broken && ready && desk.following && onward() != null
-    /** The countdown and its Cancel are on the screen, in the window that has the person's touches. The screen says so. */
-    internal var faced by mutableStateOf(false)
+    /** The video whose countdown is on the screen with its whole Cancel, in the window that has the person's touches. The screen says so. */
+    internal var faced by mutableStateOf<Video?>(null)
+    /** Whether the person could cancel what is counted down to now. A sheet that was just asked for already covers it. */
+    private val cancels get() = proposed.let { it != null && it.same(faced) } && desk.sheet == null && desk.app.foreground
     /** Counts down to the next video. */
     private fun count() {
         counting?.cancel()
@@ -1271,9 +1273,10 @@ class Player(private val desk: Desk) {
                 countdown = left
                 // Only a second that the person could use to cancel counts. In the small bar or behind a sheet the time stands still.
                 do {
-                    snapshotFlow { faced }.first { it }
-                    val away = withTimeoutOrNull(1_000) { snapshotFlow { faced }.first { !it } } != null
-                } while (away)
+                    snapshotFlow { cancels }.first { it }
+                    val away = withTimeoutOrNull(1_000) { snapshotFlow { cancels }.first { !it } } != null
+                    // What changed at the very end has not been told yet, so it is looked at once more.
+                } while (away || !cancels)
             }
             if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
             if (!onward().same(next)) return@launch count()

@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.input.pointer.*
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -402,9 +405,12 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
 @Composable
 private fun Over(title: String, detail: String, modifier: Modifier = Modifier, eyebrow: String = "", actions: @Composable RowScope.() -> Unit) =
     Column(modifier.fillMaxSize().background(Deep).pointerInput(Unit) { detectTapGestures { } }.padding(start = 20.dp, end = 20.dp, top = 28.dp), Arrangement.Center) {
-        if (eyebrow.isNotEmpty()) Label(eyebrow, Modifier.padding(bottom = 6.dp), 13, Night.mark, FontWeight.Bold)
-        Label(title, size = 17, color = Night.ink, weight = FontWeight.Bold, lines = roomy(2))
-        if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 4.dp), 13.5f, Night.muted, lines = 2)
+        // The buttons take their height first. Large text gets what is left above them, and is cut off there.
+        Column(Modifier.weight(1f, false).clipToBounds()) {
+            if (eyebrow.isNotEmpty()) Label(eyebrow, Modifier.padding(bottom = 6.dp), 13, Night.mark, FontWeight.Bold, 1)
+            Label(title, size = 17, color = Night.ink, weight = FontWeight.Bold, lines = if (eyebrow.isEmpty()) roomy(2) else if (large) 3 else 2)
+            if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 4.dp), 13.5f, Night.muted, lines = 2)
+        }
         Row(Modifier.padding(top = 12.dp), Arrangement.spacedBy(8.dp), content = actions)
     }
 
@@ -435,10 +441,12 @@ internal fun Slow(content: @Composable () -> Unit) { var late by remember { muta
 private fun Countdown(desk: Desk, player: Player, left: Int) {
     // Which video YouTube picked next is about the account.
     val next = player.proposed.takeIf { desk.following }
-    val front = LocalWindowInfo.current.isWindowFocused && player.spread && !player.picture && next != null
-    DisposableEffect(front) { player.faced = front; onDispose { player.faced = false } }
+    // The time counts only while Cancel can be pressed, so the whole button has to be in sight.
+    var whole by remember { mutableStateOf(false) }
+    val front = next.takeIf { whole && LocalWindowInfo.current.isWindowFocused && player.spread && !player.picture }
+    DisposableEffect(front) { player.faced = front; onDispose { player.faced = null } }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
-        Action("Cancel", tone = Tone.NIGHT) { player.stay() }
+        Action("Cancel", Modifier.onGloballyPositioned { val seen = it.boundsInWindow(); whole = it.size.height > 0 && seen.width >= it.size.width - 1 && seen.height >= it.size.height - 1 }, Tone.NIGHT) { player.stay() }
         if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten(next) }
     }
 }
