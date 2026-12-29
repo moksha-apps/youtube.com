@@ -12,9 +12,9 @@ import org.xmlpull.v1.XmlPullParser
  * replace it. So an empty one is believed only when no file was there, or when the file itself says that it is empty.
  *
  * A write that was cut short leaves a spare copy. Android deletes the file and puts the spare in its place before it has
- * read any of it. So every value of the spare is read here first. While the file itself can still be read, this phone's
- * own reader also gets a copy of the spare under another name, because it alone decides what is lost. When either of
- * them finds damage, Android never gets to open the two, and what the file says is shown without a way to write.
+ * read any of it. So every value of the spare is read here first. While there still is a file, this phone's own reader
+ * also gets a copy of the spare under another name, because it alone decides what is lost. When there is damage in
+ * either of the two, Android never gets to open them, and what the sound one says is shown without a way to write.
  */
 internal object Stores {
     /** What was read well since the applet started. From then on Android keeps it in memory. */
@@ -39,12 +39,13 @@ internal object Stores {
     private fun read(context: Context, name: String): SharedPreferences? {
         val file = File(File(context.dataDir, "shared_prefs"), "$name.xml")
         val spare = File("${file.path}.bak")
-        val fresh = Files.notExists(file.toPath()) && Files.notExists(spare.toPath())
+        val gone = Files.notExists(file.toPath())
+        val fresh = gone && Files.notExists(spare.toPath())
         if (!Files.notExists(spare.toPath())) {
-            val readable = values(file)
+            val readable = if (gone) null else values(file)
             val held = values(spare)
-            // Both stay as they are then, also at the next start. Without a readable file there is nothing that Android could take away.
-            if (held == null || readable != null && !taken(context, spare, held)) return readable?.let(::Fixed)
+            // Both stay as they are then, also at the next start. Only without a file is there nothing that Android could take away.
+            if (held == null || !gone && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let(::Fixed)
         }
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {
@@ -109,7 +110,7 @@ internal object Stores {
     }
 }
 
-/** What the file says while its spare copy is damaged. It can be read, and no change is taken. */
+/** What a file or its spare copy says while the other one is damaged. It can be read, and no change is taken. */
 internal class Fixed(private val values: Map<String, Any?>) : SharedPreferences {
     override fun getAll() = HashMap(values)
     override fun getString(name: String?, start: String?) = values[name]?.let { it as String } ?: start
