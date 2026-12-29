@@ -10,8 +10,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import kotlin.math.abs
 
@@ -262,86 +260,37 @@ class Player(private val desk: Desk) {
         }
     }
 
-    private val voicing = Mutex()
-    /** Null after an answer that does not say. Whatever is wanted next is told again then. */
-    private var voiced: Boolean? = false
-    /** The browser has confirmed that it keeps the page silent, and has not been asked for sound since. */
-    private var sealed = false
-    /** The browser was asked for sound, and has not confirmed since that the page is silent again. */
-    private var loud by mutableStateOf(false)
-    private suspend fun mute(on: Boolean): Boolean {
-        if (!on) { sealed = false; loud = true }
-        val done = try { live.session.setAudioMuted(PLAYER, on) } catch (_: ClientFailure) { false }
-        if (on) { sealed = done; if (done) loud = false }
-        return done
+    /** The browser's sound for the page that plays. Nothing else in the applet asks for it. */
+    internal val audio = Audio(live.scope, { muted -> try { live.session.setAudioMuted(PLAYER, muted) } catch (_: ClientFailure) { false } }) {
+        // The browser did not confirm that it took the sound away. It is asked again, and a page that still may have sound is ended.
+        if (runs) halt(MUTE)
+        endless()
     }
+    private suspend fun endless() { while (mountedState && !audio.quiet && !drop()) { delay(1_000); if (audio.silent()) break } }
     /** From a press until the browser confirms silence. All that time a button that stops it is on the screen. */
-    val sounding by derivedStateOf { loud || preparing || runs && !(now.id == id && now.state == "ended") }
+    val sounding by derivedStateOf { audio.may || preparing || runs && !(now.id == id && now.state == "ended") }
     /** Nothing asks for sound any more, and the browser has not confirmed yet that there is none. */
-    val hushing by derivedStateOf { loud && !runs }
+    val hushing by derivedStateOf { audio.may && !runs }
     /** YouTube's ad has the picture, with buttons of its own in it. */
     val advert by derivedStateOf { now.ad && now.id == id && id.isNotEmpty() && !picture }
     /** What the button does that is there while [sounding]. */
     fun stop() {
         if (runs) return pause()
-        if (loud) live.scope.launch { if (!silenced() && voiced != true) drop() }
+        if (audio.may) live.scope.launch { if (!audio.silent()) drop() }
     }
     /** Whether [of] may have sound at this very moment: everything about it is as it was, and the page said so just now. */
     private fun lasts(of: Piece?) = of != null && voice == of && of.turn == turn && of.proof != null && of.proof == proof && of.away == away && !asleep && (runs || away) &&
         desk.app.foreground && SystemClock.elapsedRealtime() - voiceAt < NEWS && (released || away || left > 0)
     /**
      * The browser itself keeps the page that plays silent, except while the page says that it plays what the live press
-     * was for. So a page that does not answer any more has no sound either. [of] is what the sound is for. It is compared
-     * once more right before the browser is told, and again when it has answered. A browser that does not say yes ends the start.
+     * was for. So a page that does not answer any more has no sound either. [of] is what the sound is for.
      */
     private fun aloud(of: Piece?) {
         voice = of
-        val on = of != null
-        if (voiced == on) return
-        voiced = on
-        live.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            var refused = false
-            val unsure = voicing.withLock {
-                if (voiced != on) return@launch
-                if (!on) return@withLock !mute(true) && voiced == false && run { voiced = null; true }
-                val meant = voice
-                // The browser may have been busy with the last request. The next word of the page tries again.
-                if (!lasts(meant)) { voiced = null; return@withLock false }
-                val done = mute(false)
-                if (done && lasts(meant)) { released = true; return@withLock false }
-                refused = !done && meant?.turn == turn
-                // It may have sound by now although nothing asks for it any more.
-                val shut = mute(true)
-                if (voiced != false) voiced = if (shut) false else null
-                !shut
-            }
-            if (refused) halt(SOUND)
-            if (unsure) seal()
-        }
-        if (on && listening?.isActive != true) listening = desk.scope.launch { listen() }
-    }
-    private var sealing: Job? = null
-    /** The browser did not confirm that it took the sound away. It is asked again, and a page that still may have sound is ended. */
-    private fun seal() {
-        if (sealing?.isActive == true) return
-        sealing = live.scope.launch {
-            if (silenced() || voiced == true) return@launch
-            if (runs) halt(MUTE)
-            while (mountedState && !sealed && voiced != true && !drop()) { delay(1_000); if (silenced()) break }
-        }
-    }
-    /** Whether the browser confirms that the page is silent. Nothing is asked to start before it has. */
-    private suspend fun silenced(): Boolean {
-        repeat(4) { turn ->
-            if (turn > 0) delay(300)
-            val done = voicing.withLock { when {
-                sealed || voiced == true -> true
-                mute(true) -> { voiced = false; true }
-                else -> { voiced = null; false }
-            } }
-            if (done) return true
-        }
-        return false
+        if (of == null) return audio.silence()
+        // The browser may still be busy with the silence before. The next word of the page tries again.
+        audio.release({ lasts(voice) }, { released = true }, { if (voice?.turn == turn) halt(SOUND) })
+        if (listening?.isActive != true) listening = desk.scope.launch { listen() }
     }
     private var listening: Job? = null
     /** When the page last said something that this app took for the press that counts. */
@@ -354,7 +303,7 @@ class Player(private val desk: Desk) {
             delay(500)
             // What still loads says nothing for a while, and has a time of its own.
             if (attested != last || preparing) { last = attested; missed = 0; continue }
-            if (++missed >= HUSHED && voiced == true) aloud(null)
+            if (++missed >= HUSHED) aloud(null)
             if (missed < HUNG || away) continue
             return halt(FAR)
         }
@@ -366,7 +315,7 @@ class Player(private val desk: Desk) {
     /** Whether a start may be asked for now. When it may not, it is over and says why. */
     private suspend fun may(mine: Int): Boolean {
         if (!calling) talks = false else if (!talks) { halt(CALL); return false }
-        val done = silenced()
+        val done = audio.silent()
         if (turn != mine) return false
         if (!done) halt(MUTE)
         return done
@@ -641,7 +590,7 @@ class Player(private val desk: Desk) {
             try {
                 desk.app.stand().holdPlayer(live)
                 // A page that was just put there has its sound. It is taken away before anything can play.
-                voicing.withLock { voiced = if (mute(true)) false else null }
+                audio.mounted(); audio.silent()
                 mountedState = true
                 following = desk.scope.launch {
                     launch { live.session.follow(PLAYER, "playback", ::heard) }
@@ -667,7 +616,7 @@ class Player(private val desk: Desk) {
         if (!gone) return false
         mountedState = false
         following?.cancel()
-        sealed = false; loud = false; voiced = null; established = false
+        audio.gone(); established = false
         desk.app.stand().dropPlayer()
         now = Now()
         return true
@@ -946,7 +895,7 @@ class Player(private val desk: Desk) {
             } == true
             if (quiet() || waits) return@launch
             // Without a connection the empty page does not come either. It is tried until something else is asked for.
-            while (turn == mine && !empty(mine)) { if (!sealed && drop()) return@launch; delay(5_000); if (quiet()) return@launch }
+            while (turn == mine && !empty(mine)) { if (!audio.quiet && drop()) return@launch; delay(5_000); if (quiet()) return@launch }
         }
     }
     fun seek(to: Double) {
@@ -1548,7 +1497,7 @@ class Player(private val desk: Desk) {
             }
             while (turn == mine) {
                 if (try { live.session.loadPath(PLAYER, "/feed/library?$ROLE") } catch (_: ClientFailure) { false }) return@launch
-                if (sealed || drop()) return@launch
+                if (audio.quiet || drop()) return@launch
                 delay(5_000)
             }
         }

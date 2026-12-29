@@ -483,6 +483,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         repeat(4) { turn ->
             if (turn > 0) delay(300)
             if (live !== now || now.over) return false
+            // The page that plays has one owner of its sound, who knows then that it is silent.
+            if (context == PLAYER) return desk?.player?.audio?.silent() == true
             if (try { now.session.setAudioMuted(context, true) } catch (_: ClientFailure) { false }) return true
         }
         return false
