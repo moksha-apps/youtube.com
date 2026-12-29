@@ -25,7 +25,7 @@ import kotlinx.coroutines.delay
 // What stands where content is missing, late or not to be had.
 
 /** A small picture beside the words of an empty page. */
-enum class Art { ARCH, PEAK, STILL, DUNES, BLOOM, ORBIT }
+enum class Art { ARCH, PEAK, STILL, DUNES, BLOOM, ORBIT, STRATA }
 
 @Composable
 fun Artwork(art: Art, modifier: Modifier = Modifier) {
@@ -73,6 +73,11 @@ private fun DrawScope.draw(art: Art, tones: List<Color>) {
             for (i in 0..9) rotate(i * 36f, Offset(100f, 100f)) { drawOval(tones[1 + i % 3], Offset(85f, 14f), Size(30f, 88f), .85f) }
             drawCircle(tones[4], 17f, Offset(100f, 100f))
         }
+        Art.STRATA -> {
+            var y = 0f
+            for ((i, high) in listOf(30f, 24f, 28f, 18f, 32f, 22f, 26f, 20f).withIndex()) { drawRect(tones[STRATA[i]], Offset(0f, y), Size(200f, high + .5f)); y += high }
+            drawCircle(tones[0], 38f, Offset(100f, 100f))
+        }
         Art.ORBIT -> {
             val sun = Offset(123f, 99f)
             drawCircle(tones[3], 26f, sun)
@@ -81,6 +86,9 @@ private fun DrawScope.draw(art: Art, tones: List<Color>) {
         }
     }
 }
+
+/** Which tone each layer has. None lies on one of its own, and none by the disc is as light as it. */
+private val STRATA = intArrayOf(3, 1, 2, 4, 1, 3, 2, 4)
 
 private fun shape(vararg at: Float) = Path().apply {
     moveTo(at[0], at[1])

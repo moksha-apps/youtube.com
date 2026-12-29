@@ -310,14 +310,14 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
         val known = desk.live.guest || desk.proven
         val guess = if (!known) "" else desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("guess").orEmpty()
         val narrowed = page.sift.picks.isNotEmpty() || page.filtering
-        Blank("Nothing found", if (narrowed) "Check the spelling, try fewer words or remove a filter." else "Check the spelling, or try fewer words.", Art.STILL) {
+        Blank("Nothing found", if (narrowed) "Check the spelling, try fewer words or remove a filter." else "Check the spelling, or try fewer words.", Art.STRATA) {
             if (guess.isNotEmpty()) Action("Search “$guess”", tone = Tone.MAIN) { desk.open(Place.Page(searchPath(guess), guess)) }
             else Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(if (known) page.title else "")) }
             if (narrowed) Action("Clear filters") { page.filter = "All"; if (page.sift.picks.isNotEmpty()) desk.sift(page, Sift()) }
         }
     }
     page.path == "/" -> StartSearch(desk)
-    page.part == "search" -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STILL)
+    page.part == "search" -> Blank("Nothing found", "Check the spelling, or try fewer words.", Art.STRATA)
     page.part.isNotEmpty() || desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("kind") == "channel" -> Blank(if (page.part == "posts" || page.part == "community") "No posts yet" else "No videos yet", "This channel hasn't posted anything.", Art.STILL)
     page.filtering -> Blank("Nothing found", if (list.more) "Only part of this list is here. Load more, or change what you look for." else if (list.full) "Only the first ${list.rows.size} of this list were looked through. Look for the rest on YouTube." else "Try another word or filter.", Art.STILL) {
         if (list.more) Action(if (list.loading) "Loading…" else "Load more", tone = Tone.MAIN, enabled = !list.loading) { desk.more(page) }

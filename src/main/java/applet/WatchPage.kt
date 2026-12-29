@@ -54,7 +54,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
         PlayerStuck(desk)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             if (lost) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-                Blank("This video isn't available", "It may be private, removed or blocked where you are.", Art.STILL) {
+                Blank("This video isn't available", "It may be private, removed or blocked where you are.", Art.STRATA) {
                     Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
                     Action("Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
                 }

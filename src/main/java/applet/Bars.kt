@@ -135,7 +135,12 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
             place.isPost -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
             place.tagged -> IconButton(Glyph.SHARE, "Share hashtag") { desk.send("https://www.youtube.com${place.path}", place.title) }
-            place.channel.isNotEmpty() -> IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }
+            place.channel.isNotEmpty() -> {
+                IconButton(Glyph.PERSON, "Open the channel") { desk.open(Place.Page(place.channel, place.title)) }
+                // The rows name their channel, and the menu needs its identity rather than its name.
+                val who = desk.feeds.list(place.path).rows.firstNotNullOfOrNull { (it as? Video)?.by?.takeIf { by -> by.path == place.channel } }
+                if (who != null && !desk.live.guest) IconButton(Glyph.BELL, "Notifications from ${place.title}, on YouTube", enabled = desk.proven) { desk.sheet = Sheets.Subscription(who.id, who.path, who.name, null) }
+            }
             place.searchable -> {
                 if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }
                 if (!bare) IconButton(Glyph.SEARCH, "Search this list") { place.finding = true }
