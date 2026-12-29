@@ -113,13 +113,15 @@ internal fun recentQueries(values: List<String>): List<String> = values.asSequen
 
 /** A setting of another kind than expected counts as not set, so that it can't stop the app from opening. */
 internal class Lenient(private val from: SharedPreferences) : SharedPreferences by from {
-    private fun <T> read(start: T, from: () -> T): T = try { from() } catch (_: ClassCastException) { start }
+    private fun <T> read(start: T, from: () -> T): T = try { from() } catch (_: Exception) { start }
+    /** False when the phone can't read the file at all. That is not the same as an empty one, so nothing is written over it. */
+    val whole get() = try { from.all; true } catch (_: Exception) { false }
     override fun getString(name: String, start: String?) = read(start) { from.getString(name, start) }
     override fun getBoolean(name: String, start: Boolean) = read(start) { from.getBoolean(name, start) }
     override fun getInt(name: String, start: Int) = read(start) { from.getInt(name, start) }
     override fun getLong(name: String, start: Long) = read(start) { from.getLong(name, start) }
     /** Whether [value] is of the kind that is there. What the app writes by itself never takes the place of something else. */
-    fun fits(name: String, value: Any) = from.all[name].let { it == null || it::class == value::class }
+    fun fits(name: String, value: Any) = try { from.all[name].let { it == null || it::class == value::class } } catch (_: Exception) { false }
 }
 
 /** The choices of one account on this phone. */

@@ -96,7 +96,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
      * in. They only say later which files a removal has to erase.
      */
     private val traces = activity.getSharedPreferences("traces", Context.MODE_PRIVATE)
-    private fun marks(name: String): Set<String>? = try { traces.getStringSet(name, null).orEmpty() } catch (_: ClassCastException) { null }
+    private fun marks(name: String): Set<String>? = try { traces.getStringSet(name, null).orEmpty() } catch (_: Exception) { null }
     /** Something else in the place of the list is left as it is, and new channels are written down beside it. */
     private fun place(handle: String) = if (marks(handle) == null) "$handle again" else handle
     private fun traced(handle: String): Set<String> = marks(handle).orEmpty() + marks("$handle again").orEmpty()
@@ -111,9 +111,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         return traces.edit().putStringSet(name, (marks(name) ?: return false) + owner).commit().also { if (it) doubted -= handle else doubted += handle }
     }
     /** Whether every channel that was ever used in this account is written down. Earlier builds did not always do that. */
-    fun counted(person: Person) = marks(person.handle) != null && try { traces.getBoolean(COUNTED + person.handle, false) } catch (_: ClassCastException) { false }
+    fun counted(person: Person) = marks(person.handle) != null && try { traces.getBoolean(COUNTED + person.handle, false) } catch (_: Exception) { false }
     /** An account was removed whose channels were not all written down. */
-    var partly by mutableStateOf(try { traces.getBoolean(PARTLY, false) } catch (_: ClassCastException) { true })
+    var partly by mutableStateOf(try { traces.getBoolean(PARTLY, false) } catch (_: Exception) { true })
         private set
     val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
@@ -121,7 +121,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         get() = look.value
         set(value) { desk?.prefs?.theme = value.name; wear(value, asked = true) }
     /** Each account has its own look. The last one is kept, so that the next start opens with it. Something else in its place stays until the person picks a look. */
-    private fun wear(value: Theme, asked: Boolean = false) { look.value = value; if (asked || store.fits("theme", value.name) && store.getString("theme", null) != value.name) store.edit().putString("theme", value.name).apply() }
+    private fun wear(value: Theme, asked: Boolean = false) { look.value = value; if (asked && store.whole || store.fits("theme", value.name) && store.getString("theme", null) != value.name) store.edit().putString("theme", value.name).apply() }
     val palette: Palette get() = when (theme) { Theme.LIGHT -> Light; Theme.DARK -> Dark; Theme.MOKSHA -> MokshaLight }
 
     var state by mutableStateOf(initialScreen(people.chosen ?: Person.GUEST, people.all.isNotEmpty() || people.frozen,
@@ -307,7 +307,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private fun channels(person: Person) = owners(person.handle) + people.all.filter { it.handle == person.handle && it.owner.isNotEmpty() }.map { it.owner }
     /** Null when it is there but can't be read. */
     private fun scopes(handle: String): Set<String>? = written(handle)?.plus(loose[handle].orEmpty())
-    private fun written(handle: String): Set<String>? = try { store.getStringSet(People.OWNERS + handle, null).orEmpty() } catch (_: ClassCastException) { null }
+    private fun written(handle: String): Set<String>? = try { store.getStringSet(People.OWNERS + handle, null).orEmpty() } catch (_: Exception) { null }
 
     /** Closes one person's session completely before another opens, so two people are never open at once. */
     private fun enter(person: Person, adding: Boolean = false, approved: String = "", deliberate: Boolean = adding || approved.isNotEmpty()) {
