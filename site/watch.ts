@@ -26,12 +26,19 @@ export function partOf(id: string): Element | null {
   return parts.length === 1 && source(parts[0])?.videoId === id ? parts[0]! : null;
 }
 
+/** The website's own filters over what is next to the open video, and what was told about that video. */
+let beside: { id: string; told: Json; filters: Json[]; /** Pressed, and its rows are not here yet. */ waits: boolean; /** Pressed without an answer that could be read, so new rows may belong to another filter. */ lost: boolean } | null = null;
+const tellBeside = () => { if (beside) info(`watch:${beside.id}`, beside.filters.length ? { ...beside.told, filters: beside.filters } : beside.told); };
+
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
 function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
   const read = readWatch(data);
   if (!read) return;
-  info(`watch:${id}`, { id, ...read.about, list: read.list, at: Date.now() });
+  // One filter is no choice, and one that leads elsewhere is none either.
+  const filters = read.related.chips.filter((one: Json) => !one.links);
+  beside = { id, told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], waits: false, lost: false };
+  tellBeside();
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
 
@@ -128,7 +135,12 @@ function added(id: string, action: Json) {
     threads.rows.push(...page.rows.filter(row => row.kind === 'comment'));
     return accept(`comments:${id}`, page.rows, page.more, !fresh);
   }
-  if (page.rows.length || page.more) accept(`related:${id}`, page.rows, page.more, true);
+  if (!page.rows.length && !page.more) return;
+  const own = beside?.id === id ? beside : null;
+  // Rows of another filter never join the ones on the screen. Only an answer that replaces them all shows a new filter.
+  if (!first && (own?.waits || own?.lost)) return;
+  if (first && own) own.waits = own.lost = false;
+  accept(`related:${id}`, page.rows, page.more, !first);
 }
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
@@ -270,9 +282,36 @@ export const watchControls = {
       return !!button;
     }));
   },
+  /** Presses one of the website's own filters over what is next to the video. */
+  filterRelated: ({ id, text: title }: { id: string; text: string }) => {
+    if (!isPlayer() || id !== current() || location.pathname !== '/watch') return { started: false };
+    const key = `related:${id}`;
+    return once(key, async () => {
+      const owner = ownerId();
+      if (!owner) return reject(key, 'account');
+      const own = beside;
+      // Only what this video's own page named, and only when one button can be meant.
+      const button = own?.id === id && partOf(id) && own.filters.filter(one => one.text === title).length === 1
+        ? only([...document.querySelectorAll<HTMLElement>('chip-shape button, ytm-chip-cloud-chip-renderer .chip-container')].filter(one => plain(one.textContent ?? '') === title && !one.closest('[class*=engagement-panel]')))
+        : null;
+      if (!own || !button) return reject(key, 'changed');
+      const before = replies(key);
+      own.waits = true;
+      button.click();
+      for (let turn = 0; turn < 120 && own.waits && current() === id && ownerId() === owner; turn++) await wait(100);
+      const came = !own.waits && replies(key) > before;
+      own.waits = false;
+      if (!came) own.lost = true;
+      if (ownerId() !== owner) return reject(key, 'account');
+      if (!came) return reject(key, 'changed');
+      own.filters = own.filters.map(one => ({ ...one, on: one.text === title }));
+      if (beside === own) tellBeside();
+    });
+  },
   moreRelated: ({ id }: { id: string }) => {
     if (id !== current()) return { started: false };
     const key = `related:${id}`;
+    if (beside?.id === id && beside.lost) { reject(key, 'changed'); return { started: true }; }
     return once(key, () => until(key, id, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('[class*=engagement-panel]')).at(-1))));
   },
 } satisfies Record<string, Control>;

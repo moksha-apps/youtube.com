@@ -1,6 +1,7 @@
 package applet
 
 import androidx.compose.animation.*
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +31,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     var channelOnly by remember(player.id) { mutableStateOf(false) }
     val channel = value?.optJSONObject("owner")?.let(Read::owner)?.path.orEmpty()
     val from = remember(player.id) { From(PLAYER, "related:${player.id}") }
+    val filters = remember(value) { value?.optJSONArray("filters").objects().filter { it.optString("text").isNotEmpty() } }
     // Progress updates do not change which recommendations belong in this list.
     val rows = remember(related.rows, channelOnly, channel, desk.prefs.shorts) {
         when {
@@ -37,8 +40,9 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
             else -> related.rows.mapNotNull(::withoutShorts)
         }
     }
+    val dim = animateFloatAsState(if (related.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting suggestions")
     LaunchedEffect(player.id) {
-        snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
+        snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.wanted.isEmpty() && related.known && related.more && !related.loading && related.problem.isEmpty() }
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
     }
     // Not every video is everybody's. Whether this one is cannot be told, so all of it waits for the account.
@@ -62,12 +66,23 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 item("talk") { Talk(desk, value) }
                 if (player.queue.isNotEmpty()) item("queue") { QueueCard(desk) }
                 if (player.activeList != null) item("list") { PlaylistBlock(desk) }
-                if (channel.isNotBlank() && related.known) item("source") {
+                if (related.known && (filters.isNotEmpty() || channel.isNotBlank())) item("source") {
                     val name = value?.optJSONObject("owner")?.let(Read::owner)?.name.orEmpty()
-                    Chips(listOf("All" to !channelOnly, "From ${name.ifEmpty { "this channel" }}" to channelOnly)) { channelOnly = it == 1 }
+                    val from = "From ${name.ifEmpty { "this channel" }}"
+                    // The website's filters come first. One of its own for this channel is better than the loaded rows.
+                    val own = filters.map { it.optString("text") }
+                    val here = channel.isNotBlank() && own.none { it.equals(from, true) }
+                    val on = related.wanted.ifEmpty { if (channelOnly) from else filters.firstOrNull { it.optBoolean("on") }?.optString("text") ?: if (own.isEmpty()) "All" else "" }
+                    val names = own.ifEmpty { listOf("All") } + if (here) listOf(from) else emptyList()
+                    Chips(names.map { it to (it == on) }) { at ->
+                        val leaves = channelOnly
+                        channelOnly = here && at == names.lastIndex
+                        val text = names[at]
+                        if (!channelOnly && own.isNotEmpty() && !(leaves && filters[at].optBoolean("on"))) desk.beside(player.id, text)
+                    }
                 }
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }
-                items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, true) } }
+                items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Box(Modifier.graphicsLayer { alpha = dim.value }) { Row(desk, it, true) } } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { related.problem = "" } }
                 else if (related.more && channelOnly && !related.loading) item("load") {

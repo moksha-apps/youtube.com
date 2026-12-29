@@ -486,6 +486,26 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** Uses one of the website's own filters over what is next to the open video. The rows stay until the new ones are here. */
+    fun beside(id: String, text: String) {
+        val list = around.list("related:$id")
+        if (list.wanted.isNotEmpty() || !proven) return
+        list.wanted = text
+        scope.launch {
+            try {
+                // The next rows of the filter before this one are let in first, so that they cannot join the new ones.
+                withTimeoutOrNull(6_000) { snapshotFlow { list.loading }.first { !it } }
+                if (player.id != id) return@launch
+                around.drop(list)
+                around.ask(list, "filterRelated", args("id" to id, "text" to text))
+                snapshotFlow { list.loading }.first { !it }
+                if (player.id != id) return@launch
+                val shown = list.problem.isEmpty() && withTimeoutOrNull(1_500) { snapshotFlow { around.info("watch:$id").value }.first { info -> info?.optJSONArray("filters").objects().any { it.optString("text") == text && it.optBoolean("on") } } } != null
+                if (!shown) { list.problem = ""; app.tell("YouTube did not show \"$text\"", "Open page") { app.website("/watch?v=$id", "Video") } }
+            } finally { list.wanted = "" }
+        }
+    }
+
     /** A video chosen in a playlist plays as part of it. */
     fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
