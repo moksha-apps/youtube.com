@@ -56,7 +56,7 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
     private val memory = object : LruCache<String, ImageBitmap>(MEMORY_MAX) { override fun sizeOf(key: String, value: ImageBitmap) = value.width * value.height * 4 }
     private val root = File(cache, "pictures")
     private val folder = File(root, digest(owner))
-    private val vault by lazy { Vault(File(folder, "key")) }
+    private val vault by lazy { Vault(File(folder, "key"), renews = true) }
     private val loading = HashMap<String, Deferred<ImageBitmap?>>()
     private val fetching = Semaphore(8)
     private val decoding = Semaphore(2)
@@ -193,26 +193,25 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
     }
 }
 
-/** Encrypts files with a key of their own, which the phone's keystore keeps sealed. */
-class Vault(private val file: File) {
+/**
+ * Encrypts files with a key of their own, which the phone's keystore keeps sealed. Only a vault that [renews] may take a
+ * new key when the old one cannot be read, because everything written before is lost with it. Any other one fails then.
+ */
+class Vault(private val file: File, private val renews: Boolean = false) {
     private val random = SecureRandom()
     private val key: SecretKey by lazy {
-        // Only a key that is broken for good makes room for a new one. When the keystore just does not answer, this fails
-        // and is tried again the next time, because a new key would make everything written before unreadable.
-        val kept = file.takeIf { it.length() > 28 }?.readBytes()?.let {
-            try { cipher(Cipher.DECRYPT_MODE, master(), it) } catch (_: AEADBadTagException) { null } catch (_: KeyPermanentlyInvalidatedException) { null }
+        // When the keystore just does not answer, this fails and is tried again the next time.
+        val kept = if (file.length() == 0L) null else try {
+            cipher(Cipher.DECRYPT_MODE, master(), file.readBytes().also { check(it.size > 28) })
+        } catch (broken: Exception) {
+            val forGood = broken is AEADBadTagException || broken is KeyPermanentlyInvalidatedException || broken is IllegalStateException
+            if (!renews || !forGood) throw broken
+            null
         }
         SecretKeySpec(kept ?: ByteArray(16).also { fresh ->
             random.nextBytes(fresh)
             file.parentFile?.mkdirs()
             val lock = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, master()) }
-            // What an old key locked is still there, so every old key is too. Without its copy nothing takes its place.
-            if (file.length() > 0) {
-                val old = file.readBytes()
-                val copy = generateSequence(0) { it + 1 }.map { File(file.path + ".old" + if (it == 0) "" else "$it") }.first { !it.exists() || it.readBytes().contentEquals(old) }
-                if (!copy.exists()) file.copyTo(copy)
-                check(copy.readBytes().contentEquals(old))
-            }
             val part = File(file.path + ".part")
             part.writeBytes(lock.iv + lock.doFinal(fresh))
             check(part.renameTo(file))
