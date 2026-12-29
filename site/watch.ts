@@ -4,7 +4,7 @@ import type { Answer } from './network.ts';
 import { readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { all, find, only, shownAt, source, text, trim, type Json } from './values.ts';
+import { all, endsOf, even, find, markOf, only, shownAt, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
@@ -53,12 +53,6 @@ let beside: {
 } | null = null;
 const tellBeside = () => { if (beside) info(`watch:${beside.id}`, beside.filters.length ? { ...beside.told, filters: beside.filters, rail: beside.rail } : beside.told); };
 
-const even = (mark: Json): string => {
-  if (typeof mark !== 'string') return '';
-  try { return decodeURIComponent(mark); } catch { return mark; }
-};
-const markOf = (node: Json) => even(find(node, 'continuationCommand')?.token);
-const endsOf = (node: Json): string[] => all(node, 'continuationItemRenderer').map(markOf).filter(Boolean);
 /** What each filter asks for. One that says nothing, or a name with two meanings, is left out. */
 function marksOf(node: Json): Map<string, string> {
   const marks = new Map<string, string>();
@@ -170,7 +164,7 @@ function added(id: string, action: Json, mark: string) {
   const parent = /^comment-replies-item-(.+)$/.exec(target)?.[1];
   if (parent) {
     const key = `replies:${id}:${parent}`;
-    if (threads.video === id && read.includes(key)) accept(key, page.rows, page.more, holds(key) && !first);
+    if (threads.video === id && read.includes(key)) accept(key, page.rows, page.more, holds(key) && !first, endsOf(items));
     return;
   }
   if (/comment/.test(target) || page.rows.some(row => row.kind === 'comment')) {
@@ -178,7 +172,7 @@ function added(id: string, action: Json, mark: string) {
     if (head && !page.rows.length && !page.more && !/^0(?: |$)/.test(text(head.countText) || text(head.commentsCount))) return;
     if (fresh) threads = { video: id, rows: [] };
     threads.rows.push(...page.rows.filter(row => row.kind === 'comment'));
-    return accept(`comments:${id}`, page.rows, page.more, !fresh);
+    return accept(`comments:${id}`, page.rows, page.more, !fresh, endsOf(items));
   }
   if (!page.rows.length && !page.more) return;
   const own = beside?.id === id ? beside : null;
@@ -194,7 +188,7 @@ function added(id: string, action: Json, mark: string) {
   // The website changed the filter itself. Nothing says which one these rows belong to.
   if (own?.filters.length && first && mark && !own.ends.has(mark)) return;
   ends.forEach(end => own?.ends.add(end));
-  accept(`related:${id}`, page.rows, page.more, !first);
+  accept(`related:${id}`, page.rows, page.more, !first, ends);
 }
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
@@ -395,7 +389,7 @@ export const watchControls = {
       own.ends.forEach(end => own.past.add(end));
       own.ends = new Set(came.flatMap(page => page.ends));
       own.ends.forEach(end => own.past.delete(end));
-      came.forEach((page, at) => accept(key, page.rows, page.more, at > 0));
+      came.forEach((page, at) => accept(key, page.rows, page.more, at > 0, page.ends));
       own.filters = own.filters.map(one => ({ ...one, on: one.text === title }));
       if (beside === own) tellBeside();
     });

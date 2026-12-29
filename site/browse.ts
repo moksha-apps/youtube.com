@@ -3,7 +3,7 @@ import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { direct, initialData, type Answer } from './network.ts';
 import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
-import { only, type Json } from './values.ts';
+import { endsOf, only, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 export const here = () => location.pathname + location.search;
@@ -137,8 +137,8 @@ export function took(answer: Answer) {
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body, key);
   // The comments of a post follow the post, though the website puts them in the place of its spinner.
-  if (reloaded && key.startsWith('/post/')) return accept(key, page.rows, page.more, true);
-  if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);
+  if (reloaded && key.startsWith('/post/')) return accept(key, page.rows, page.more, true, endsOf(answer.body));
+  if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded, endsOf(answer.body));
 }
 
 /** What people search for that begins with the typed text, as YouTube says. */

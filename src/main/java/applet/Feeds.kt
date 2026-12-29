@@ -53,6 +53,8 @@ class Listing(val key: String) {
     internal val met = HashSet<String>()
     /** How many answers promised more and brought nothing new since then. */
     internal var barren = 0
+    /** The number of the last answer. The same one is read again whenever the account is proven anew. */
+    internal var heard = 0
     /** How often the whole list was replaced since then without getting longer, when only its next rows were asked for. */
     internal var swaps = 0
     /** The person asks, so the count of what comes by itself begins anew. */
@@ -172,13 +174,15 @@ class Feeds(private val session: Session, private val context: String, private v
         list.known = list.known || list.problem.isEmpty()
         // A list that is replaced again and again would be asked for without an end, or stand still. Two that take turns are
         // no more than one. So a row only counts as new when it has not been here since the person last asked. After a few
-        // of these the person decides whether to go on.
+        // of these the person decides whether to go on. The same holds for next rows that were all here already.
         val gained = rows.count { list.met.add(it.key) } > 0
         val swapped = list.adding && fresh
+        val answered = meta.optInt("replies") != list.heard
+        list.heard = meta.optInt("replies")
         if (!swapped && gained) { list.barren = 0; list.swaps = 0 }
         else if (swapped) { list.swaps = if (list.rows.size > size) 0 else list.swaps + 1; if (gained) list.barren = 0 }
         if (list.known && list.more && list.problem.isEmpty()) {
-            if (list.rows.isEmpty() || swapped && !gained) list.barren++
+            if (list.rows.isEmpty() || list.adding && answered && !gained) list.barren++
             if (list.barren >= BARREN_MAX || list.swaps >= SWAPS_MAX) list.problem = "failed"
         }
         list.waiting?.cancel()

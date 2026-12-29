@@ -28,6 +28,15 @@ export function all(node: Json, key: string, into: Json[] = [], depth = 18): Jso
   return into;
 }
 
+/** YouTube writes one and the same mark with and without its escapes. */
+export const even = (mark: Json): string => {
+  if (typeof mark !== 'string') return '';
+  try { return decodeURIComponent(mark); } catch { return mark; }
+};
+/** What a button or the end of a list asks YouTube for. Every new end has another one. */
+export const markOf = (node: Json) => even(find(node, 'continuationCommand')?.token);
+export const endsOf = (node: Json): string[] => all(node, 'continuationItemRenderer').map(markOf).filter(Boolean);
+
 /** The smallest picture at least `width` wide, or the widest there is. */
 export function picture(value: Json, width: number): string {
   const sources: Json[] = value?.sources ?? value?.thumbnails ?? value?.image?.sources ?? [];
