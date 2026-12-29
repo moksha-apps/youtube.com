@@ -359,7 +359,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         val draft = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }?.let { drafts.of(it.video, it.parent) }
         if (draft == null || draft.shut || !draft.unkept) { sheet = null; return }
         val asked = sheet
-        scope.launch { if (draft.store() && sheet === asked) sheet = null }
+        scope.launch { if (draft.store() && !draft.unkept && sheet === asked) sheet = null }
     }
 
     fun show(next: Tab) {

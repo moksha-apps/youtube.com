@@ -66,7 +66,7 @@ internal fun Desk.hasDraft(short: Boolean) = proven && making(Place.Make(false, 
 /** Goes back a step: from the questions to the details, and from there out, once it is said what happens to the draft. */
 internal fun Desk.unmake(place: Place.Make): Boolean {
     if (place.audience) { place.audience = false; return true }
-    if (!proven || !making(place).any) return false
+    if (!proven || !making(place).let { it.any || it.unkept }) return false
     sheet = Sheets.Keep(place)
     return true
 }
@@ -254,13 +254,23 @@ private fun Days(picked: LocalDate?, pick: (LocalDate) -> Unit) {
 }
 private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
 
-/** The way out of a draft. It is kept already, so closing the question loses nothing. */
+/** The way out of a draft. The question stays until the phone has done what was answered, and says so when it could not. */
 @Composable
 internal fun KeepDraft(desk: Desk, place: Place.Make, answer: (() -> Unit) -> Unit) {
     val it = remember(desk, place) { desk.making(place) }
-    Question("Keep this draft?", if (place.post) "It stays on this phone, under Create." else "It stays on this phone, under Create and Your videos.", "Discard", { answer {
-        desk.scope.launch { if (it.discard()) desk.leave(place) else desk.app.tell("This phone could not discard the draft. Try again.", open = true) }
-    } }, "Keep draft") { answer { desk.scope.launch {
-        if (it.shut || it.store()) desk.leave(place) else desk.app.tell("This phone could not save the draft. Try again.", open = true)
-    } } }
+    var busy by remember(place) { mutableStateOf(false) }
+    var said by remember(place) { mutableStateOf("") }
+    fun end(refusal: String, act: suspend () -> Boolean) {
+        if (busy) return
+        busy = true; said = ""
+        desk.scope.launch {
+            val done = try { act() } finally { busy = false }
+            if (done) answer { desk.leave(place) } else said = refusal
+        }
+    }
+    val where = if (place.post) "under Create" else "under Create and Your videos"
+    Question("Keep this draft?", said.ifEmpty { if (busy) "One moment…" else "It can stay on this phone, $where." },
+        "Discard", { end("This phone could not discard the draft. Try again.", it::discard) }, "Keep draft") {
+        end("This phone could not save the draft. It is still open here. Try again.") { it.shut || it.store() && !it.unkept }
+    }
 }

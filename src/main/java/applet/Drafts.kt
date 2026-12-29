@@ -29,8 +29,10 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
 
     /** Whatever the disk has not taken yet is tried once more. */
     fun flush() { for (draft in open.values) draft.save() }
-    /** The account was removed from this phone. Nothing of it is written any more. */
-    fun end() { over = true; open.clear() }
+    /** The account goes from this phone. Nothing of it is written from here on. */
+    fun stop() { over = true }
+    /** Returns once no write is under way any more, so what is erased after this stays erased. */
+    suspend fun end() { stop(); writing.withLock { open.clear() } }
 
     @Stable
     inner class Draft internal constructor(private val key: String) {
@@ -48,7 +50,11 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
         /** The disk did not take the last change. The text stays here until it does, or until the person discards it. */
         var failed by mutableStateOf(false)
             private set
-        val unkept get() = text != kept.orEmpty()
+        /** Counts the changes. Only a commit of the newest one makes the draft saved. */
+        private var revision = 0
+        /** The disk has not confirmed the newest change. A failed commit may still have reached the disk, so going back to the words from before is a change too. */
+        var unkept by mutableStateOf(false)
+            private set
         /** The text as named fields. Null when it is not wholly that, see [fieldsOf]. */
         internal val fields by derivedStateOf { fieldsOf(text) }
         private var busy: Job? = null
@@ -60,22 +66,28 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             if (over || ready && !shut && unkept) return@withLock
             kept = withContext(Dispatchers.IO) { prefs.draft(key) }
             text = kept.orEmpty()
+            unkept = false
             failed = false
             ready = true
         }
         fun write(next: String) {
             if (!ready || shut || going) return
+            if (next == text) return
             text = next
+            revision++
+            unkept = true
             if (busy?.isActive != true) busy = saving.launch { while (unkept && !going && store()) delay(TOGETHER) }
         }
         fun save() { if (unkept && !shut) saving.launch { store() } }
 
         /** True once the disk has everything that is written. Whoever asks may go away meanwhile, and it is saved all the same. */
         suspend fun store(): Boolean = saving.async { writing.withLock {
-            while (text != kept && !shut) {
+            while (unkept && !shut) {
                 val next = text
+                val mine = revision
                 if (over || !prefs.saveDraft(key, next)) { failed = true; return@withLock false }
                 kept = next
+                if (revision == mine) unkept = false
             }
             failed = shut
             !shut
@@ -86,7 +98,12 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
             if (going) return false
             going = true
             return try {
-                writing.withLock { (!over && prefs.saveDraft(key, "")).also { if (it) { kept = ""; text = "" }; failed = !it } }
+                writing.withLock { (!over && prefs.saveDraft(key, "")).also {
+                    if (it) { kept = ""; text = ""; revision++ }
+                    // The disk may have lost it all the same. What is in sight is written again.
+                    unkept = !it && !shut
+                    failed = !it
+                } }
             } finally { going = false }
         }
     }

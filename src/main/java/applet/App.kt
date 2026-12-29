@@ -252,10 +252,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (before?.handle == person.handle) before = people.chosen
         val pictures = listOfNotNull(desk?.images, albums.remove(person.handle))
         val counted = counted(person)
+        val writers = (owners(person.handle) + traced(person.handle)).mapNotNull { drafts.remove(settings(it, person.handle)) }
+        writers.forEach { it.stop() }
         choose("Removing the account")
         scope.launch {
             val closed = withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
             pictures.forEach { it.close() }
+            writers.forEach { it.end() }
             // This runs because the person asked just now. If the app stops first, nothing goes on with it later.
             val erased = erase(person.handle) && closed
             val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
@@ -273,14 +276,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
-    private suspend fun erase(handle: String): Boolean {
-        for (owner in owners(handle) + traced(handle)) drafts.remove(settings(owner, handle))?.end()
-        return withContext(Dispatchers.IO) { files(handle) }
-    }
+    private suspend fun erase(handle: String): Boolean = withContext(Dispatchers.IO) { files(handle) }
     private fun files(handle: String): Boolean {
         // When nobody can say which channels there were, something may be left. What is known goes all the same.
         val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null
-        val kept = (owners(handle) + traced(handle)).flatMap { listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
+        val kept = (owners(handle) + traced(handle)).flatMap { 
+            // An earlier change may still be on its way to the disk, and would put the file back.
+            runCatching { activity.getSharedPreferences(settings(it, handle), Context.MODE_PRIVATE).edit().commit() }
+            listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
         return Images.erase(activity.cacheDir, face(handle)) && kept.all { it } && known
     }
 
