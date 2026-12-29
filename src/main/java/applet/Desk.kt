@@ -337,6 +337,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val provenHere get() = proven && live.playing.now?.owner == owner
     /** Whether what YouTube or the person put after this video may show and be played. */
     val following get() = live.guest || provenHere
+    /** The app itself is on the screen, with neither the website nor the cover over it. Nothing begins by itself while it is not. */
+    internal val inSight get() = app.foreground && !live.website && !app.checking
     /** Whether nothing should move, as the person or Android asks for. */
     val still get() = prefs.reducedMotion || app.still
     /** The name and picture of this very channel. Until YouTube has said them it has none, whatever the profile was called before. */
@@ -435,10 +437,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
     /** The same for the lists around the open video. They stay composed behind the small player, where nobody sees them. */
     internal fun watches(key: String): Boolean {
-        if (!app.foreground || live.website || app.checking || !following || player.id.isEmpty()) return false
+        if (!inSight || !following || player.id.isEmpty()) return false
         if (player.stage != Stage.SHORTS && !player.spread) return false
+        // Comments are read in a panel of the video's page, or in a sheet over a Short.
+        val talks = if (player.stage == Stage.SHORTS) sheet == Sheets.Talk else player.panel == Panel.COMMENTS
         return when {
-            key.startsWith("replies:") -> key == "replies:${player.id}:${player.thread?.key}"
+            key.startsWith("comments:") -> talks && key.endsWith(player.id)
+            key.startsWith("replies:") -> talks && key == "replies:${player.id}:${player.thread?.key}"
             key.startsWith("related:") -> key.endsWith(player.id) && player.stage == Stage.WATCH && player.panel == Panel.NONE
             else -> key.endsWith(player.id)
         }

@@ -57,7 +57,8 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     val header = remember(id) { desk.around.info("comments:$id") }.value
     val sorts = remember(header) { header?.optJSONArray("sorts").objects().map { it.optString("title") to it.optBoolean("on") }.filter { it.first.isNotBlank() } }
     val held by desk.live.playing.held.collectAsState()
-    LaunchedEffect(id, held) { if (closed.isEmpty() && !list.known) desk.around.ask(list, "comments", args("id" to id)) }
+    val watched by remember(id) { derivedStateOf { desk.watches(list.key) } }
+    LaunchedEffect(id, held, watched) { if (watched && closed.isEmpty() && !list.known) desk.around.ask(list, "comments", args("id" to id)) }
     LaunchedEffect(id) {
         snapshotFlow { (desk.watches(list.key) && list.ready && state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 }) to list.answers }
             .collect { (near) -> if (near) desk.around.ask(list, "moreComments", args("id" to id)) }
@@ -97,7 +98,8 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
     fun load() {
         if (desk.player.id == video && desk.player.thread?.key == thread.key) desk.around.ask(list, "replies", args("id" to thread.key, "video" to video))
     }
-    LaunchedEffect(video, thread.key) { if (!list.known) load() }
+    val watched by remember(list) { derivedStateOf { desk.watches(list.key) } }
+    LaunchedEffect(video, thread.key, watched) { if (watched && !list.known) load() }
     PanelHead("Replies", { desk.player.thread = null }) { desk.player.thread = null; close() }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
         item("thread") { CommentRow(desk, thread, video = video, whole = true); Divider(Modifier.padding(top = 4.dp)) }

@@ -152,8 +152,8 @@ private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low
     }
 }
 
-/** Whether [place] is the open page, with its account proven and no video over all of it. */
-internal fun Desk.sees(place: Place) = this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
+/** Whether [place] is the open page, with its account proven, the app in front and neither a video nor the website over all of it. */
+internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
 
 /** Whether the page something is on may start nothing now, such as a picture or the next rows. */
 internal val LocalIdle = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }

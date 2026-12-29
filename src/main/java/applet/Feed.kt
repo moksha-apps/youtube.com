@@ -48,7 +48,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
     LaunchedEffect(page, open) { if (open) desk.load(page) }
     // Empty guest Home, settings and private gates don't need a second browser.
     val warm by remember(page) { derivedStateOf {
-        desk.app.foreground && desk.place === page && !desk.live.website && !desk.app.checking &&
+        desk.inSight && desk.place === page &&
             desk.player.stage == Stage.HIDDEN && list.rows.hasMedia(desk.prefs.shorts)
     } }
     LaunchedEffect(page, warm) {
