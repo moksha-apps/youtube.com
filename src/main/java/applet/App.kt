@@ -151,6 +151,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         before = people.chosen
         enter(fresh, adding = true)
     }
+    /** Reads the list of accounts again, because the person asked for it. */
+    fun reread() { if (state is State.Choosing) { people.again(); state = State.Choosing() } }
     /** Why nothing about the accounts can be changed now. */
     val stuck get() = if (people.unread) UNREAD else FROZEN
     /** A new account would have to be written next to what can't be explained. */
@@ -589,8 +591,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (now.main.held.value?.owner != source.owner) return tell("Wait for YouTube to verify this page and try again", open = true)
         val visit = now.visits
         fun current() = live === now && desk === source && !now.over && now.visits == visit
+        // Each step can lead to something else opening, and then this visit has nothing to do any more.
         going()
-        source.player.yields()
+        if (current()) source.player.yields()
+        if (!current()) { if (context == CHAT) source.chat.stayed(); return }
         hide()
         now.main.resting = true
         now.scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -654,8 +658,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         /** What a slow phone or a slow network causes, and time cures. */
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
+        const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest for this session. You will be asked again after the next start"
         private const val TRIES = 5
-        const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can watch as a guest for now, but no account can be opened or added"
-        const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. The accounts in the list still open, but none can be added, changed or removed, and Incognito is off"
+        const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
+        const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
     }
 }

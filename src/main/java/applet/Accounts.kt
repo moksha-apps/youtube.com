@@ -114,7 +114,7 @@ fun PeopleScreen(desk: Desk, @Suppress("UNUSED_PARAMETER") place: Place.People, 
     if (app.people.leftover) {
         var told by remember { mutableStateOf(false) }
         Line(Glyph.INFO, "Saved data we can't match to an account") { told = !told }
-        if (told) Label("It is left as it is and can't be opened here. Your accounts are not affected by it", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
+        if (told) Label("It is left as it is and can't be opened here. It may belong to an account that was removed, or to one whose saved details are damaged. YouTube's site may still be signed in there", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
     }
     Label("Each account keeps its own sign-in, lists and settings on this phone. Removing one does not change anything at Google, and YouTube's site may stay signed in to it on this phone.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 13, muted)
 }

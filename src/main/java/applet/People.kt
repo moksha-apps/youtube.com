@@ -57,6 +57,8 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
     /** The one sign-in that Google's page was opened for and that did not end. With more than one nobody can say whose it is. */
     var unfinished by mutableStateOf<Person?>(null)
         private set
+    /** Who was picked while nothing can be written down. It counts until the applet stops, and what is saved stays as it is. */
+    private var picked by mutableStateOf<String?>(null)
     /** The Incognito profiles of this start. Those of an earlier one never open again. */
     private val fleeting = HashSet<String>()
 
@@ -65,6 +67,9 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         // The first builds wrote the list down as it is.
         if (word("all")?.startsWith("[") == true) write(all)
     }
+
+    /** The [sound] rows of the list, and the handles that a damaged or repeated row names. Those stay reserved. [whole] when there was nothing else. */
+    private class Listed(val sound: List<Person>, val disputed: Set<String>, val whole: Boolean)
 
     /** What was found: the rows of the list, what each profile is, and whether all that could be explained. */
     private class Found(val rows: List<Person>, val standing: Map<String, Standing>, val whole: Boolean)
@@ -75,16 +80,19 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
      */
     private fun classify(): Found? {
         val kept = store.all
-        val rows = try {
-            when (val list = kept["all"]) {
-                null -> emptyList()
+        val list = try {
+            when (val text = kept["all"]) {
+                null -> NOBODY
                 // An empty text is only a new list when nothing else is there.
-                "" -> if (kept.size == 1) emptyList() else return null
-                else -> rows(list as String)
+                "" -> if (kept.size == 1) NOBODY else return null
+                else -> rows(text as String)
             }
         } catch (_: Exception) { return null }
-        var whole = true
-        val marks = (NOW + BEFORE).associateWith { name -> when (val set = kept[name]) { null -> emptySet(); is Set<*> -> set.map { "$it" }.toSet(); else -> { whole = false; emptySet() } } }
+        val rows = list.sound
+        var whole = list.whole
+        // A mark that can't be read may name any profile, so none of them can be told to be free of it.
+        var unknown = false
+        val marks = (NOW + BEFORE).associateWith { name -> when (val set = kept[name]) { null -> emptySet(); is Set<*> -> set.map { "$it" }.toSet(); else -> { whole = false; unknown = true; emptySet() } } }
         /** The channels that were used in each profile, or null when that can't be read. */
         val used = owners().filterKeys { it.startsWith(OWNERS) }.entries.associate { (name, value) ->
             name.removePrefix(OWNERS) to (value as? Set<*>)?.takeIf { set -> set.all { it is String && it.matches(OWNER) } }?.map { "$it" }
@@ -95,14 +103,14 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         val current = when (val word = kept["current"]) { null -> ""; is String -> word; else -> { whole = false; "" } }
         val reader = kept[READER]
         val listed = rows.associateBy { it.handle }
-        val standing = (listed.keys + marks.values.flatten() + used.keys + current - "").associateWith { handle ->
+        val standing = (listed.keys + list.disputed + marks.values.flatten() + used.keys + current - "").associateWith { handle ->
             val row = listed[handle]
             val now = NOW.filter { handle in marks.getValue(it) }
             val before = BEFORE.any { handle in marks.getValue(it) }
             val channels = used[handle]
             when {
-                !handle.matches(HANDLE) || handle in used && channels == null || handle == reader -> Standing.DOUBT
-                row != null -> if (now.isEmpty() && !before && (row.owner.isEmpty() || channels.isNullOrEmpty() || row.owner in channels)) Standing.ACCOUNT else Standing.DOUBT
+                unknown || handle in list.disputed || !handle.matches(HANDLE) || handle in used && channels == null || handle == reader -> Standing.DOUBT
+                row != null -> if (now.isEmpty() && !before && (row.owner.isEmpty() || row.owner.matches(OWNER)) && (row.owner.isEmpty() || channels.isNullOrEmpty() || row.owner in channels)) Standing.ACCOUNT else Standing.DOUBT
                 // Nothing chooses a profile before it is in the list, or after it has left it.
                 handle == current || now.size + (if (before) 1 else 0) != 1 -> Standing.DOUBT
                 before -> Standing.SHUT
@@ -124,6 +132,8 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         all = found?.rows.orEmpty().filter { standing[it.handle] == Standing.ACCOUNT }
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
+    /** The person asked to read a list again that could not be read. A list that still can't be stays as it is. */
+    fun again() { if (unread) { unread = false; frozen = false; look() } }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */
@@ -141,12 +151,16 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
 
     /** Who was chosen, also a guest. Null when nobody was, or when that can't be read or can't be trusted: then the person is asked. */
     val chosen: Person? get() {
-        val handle = if (unread) null else word("current")
+        val handle = picked ?: if (unread) null else word("current")
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
+    /** What was chosen last can't be opened, and it can't be replaced for good either. */
+    val stale get() = frozen && !unread && picked == null && chosen == null && store.contains("current")
+    /** While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor changed. */
     fun choose(person: Person) {
-        val edit = edit() ?: return
-        if (person.handle.isEmpty() || standing[person.handle] == Standing.ACCOUNT) edit.putString("current", person.handle).apply()
+        val edit = edit()
+        if (person.handle.isNotEmpty() && standing[person.handle] != Standing.ACCOUNT) return
+        if (edit == null) picked = person.handle else { picked = null; edit.putString("current", person.handle).apply() }
     }
 
     /** Whether there is saved data that belongs to none of the accounts here, as far as anybody can tell. */
@@ -237,30 +251,46 @@ class People(context: Context, private val owners: () -> Map<String, *>) {
         return edit.putString("all", sealed).apply(also).commit().also { look() }
     }
 
-    /** One entry that makes no sense is as bad as none, because the next write would drop it. Nor may a field come twice, since only one of them would be read. */
-    private fun rows(stored: String): List<Person> = JsonReader(StringReader(if (stored.startsWith("[")) stored else vault.unlock(stored)!!)).use { text ->
+    /**
+     * Reads one row after another, so a damaged one closes itself and not the rest. It is remembered as one that does not
+     * fit, and nothing is written then, since a write would drop it. A field may not come twice, because only one of
+     * them would be read. A list whose text itself is broken says nothing about what follows, so that one fails.
+     */
+    private fun rows(stored: String): Listed = JsonReader(StringReader(if (stored.startsWith("[")) stored else vault.unlock(stored)!!)).use { text ->
         val rows = ArrayList<Person>()
+        val disputed = HashSet<String>()
+        var whole = true
         text.beginArray()
         while (text.hasNext()) {
+            if (text.peek() != JsonToken.BEGIN_OBJECT) { whole = false; text.skipValue(); continue }
             val row = HashMap<String, String>()
+            val names = HashSet<String>()
+            var sound = true
             text.beginObject()
             while (text.hasNext()) {
                 val field = text.nextName()
-                require(field in FIELDS && text.peek() == JsonToken.STRING && row.put(field, text.nextString()) == null)
+                if (text.peek() != JsonToken.STRING) { sound = false; text.skipValue(); continue }
+                val value = text.nextString()
+                if (field == "handle") names += value
+                if (field !in FIELDS || row.put(field, value) != null) sound = false
             }
             text.endObject()
             // The first builds did not write every field.
             fun word(field: String) = row[field].orEmpty()
-            rows += Person(word("handle").also { require(it.matches(HANDLE)) }, word("name").takeIf { it != "New account" }.orEmpty(), word("detail"), word("avatar"), owner = word("owner"))
+            if (sound && word("handle").matches(HANDLE)) rows += Person(word("handle"), word("name").takeIf { it != "New account" }.orEmpty(), word("detail"), word("avatar"), owner = word("owner"))
+            else { whole = false; disputed += names }
         }
         text.endArray()
         // A list that is damaged after its first rows still begins like a whole one.
-        require(text.peek() == JsonToken.END_DOCUMENT && rows.distinctBy { it.handle }.size == rows.size)
-        rows
+        require(text.peek() == JsonToken.END_DOCUMENT)
+        // Of two rows for one profile nobody can say which is right.
+        disputed += rows.groupBy { it.handle }.filterValues { it.size > 1 }.keys
+        Listed(rows, disputed, whole && disputed.isEmpty())
     }
 
     // The names carry the version of what they mean, so a mark that another build left is never taken for one of these.
     companion object {
+        private val NOBODY = Listed(emptyList(), emptySet(), true)
         private const val UNSHOWN = "unshown 2"
         private const val REMOVED = "removed 2"
         private const val INCOGNITO = "incognito 2"
