@@ -263,14 +263,15 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
         // With large text one short line says too little of the title, so it takes the line of the channel as well.
         val title = (left?.title ?: player.title).ifEmpty { "Video" }
-        val by = left?.by ?: player.by
-        if (LocalDensity.current.fontScale >= 1.5f) Label(title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = listOf(title, by).filter(String::isNotEmpty).joinToString(", ") }, held(14f), colors.title, FontWeight.Bold, lines = 2)
+        val press = left?.let { if (it.ran) Act.PAUSE else Act.PLAY } ?: player.control.press
+        val control = player.control
+        val by = if (press == Act.CANCEL) "Preparing…" else left?.by ?: player.by
+        if (LocalDensity.current.fontScale >= 1.5f) Label(if (press == Act.CANCEL) "$by $title" else title, Modifier.weight(1f).padding(horizontal = 8.dp).semantics { contentDescription = listOf(title, by).filter(String::isNotEmpty).joinToString(", ") }, held(14f), colors.title, FontWeight.Bold, lines = 2)
         else Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
             Label(by, size = held(12f), color = muted, lines = 1)
         }
-        val ran = left?.ran ?: (now.playing || now.busy)
-        IconButton(if (ran) Glyph.PAUSE else Glyph.PLAY, if (ran) "Pause" else "Play", room = 44.dp) { player.toggle() }
+        Box(Modifier.size(44.dp).clip(Corner).clickable(role = Role.Button) { player.act(control) }.semantics { contentDescription = press.said(); if (press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) { PressMark(press, colors.title, 22.dp) }
         IconButton(Glyph.CLOSE, "Close the video", room = 44.dp) { player.dismiss() }
     } }
 }

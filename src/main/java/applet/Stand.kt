@@ -15,6 +15,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.PagePlace
 import computer.nirvana.moksha.runtime.SiteOptions
 import computer.nirvana.moksha.sdk.Session
@@ -95,6 +96,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         base = slot; clip = picture; over = controls
         addView(slot, 0); addView(picture, 1); addView(controls, 2)
         live.session.mount(MAIN, slot, screen, app.palette.paper.toArgb()) { android.util.Log.w("applet", "website: $it") }
+        // It has sound only while the person looks at it. See App.seen.
+        try { live.session.setAudioMuted(MAIN, true) } catch (_: ClientFailure) { }
     }
 
     suspend fun holdPlayer(live: Live) {
@@ -115,6 +118,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             }
         }
     }
+
+    fun dropPlayer() { page?.let { it.removeAllViews(); clip?.removeView(it) }; page = null }
 
     /** YouTube's own chat page, for as long as the person visits it. Until it is shown it lies under the applet's own pages. */
     suspend fun holdChat(live: Live) {

@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import org.json.JSONObject
 
 enum class Theme(val title: String) { MOKSHA("Moksha theme"), LIGHT("Classic Light"), DARK("Classic Dark");
     companion object { fun named(name: String?) = entries.firstOrNull { it.name == name } ?: MOKSHA }
@@ -471,16 +472,33 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         }
     }
 
-    /** The page that browses is covered again, so a video that the person started in it stops. */
-    private fun still(now: Live, visible: Boolean = false) = now.scope.launch { repeat(12) {
-        if (now.website != visible || live !== now) return@launch
-        try { now.session.control(MAIN, "visit", args("on" to false), Json) { }; return@launch } catch (_: ClientFailure) { delay(250) }
-    } }
+    private var looking: Job? = null
+    /**
+     * The page that browses plays and has sound only while the person looks at it. The page hears that every second, so a
+     * new page in it hears it too, and it pauses whatever starts in it at any other time.
+     */
+    private fun seen(now: Live, shown: Boolean) {
+        looking?.cancel()
+        looking = now.scope.launch {
+            var tries = 0
+            while (live === now && (shown || ++tries <= 40)) {
+                val on = shown && foreground
+                val done = listen(now, on)
+                if (!shown && done) return@launch
+                delay(if (shown) 1_000 else 250)
+            }
+        }
+    }
+    /** True once the browser and the page have both taken it. */
+    private suspend fun listen(now: Live, on: Boolean): Boolean {
+        val said = try { now.session.setAudioMuted(MAIN, !on) } catch (_: ClientFailure) { false }
+        return try { now.session.control(MAIN, "visit", args("on" to on), Json) { JSONObject(it).optBoolean("done") } } catch (_: ClientFailure) { false } && said
+    }
 
     /** The headphones are gone, or a call comes in. Whatever has sound stops, and nothing goes on by itself. */
     fun quiet() {
         desk?.player?.pause()
-        live?.let { if (it.website) still(it, true) }
+        live?.let { if (it.website) it.scope.launch { listen(it, false) } }
     }
 
     private suspend fun react(now: Live, signal: SessionSignal) {
@@ -491,7 +509,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             is SessionSignal.Website -> {
                 // Both pages share one browser profile, so either can change the account of the other.
                 if (signal.context == PLAYER) { now.playing.resting = signal.visible; desk?.player?.visited(signal.visible) }
-                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.yields(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) else if (!signal.visible) still(now) }
+                else { now.website = signal.visible; now.main.resting = signal.visible; if (signal.visible) desk?.let { it.player.yields(); it.sheet = null }; if (signal.context == CHAT) desk?.chat?.visited(signal.visible) else seen(now, signal.visible) }
                 now.visits++
                 if (signal.visible) { if (desk != null) hide() }
                 else if (now.asked && signal.context == MAIN) returned(now)

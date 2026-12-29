@@ -98,18 +98,18 @@ private fun WatchControls(desk: Desk, frame: Frame) {
     val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
     /** Where a finger has put the time, before it is let go. */
     var aim by remember { mutableStateOf<Double?>(null) }
-    val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id
+    val waits = player.problem.isNotEmpty() || now.state == "failed" && now.id == player.id && !player.preparing
     val ad = now.ad && now.id == player.id
     val timeout = desk.prefs.timeout.toLongOrNull() ?: 3L
     LaunchedEffect(open, touched, now.playing, aim == null, timeout) {
         if (open && now.playing && aim == null && timeout > 0) { delay(timeout * 1_000); open = false }
     }
     val still = now.id == player.id && now.state == "paused"
-    val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null && !(now.id == player.id && now.state == "ended")
+    val shown = (open || still || aim != null) && !ad && !waits && player.countdown == null && (player.preparing || !(now.id == player.id && now.state == "ended"))
     LaunchedEffect(shown) { player.raised = shown }
     DisposableEffect(Unit) { onDispose { player.raised = false } }
     LaunchedEffect(jump) { if (jump != null) { delay(650); jump = null } }
-    val finished = now.id == player.id && now.state == "ended" && !now.live && !waits && !ad && player.countdown == null
+    val finished = now.id == player.id && now.state == "ended" && !now.live && !waits && !ad && player.countdown == null && !player.preparing
 
     Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.size(px(rest.width), px(rest.height))) {
         // During an ad every touch belongs to YouTube's own player.
@@ -168,7 +168,14 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             }))
 
         val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
-        if ((now.busy || !player.shown && player.problem.isEmpty()) && !waits && !ad && broadcastFor(player.id, now, player.seed)?.status != "waiting") Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+        if (!waits && !ad && !shown && player.countdown == null) {
+            // The button is there from the press on. What stops for a moment later only says so, and a touch brings the button.
+            if (player.preparing) Middle(player, Modifier.align(Alignment.Center).then(fade))
+            else if ((now.busy || !player.shown && player.problem.isEmpty()) && broadcastFor(player.id, now, player.seed)?.status != "waiting") {
+                if (player.control.press == Act.PLAY) Middle(player, Modifier.align(Alignment.Center).then(fade))
+                else Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+            }
+        }
         AnimatedVisibility(shown, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
             val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
             Box(Modifier.fillMaxSize().background(Shade).then(edge)) {
@@ -177,6 +184,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Spacer(Modifier.width(48.dp))
                         Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
+                        if (now.quiet && now.id == player.id) IconButton(Glyph.MUTED, "Turn the sound on", color = Night.mark) { used(); player.unmute() }
                         if (player.choices.tracks.isNotEmpty()) {
                             val on = player.choices.track.isNotEmpty()
                             IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) Night.mark else Night.ink) { used(); player.captions(if (on) "" else player.captions.first().id) }
@@ -185,11 +193,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     }
                     Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
                         IconButton(Glyph.PREVIOUS, if (player.hasPrevious && desk.following) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); if (desk.following) player.previous() else player.seek(0.0) }
-                        val runs = now.playing || now.busy
-                        Box(Modifier.size(56.dp).clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
-                            .clickable(role = Role.Button) { used(); player.toggle() }.semantics { contentDescription = if (runs) "Pause" else "Play" }, Alignment.Center) {
-                            AnimatedContent(runs, transitionSpec = { fadeIn(Motion.press()) togetherWith fadeOut(Motion.press()) }, label = "play") { Icon(if (it) Glyph.PAUSE else Glyph.PLAY, color = Night.ink, size = 26.dp) }
-                        }
+                        Middle(player, used = used)
                         IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = desk.following && player.next() != null) { used(); if (desk.following) player.skip() }
                     }
                 }
@@ -201,6 +205,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
         }
         if (!shown && !ad && !waits && !finished && player.shown && !now.live) Watched(player, Modifier.align(Alignment.BottomStart).then(fade))
         if (!waits && !ad && !shown) Soon(player, fade)
+        if (!shown && !ad && !waits && !finished && player.shown && player.countdown == null) SoundOff(player, Modifier.align(Alignment.TopStart).padding(8.dp).then(fade))
         jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
         if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
         if (finished) Finished(desk, Modifier.then(fade))
@@ -214,9 +219,35 @@ private fun WatchControls(desk: Desk, frame: Frame) {
 
 /** While an ad plays its page has every touch. Once it is paused only this Play goes on, since the page starts nothing by itself. */
 @Composable
-internal fun StoppedAd(player: Player, modifier: Modifier) {
-    if (player.now.state == "paused") Box(modifier.size(64.dp).clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
-        .clickable(role = Role.Button) { player.play() }.semantics { contentDescription = "Play the ad" }, Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 28.dp) }
+internal fun StoppedAd(player: Player, modifier: Modifier) { if (player.preparing || player.now.state == "paused") Middle(player, modifier, play = "Play the ad") }
+
+/**
+ * The button in the middle of the picture. A touch does what the button shows at that moment, also when the video has
+ * just moved on. From the press until the first picture it says that it prepares, and a touch ends that.
+ */
+@Composable
+internal fun Middle(player: Player, modifier: Modifier = Modifier, play: String = "Play", used: () -> Unit = {}) {
+    val shown = player.control
+    Box(modifier.size(56.dp), Alignment.Center) {
+        Box(Modifier.fillMaxSize().clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
+            .clickable(role = Role.Button) { used(); player.act(shown) }.semantics { contentDescription = shown.press.said(play); if (shown.press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) {
+            AnimatedContent(shown.press, transitionSpec = { fadeIn(Motion.press()) togetherWith fadeOut(Motion.press()) }, label = "play") { PressMark(it, Night.ink, 26.dp) }
+        }
+        if (shown.press == Act.CANCEL) Label("Preparing", Modifier.wrapContentSize(unbounded = true).offset(y = 46.dp).background(Shade, Corner).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { }, 13, Night.ink, FontWeight.Medium, 1)
+    }
+}
+internal fun Act.said(play: String = "Play") = when (this) { Act.PLAY -> play; Act.PAUSE -> "Pause"; Act.CANCEL -> "Cancel" }
+/** A turning ring with a square in it is something that prepares and can be stopped. */
+@Composable
+internal fun PressMark(press: Act, color: Color, size: Dp) = Box(Modifier.size(size * 1.4f), Alignment.Center) {
+    if (press != Act.CANCEL) Icon(if (press == Act.PAUSE) Glyph.PAUSE else Glyph.PLAY, color = color, size = size)
+    else { Box(Modifier.clearAndSetSemantics { }) { Spinner(color = color, size = size * 1.4f) }; Box(Modifier.size(size * .42f).background(color)) }
+}
+
+/** YouTube's own player was muted there by the person, so the app leaves it so until this is pressed. */
+@Composable
+internal fun SoundOff(player: Player, modifier: Modifier) {
+    if (player.now.quiet && player.now.id == player.id) Action("Turn sound on", modifier.background(Shade, Corner), Tone.NIGHT, icon = Glyph.MUTED, small = true) { player.unmute() }
 }
 
 /** The part that was watched, on the lower edge of the picture while the controls are away. */
@@ -273,7 +304,8 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
             age -> Action("Continue on YouTube", tone = Tone.NIGHT, action = site)
             members -> Action("See membership", tone = Tone.GOLD, action = site)
             else -> {
-                Action("Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
+                if (said == CALL) Action("Play anyway", tone = Tone.NIGHT, icon = Glyph.PLAY) { player.again() }
+                else Action("Try again", tone = Tone.NIGHT, icon = Glyph.REFRESH) { player.again() }
                 // Without a page below, that says what is wrong and leads to the website by itself.
                 if (player.about.value != null || player.problem.isNotEmpty()) Action("Original page", tone = Tone.NIGHT, action = site)
             }

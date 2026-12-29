@@ -158,6 +158,16 @@ type Press = {
 };
 let held: Press | null = null;
 
+/** The player that has been given its sound back since this page last took it away. */
+let loud: Json | null = null;
+/** The person has muted YouTube's own player. It stays so until they turn the sound on, there or in the app. */
+let theirs = false;
+/** What this page has muted itself. */
+const quieted = new WeakSet<HTMLMediaElement>();
+/** Which document speaks, and how often it has. Something it said can arrive after a later one has begun. */
+let documentName = `${performance.timeOrigin}-${Math.random()}`;
+let words = 0;
+
 /**
  * Every command has a number of its own, and every press has a name. A command that was overtaken on its way does nothing,
  * and neither does one for a press that has ended. The browser tab keeps both, so a new document knows them too.
@@ -168,7 +178,7 @@ const parts = (name: string) => {
   const found = /^(\d{1,20})-(\d{1,9})$/.exec(name);
   return found ? [found[1]!.padStart(20, '0'), found[2]!.padStart(9, '0')].join('-') : '';
 };
-function remember() { try { sessionStorage.setItem(ORDERS, JSON.stringify([latest, over])); } catch { /* This document still knows. */ } }
+function remember() { try { sessionStorage.setItem(ORDERS, JSON.stringify([latest, over, theirs])); } catch { /* This document still knows. */ } }
 /** Whether the command [order] is the newest one so far. From here on it is. */
 function due(order: unknown): order is string {
   const next = parts(named(order));
@@ -281,13 +291,16 @@ let closing: ReturnType<typeof setTimeout> | undefined;
 
 /** Until when the person visits this page itself, as the app said last, and whose visit it is. */
 let visit = 0, visitor = '';
-/** When a finger last pressed the paused picture during a visit. */
-let clicked = 0;
+/** The website's own Play, as a finger pressed it during a visit, and the video that was open then. It counts for one start. */
+let clicked: { at: number; id: string } | null = null;
+/** Where the website draws that Play. A press on anything else, such as its settings or the time line, starts nothing. */
+const PLAYS = '.player-control-play-pause-icon,.ytp-large-play-button,.ytp-cued-thumbnail-overlay,.ytp-play-button';
 
 function want(next: typeof wanted) { wanted = next; }
 
-/** The page has the video that the press was for, and the player holds that one too. */
-const ours = () => !!held?.id && !leaving && current() === held.id && ask(() => site()?.getVideoData()?.video_id, '') === held.id;
+/** The page has this video open, and the player holds that one too. */
+const holds = (id: unknown): id is string => typeof id === 'string' && isVideo(id) && current() === id && ask(() => site()?.getVideoData()?.video_id, '') === id;
+const ours = () => !!held?.id && !leaving && holds(held.id);
 
 function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?: string }) {
   clearTimeout(closing);
@@ -311,12 +324,21 @@ function revoke(waits = false) {
   cancelPreview?.();
 }
 
+/** A player that has its sound is muted by nobody but the person. */
+function noticed() {
+  if (!loud || loud !== site()) return;
+  const off = ask(() => loud!.isMuted(), theirs);
+  if (off !== theirs) { theirs = off; remember(); }
+}
+
 /** Takes the sound away from everything in the page, and with [stop] pauses it too. True when nothing plays any more. */
 function silence(stop: boolean) {
+  noticed();
+  loud = null;
   const player = site();
   if (player && !ask(() => player.isMuted(), false)) ask(() => player.mute(), null);
   const all = [...document.querySelectorAll<HTMLMediaElement>('video,audio')];
-  for (const media of all) if (!media.muted) media.muted = true;
+  for (const media of all) if (!media.muted) { media.muted = true; quieted.add(media); }
   if (!stop) return true;
   if (all.some(media => !media.paused) || ask(() => player?.getPlayerState(), -1) === 1) {
     if (video()?.paused === false) own = true;
@@ -326,13 +348,17 @@ function silence(stop: boolean) {
   return all.every(media => media.paused);
 }
 
-/** Gives the open video its sound. */
+/** Gives the open video the sound that this page took away. What the person muted stays muted. */
 function sound() {
   const player = site(), media = video();
-  if (!player || !media || !media.muted && !ask(() => player.isMuted(), false)) return;
+  if (!player || !media) return;
+  if (theirs) { loud = player; return; }
+  if (loud === player && !quieted.has(media)) return;
   const ran = !media.paused;
-  ask(() => player.unMute(), null);
+  if (loud !== player) ask(() => player.unMute(), null);
   media.muted = false;
+  quieted.delete(media);
+  if (!ask(() => player.isMuted(), false)) loud = player;
   if (ran && media.paused && !answered) {
     answered = own = true;
     ask(() => player.playVideo(), null);
@@ -352,8 +378,12 @@ function check() {
 function told(event: Event) {
   const media = event.target as HTMLVideoElement;
   if (media === video()) {
-    if (event.type === 'play' && !held && clicked && clock() - clicked < 1_000 && visit > clock() && mine(visitor) && current())
-      allow({ owner: visitor, id: current()!, request: '', until: clock() + PATIENCE });
+    if (event.type === 'play') {
+      const press = clicked;
+      clicked = null;
+      if (press && !held && clock() - press.at < 1_000 && visit > clock() && mine(visitor) && holds(press.id))
+        allow({ owner: visitor, id: press.id, request: '', until: clock() + PATIENCE });
+    }
     if (event.type === 'emptied' || event.type === 'playing') own = false;
     if ((event.type === 'play' || event.type === 'playing') && held && ours()) held.went = true;
     if (event.type === 'pause') {
@@ -397,6 +427,7 @@ function hold() {
 
 function report(soon = true) {
   if (!isPlayer()) return;
+  noticed();
   dress();
   hold();
   check();
@@ -434,6 +465,7 @@ function report(soon = true) {
   now.request = granted;
   if (rested) now.rested = true;
   if (strayed) now.strayed = strayed;
+  if (theirs) now.quiet = true;
   if (held && now.state === 'playing' && ours()) now.heard = true;
   const { time, buffered, start, end, ...state } = now;
   const steady = JSON.stringify(state);
@@ -442,7 +474,7 @@ function report(soon = true) {
   if (steady !== last || now.state === 'playing' || soon || since > 5000) {
     last = steady;
     lastAt = Date.now();
-    runtime?.feed('playback').set({ ...now, sentAt: lastAt });
+    runtime?.feed('playback').set({ ...now, sentAt: lastAt, document: documentName, word: ++words });
     if (now.state === 'playing' || now.state === 'paused') offer(now.id);
   }
 }
@@ -496,23 +528,38 @@ function offer(id: string) {
   runtime?.feed('choices').set(value);
 }
 
+/** In the page that browses nothing plays, except while the person looks at that page itself. True when nothing does. */
+function still() {
+  const all = [...document.querySelectorAll<HTMLMediaElement>('video,audio')];
+  if (visit <= clock()) for (const media of all) if (!media.paused) media.pause();
+  return visit > clock() || all.every(media => media.paused);
+}
+let looking: ReturnType<typeof setTimeout> | undefined;
+
 export function startPlayer(page: PageRuntime) {
   runtime = page;
-  if (!isPlayer()) return;
+  if (!isPlayer()) {
+    for (const event of ['play', 'playing']) document.addEventListener(event, still, true);
+    still();
+    return;
+  }
   try {
     part = Number(sessionStorage.getItem(PART)) || 0;
     const kept = JSON.parse(sessionStorage.getItem(ORDERS) ?? '[]');
-    [latest, over] = [named(kept[0]), named(kept[1])];
+    [latest, over, theirs] = [named(kept[0]), named(kept[1]), kept[2] === true];
     moved = JSON.parse(sessionStorage.getItem(MOVED) ?? 'null');
     arrived = named(moved?.request);
   } catch { /* A new page of the player starts without a video. */ }
   for (const event of ['loadstart', 'emptied', 'play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if (/^(VIDEO|AUDIO)$/.test((target.target as Element | null)?.nodeName ?? '')) told(target); }, true);
-  // While the person visits this page, a finger on the paused picture is their Play once the browser really starts it.
+  // While the person visits this page, a finger on the website's own Play is theirs once the browser really starts this video.
   document.addEventListener('click', event => {
-    const on = event.target as Element | null;
-    if (event.isTrusted && visit > clock() && video()?.paused && on?.closest?.('#player-container-id,#movie_player') && !on.closest('a[href]')) clicked = clock();
+    const on = event.target as Element | null, id = current();
+    clicked = event.isTrusted && visit > clock() && video()?.paused && on?.closest?.('#movie_player,#player-container-id') && on.closest(PLAYS) && holds(id)
+      ? { at: clock(), id } : null;
   }, true);
+  // A document that the browser had put aside and brings back speaks anew.
+  globalThis.addEventListener('pageshow', event => { if ((event as PageTransitionEvent).persisted) documentName = `${Date.now()}-${Math.random()}`; });
   visualViewport?.addEventListener('scroll', pin);
   visualViewport?.addEventListener('resize', pin);
   setInterval(() => report(false), 250);
@@ -521,10 +568,11 @@ export function startPlayer(page: PageRuntime) {
 }
 
 const done = { done: true };
-const withPlayer = (work: (player: Json, args: any) => void): Control => args => {
+/** Changes the open video, and only when it is the one that was meant and the page is still that person's. */
+const withItem = (work: (player: Json, args: any) => void): Control => args => {
   const player = site();
-  if (!player) return { done: false };
-  work(player, args ?? {});
+  if (!player || !holds(args?.id) || !mine(args.owner)) return { done: false };
+  work(player, args);
   setTimeout(report, 0);
   return done;
 };
@@ -686,36 +734,39 @@ export const playerControls = {
     return { done: silent };
   },
   /** The app shows this page itself, and says so again every second while it does. Only then can a finger here start a video. */
-  visit: ({ on, owner }: { on: boolean; owner?: string }) => {
+  visit: ({ on, owner, order }: { on: boolean; owner?: string; order?: string }) => {
     if (!isPlayer()) {
-      // The page that browses is paused as well, once nobody sees it any more.
-      if (!on) for (const media of document.querySelectorAll<HTMLMediaElement>('video,audio')) media.pause();
-      return done;
+      // The page that browses may play while it is seen. After that whatever starts in it is paused, at any time.
+      clearTimeout(looking);
+      visit = on ? clock() + 3_000 : 0;
+      if (on) looking = setTimeout(still, 3_050);
+      return { done: still() };
     }
     if (on && mine(owner)) { visitor = owner; visit = clock() + 3_000; return done; }
-    visit = clicked = 0;
+    if (order !== undefined && !due(order)) return { done: false };
+    visit = 0;
+    clicked = null;
     revoke();
     return { done: silence(true) };
   },
   /** From its end a video goes on by itself, so that takes a `play` with a time. */
-  seek: ({ to, id }: { to: number; id?: string }) => {
+  seek: ({ to, id, owner }: { to: number; id?: string; owner?: string }) => {
     const player = site();
-    if (!player || !id || current() !== id || ask(() => player.getPlayerState(), -1) === 0) return { done: false };
+    if (!player || !holds(id) || !mine(owner) || ask(() => player.getPlayerState(), -1) === 0) return { done: false };
     cancelPreview?.();
     player.seekTo(Number(to), true);
     setTimeout(report, 0);
     return done;
   },
-  head: withPlayer(player => player.seekToLiveHead()),
-  rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
+  head: withItem(player => player.seekToLiveHead()),
+  rate: withItem((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
-  quality: withPlayer((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
+  quality: withItem((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
   /** Shows one caption track of [video], in its own words or translated. It is done once the player itself names that track and language. */
   captions: async ({ video: asked, owner, id, into }: { video?: string; owner?: string; id: string; into?: string }) => {
     const player = site(), turn = ++captioned;
     // Only for the same person, video and player, and only the last choice.
-    const still = () => turn === captioned && !!player && site() === player && isVideo(asked) && current() === asked
-      && ask(() => player.getVideoData()?.video_id, '') === asked && mine(owner);
+    const still = () => turn === captioned && !!player && site() === player && holds(asked) && mine(owner);
     const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
     if (!still()) return { done: false };
     const track = id ? captions().find(one => one.vssId === id) : undefined;
@@ -759,18 +810,20 @@ export const playerControls = {
     }
     return done;
   },
-  loop: withPlayer((player, { on }) => player.setLoopVideo(on === true)),
+  /** Turns the sound on again that the person had muted in YouTube's own player. */
+  unmute: withItem(() => { theirs = false; loud = null; remember(); }),
+  loop: withItem((player, { on }) => player.setLoopVideo(on === true)),
   nextShort: (asked: Asked) => press('Next video', asked ?? {}),
   previousShort: (asked: Asked) => press('Previous video', asked ?? {}),
-  /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
+  /** Leaves the video, so that nothing of it goes on in a page nobody sees. It is done once nothing plays. */
   leave: args => {
     if (args?.order !== undefined && !due(args.order)) return { done: false };
     revoke();
     finish(named(args?.request));
-    silence(true);
+    const silent = silence(true);
     if (current()) go('/feed/library');
     setTimeout(report, 0);
-    return done;
+    return { done: silent };
   },
   /** Without `on` the website looks as YouTube made it. `part` is the picture's share of the window's height, `up` lifts the captions,
    *  `zoom` enlarges the picture alone. */

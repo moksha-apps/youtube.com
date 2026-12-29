@@ -40,13 +40,13 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
     val now = player.now
     val rest = Stand.place(player, frame)
     val ad = now.ad && now.id == player.id
-    val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id
+    val waits = player.problem.isNotEmpty() || player.id.isNotEmpty() && now.state == "failed" && now.id == player.id && !player.preparing
     Box(Modifier.size(px(rest.width), px(rest.height))) {
         // Paused before its first moment, a Short has not drawn anything yet.
         val blank = player.shown && now.state == "paused" && now.time < .05
         AnimatedVisibility(!player.shown || player.veiled || waits || blank, enter = EnterTransition.None, exit = fadeOut(Motion.quick())) {
             Box(Modifier.fillMaxSize().background(Night.page), Alignment.Center) {
-                if (!waits) { if (player.pictured && player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Night.page); if (!blank) Slow { Spinner(color = Night.ink, size = 44.dp) } }
+                if (!waits) { if (player.pictured && player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Night.page); if (!blank && !player.preparing) Slow { Spinner(color = Night.ink, size = 44.dp) } }
             }
         }
         if (ad) { if (!waits) StoppedAd(player, Modifier.align(Alignment.Center)); return@Box }
@@ -55,18 +55,21 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
         if (!plain) {
             Spacer(Modifier.fillMaxSize().shortTouch(desk, rest) { fast = it })
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
-                if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 32.dp) }
+                if (!now.playing && !now.busy && !player.preparing && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 32.dp) }
                 AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { if (desk.following) Beside(desk) }
             }
             Passed(player, Modifier.align(Alignment.BottomCenter))
         }
         ShortsBar(desk, frame, !plain)
+        if (!plain && !waits) SoundOff(player, Modifier.align(Alignment.TopStart).padding(top = px(frame.top) + TopHeight, start = Gutter))
         Column(Modifier.padding(top = px(frame.top) + TopHeight)) { PlayerStuck(desk) }
         if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + TopHeight).background(Shade, Corner).padding(horizontal = 12.dp, vertical = 8.dp), 13, Night.ink)
-        if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Night.ink, size = 44.dp) } }
+        // After a swipe the next one is often there at once, so only a longer wait is worth a word.
+        if (player.preparing && !waits) { if (player.shown && player.gone.isEmpty()) Middle(player, Modifier.align(Alignment.Center)) else Slow { Middle(player, Modifier.align(Alignment.Center)) } }
+        else if (now.busy && player.shown && !waits) Slow { Box(Modifier.align(Alignment.Center)) { Spinner(color = Night.ink, size = 44.dp) } }
         if (waits) Column(Modifier.align(Alignment.Center).padding(horizontal = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Label(if (player.id.isEmpty()) "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, size = 17, color = Night.ink, weight = FontWeight.Bold, align = TextAlign.Center, lines = 4)
-            Action("Try again", Modifier.padding(top = 14.dp), Tone.NIGHT) { if (player.id.isEmpty()) player.consent { player.shorts() } else player.again() }
+            Label(if (player.problem == "none") "No Shorts yet" else player.problem.ifEmpty { now.error.ifEmpty { "This Short cannot be played" } }, size = 17, color = Night.ink, weight = FontWeight.Bold, align = TextAlign.Center, lines = 4)
+            Action(if (player.problem == CALL) "Play anyway" else "Try again", Modifier.padding(top = 14.dp), Tone.NIGHT) { if (player.id.isEmpty()) player.consent { player.shorts() } else player.again() }
         }
     }
 }
@@ -85,9 +88,12 @@ private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit)
     val player = desk.player
     val scope = rememberCoroutineScope()
     val hold = desk.prefs.holdSpeed.toDoubleOrNull() ?: 2.0
+    // A touch means what the screen shows, and not what has come since.
+    val control = player.control
+    val shown by rememberUpdatedState(control)
     return semantics {
         contentDescription = "Short"
-        onClick(if (player.now.playing) "Pause" else "Play") { player.toggle(); true }
+        onClick(control.press.said()) { player.act(control); true }
         customActions = listOf(CustomAccessibilityAction("Next Short") { player.nextShort(true); true }, CustomAccessibilityAction("Previous Short") { player.nextShort(false); true })
     }.pointerInput(player.id, hold) {
         val id = player.id
@@ -102,7 +108,7 @@ private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit)
             },
             onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { held = true; fast(true); player.rate(hold, keep = false) } },
             onDoubleTap = { val told = desk.vote(player.told); if (told != null && told != "like") desk.actions.like(player.id, told, "like", short = true) },
-            onTap = { player.toggle() })
+            onTap = { player.act(shown) })
     }.pointerInput(player, rest) {
         val speed = VelocityTracker()
         var moved = 0f
