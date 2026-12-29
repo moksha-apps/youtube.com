@@ -34,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -67,16 +69,26 @@ internal val AnimatedVisibilityScope.leaving @Composable get() = transition.targ
 /** Where something that opens and closes is. The last value stays on screen until it is out of sight. */
 private class Opening<T : Any> {
     var last by mutableStateOf<T?>(null)
+    /** What should be open now. */
+    var wanted: T? = null
     val part = Animatable(0f)
     /** How fast a finger threw it, in parts a second. */
     var thrown = 0f
     /** Android has shown its window. Building that takes a while, and a movement that began before would be over unseen. */
     var there by mutableStateOf(false)
+    /** What a frame has shown so far that somebody can read it. Until then it takes no answer. */
+    var seen by mutableStateOf<Any?>(null)
+    /** Says from the drawing itself that this was on it, since a frame that was only counted may have drawn nothing. */
+    val drawn = Channel<Any>(Channel.CONFLATED)
 }
+
+/** From here on, of the way in, something is plain enough to be answered. */
+private const val PLAIN = .5f
 
 @Composable
 private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: AnimationSpec<Float>): Opening<T> {
     val state = remember { Opening<T>() }
+    state.wanted = value
     val still = LocalReducedMotion.current
     LaunchedEffect(value != null, value, still) {
         if (value != null) {
@@ -107,26 +119,56 @@ private fun above(): androidx.compose.ui.unit.Dp {
     return if (needed || kept) 60.dp else 24.dp
 }
 
-/** A window of its own, without a dim or a movement from Android. */
+/** A window of its own, without a dim or a movement from Android. It has every touch and key from the start, also those it does not answer yet. */
 @Composable
-private fun Over(state: Opening<*>, ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
-    Dialog({ if (!ending) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        // The first frame puts the window up and draws it, the second comes after that.
-        LaunchedEffect(state) { repeat(2) { withFrameNanos { } }; state.there = true }
-        DisposableEffect(state) { onDispose { state.there = false } }
+private fun Over(state: Opening<*>, asked: Any?, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+    Dialog({ if (asked != null && state.seen === asked) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.setDimAmount(0f); window?.setWindowAnimations(0)
             // While it goes away what lies below has every touch and key again.
             val away = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
-            window?.setFlags(if (ending) away else 0, away)
+            window?.setFlags(if (asked == null) away else 0, away)
         }
-        Box(Modifier.fillMaxSize().inert(ending)) {
-            content()
-            // The page below cannot be reached from here, so what stops its sound is here too.
-            LocalStop.current?.sounding?.let { player -> StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) }
-        }
+        Within(state, asked, content)
     }
+
+/** What is in that window. Only the button that stops the sound acts before [asked] has been seen. */
+@Composable
+private fun Within(state: Opening<*>, asked: Any?, content: @Composable BoxScope.() -> Unit) {
+    val app = LocalStop.current
+    // The first frame puts the window up and draws it, the second comes after that.
+    LaunchedEffect(state) { repeat(2) { withFrameNanos { } }; state.there = true }
+    LaunchedEffect(state, asked) {
+        if (asked == null) return@LaunchedEffect
+        while (state.drawn.receive() !== asked) Unit
+        // It was drawn for the frame that ends now, so it is on the screen with the next.
+        withFrameNanos { }
+        state.seen = asked
+        app?.asked = asked
+    }
+    DisposableEffect(state) { onDispose { state.there = false; if (app?.asked === state.seen) app?.asked = null; state.seen = null } }
+    Box(Modifier.fillMaxSize().inert(asked == null)) {
+        val ready = asked == null || state.seen === asked
+        Box(Modifier.fillMaxSize().drawBehind { if (asked != null && state.part.value >= PLAIN) state.drawn.trySend(asked) }
+            .pointerInput(state) { touches({ state.seen != null && state.seen === state.wanted }, app?.touch) }
+            .onPreviewKeyEvent { state.seen !== state.wanted }
+            .then(if (ready) Modifier else Modifier.clearAndSetSemantics { })) { content() }
+        // The page below cannot be reached from here, so what stops its sound is here too.
+        app?.sounding?.let { player -> CompositionLocalProvider(LocalGrip provides Grip.FREE) { StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) } }
+    }
+}
+
+/** Passes on the touches that begin while [open]. One that began before that, or on what was there before, does nothing until every finger is up. */
+private suspend fun PointerInputScope.touches(open: () -> Boolean, touch: Touch?) = awaitPointerEventScope {
+    var refused = false
+    while (true) {
+        val all = awaitPointerEvent(PointerEventPass.Initial).changes
+        if (all.all { it.changedToDownIgnoreConsumed() }) { refused = !open(); touch?.began() }
+        if (refused) all.forEach { it.consume() }
+        if (all.none { it.pressed }) { awaitPointerEvent(PointerEventPass.Final); touch?.ended() }
+    }
+}
 
 @Composable
 private fun Scrim(part: () -> Float, press: () -> Unit) {
@@ -160,7 +202,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
     val dismiss by rememberUpdatedState(close)
     val leave by rememberUpdatedState(back)
     val wanted by rememberUpdatedState(value)
-    Over(state, value == null, { leave() }) {
+    Over(state, value, { leave() }) {
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val hand = remember { Hand() }
@@ -240,7 +282,7 @@ fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope
     val state = opening(value, Motion.quick(), Motion.quickOut())
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
-    Over(state, value == null, { dismiss() }) {
+    Over(state, value, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
         Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = above()).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .96f + part * .04f; scaleY = scaleX }
