@@ -1,5 +1,9 @@
 package applet
 
+import androidx.compose.runtime.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
 // What is picked out of a list that is on the phone. The website's own order stays unless the person asks for another.
 
 internal fun List<Entry>.hasMedia(shorts: Boolean): Boolean = any {
@@ -150,4 +154,48 @@ internal fun withoutShorts(row: Entry): Entry? = when {
     row is ShortVideo || row is Strip && row.shorts -> null
     row is Strip -> row.items.filter { it !is ShortVideo }.let { if (it.isEmpty()) null else row.copy(items = it) }
     else -> row
+}
+
+/** Everything that decides which rows a page shows, and in what order. */
+internal class Asked(
+    val rows: List<Entry>, val shorts: Boolean, val filter: String, val order: String, val channel: String, val query: String,
+    val tidy: Boolean, val now: Long, val posted: List<Entry>, val columns: Int, val makers: Boolean, val plain: Boolean,
+) {
+    /** Nothing has to be picked, sorted or counted. */
+    val simple get() = rows.isEmpty() || shorts && columns == 1 && !makers && !tidy && order == "YouTube order" && filter == "All" && query.isBlank() && channel.isEmpty()
+    fun same(other: Asked) = rows === other.rows && posted === other.posted && shorts == other.shorts && filter == other.filter && order == other.order && channel == other.channel &&
+        query == other.query && tidy == other.tidy && now == other.now && columns == other.columns && makers == other.makers && plain == other.plain
+}
+
+/** The rows of [list] as a page shows them. [makers] are the channels on it, with the time of their newest video. */
+internal class Laid(val list: Listing, val asked: Asked, val rows: List<Entry>, val makers: List<Pair<Who, Long>> = emptyList(), val ranked: Int = 0, val channels: Int = 0)
+
+private fun lay(list: Listing, asked: Asked): Laid {
+    val all = if (asked.shorts) asked.rows else asked.rows.mapNotNull(::withoutShorts)
+    val authors = if (asked.order == ACTIVE) subscriptionAuthors(asked.posted) else emptyList()
+    // A page of its own, because the person may change the real one meanwhile.
+    val page = Place.Page("").apply { filter = asked.filter; order = asked.order; channel = asked.channel; query = asked.query; tidy = asked.tidy }
+    val shown = if (asked.plain) all else page.filtered(all, asked.now, authors)
+    val newest = HashMap<String, Long>()
+    if (asked.makers) for (row in all) if (row is Video && row.publishedAtMs > 0) newest[row.by.path] = maxOf(newest[row.by.path] ?: 0, row.publishedAtMs)
+    return Laid(list, asked, fullLines(shown, asked.columns), if (asked.makers) subscriptionAuthors(all).map { it to (newest[it.path] ?: 0) } else emptyList(),
+        if (asked.order == ACTIVE) all.ranked(authors) else 0, if (asked.order == ACTIVE) all.count { it is Channel } else 0)
+}
+
+/**
+ * The rows for [asked]. Long lists are picked and sorted away from the screen, and the rows from before stay until that is done.
+ * Null while there is nothing from before. [Asked.plain] rows never wait, because those before them may tell about the account.
+ */
+@Composable
+internal fun laid(page: Place.Page, list: Listing, asked: Asked): Laid? {
+    var done by remember(page, list) { mutableStateOf(page.laid?.takeIf { it.list === list }) }
+    val ready = done?.takeIf { it.asked.same(asked) }
+    val direct = remember(list, asked) { if (ready != null) null else if (asked.simple) Laid(list, asked, asked.rows) else if (asked.plain) lay(list, asked) else null }
+    LaunchedEffect(page, list, asked) {
+        // Only rows that were waited for are news to the screen.
+        val now = ready ?: direct ?: withContext(Dispatchers.Default) { lay(list, asked) }.also { done = it }
+        page.laid = now
+    }
+    val before = page.laid?.takeIf { it.list === list }
+    return ready ?: direct ?: before?.takeIf { !it.asked.plain }
 }

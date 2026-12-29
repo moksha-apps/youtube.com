@@ -100,23 +100,14 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.part.isNotEmpty() || head?.optString("kind") == "channel"
     val shorts = desk.prefs.shorts
     val scope = rememberCoroutineScope()
-    val all = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
     val recent = page.filter == RECENT
-    var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
+    var now by remember(recent, list.rows, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
     // How much of a video was watched is the account's, and a list of only those would tell it.
     val neutral = !desk.live.guest && !desk.proven && (page.filter == UNWATCHED || page.filter == "Continue watching")
     // The Subscriptions page lists the newest first, so it says which channels posted last.
     val posted = if (page.order == ACTIVE) desk.feeds.list(FOLLOWING).rows else emptyList()
     if (page.order == ACTIVE) LaunchedEffect(page) { desk.load(Place.Page(FOLLOWING)) }
-    val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now, neutral, posted) { if (neutral) all else page.filtered(all, now, subscriptionAuthors(posted)) }
-    if (recent && desk.app.foreground) {
-        // Wake at the next cutoff, not once a second for the lifetime of the feed.
-        LaunchedEffect(shown, now) {
-            val oldest = shown.filterIsInstance<Video>().minOfOrNull { it.publishedAtMs } ?: return@LaunchedEffect
-            delay((oldest + DAY_MS - System.currentTimeMillis()).coerceAtLeast(1))
-            now = System.currentTimeMillis()
-        }
-    }
+    val makers = page.path == FOLLOWING && desk.root(page)
     val still = LocalReducedMotion.current
     fun reload() { scope.launch { desk.load(page, again = true); snapshotFlow { list.loading }.first { !it }; if (list.problem.isEmpty()) page.list.scrollToItem(0) } }
     val signedOut = desk.app.signedOut?.takeIf { page.path == "/" }
@@ -125,12 +116,27 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         // A page that has nothing but a message holds it in the middle.
         val middle = maxHeight - room.calculateTopPadding() - room.calculateBottomPadding() - 2.dp
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
-        val rows = remember(shown, columns) { fullLines(shown, columns) }
+        val time = if (recent) now else 0
+        val asked = remember(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, neutral, posted, columns, makers) {
+            Asked(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral)
+        }
+        val laid = laid(page, list, asked)
+        // The list itself waits too, because one without rows would forget how far it was scrolled.
+        if (laid == null) return@BoxWithConstraints Column(Modifier.padding(room)) { Bones(page, compact) }
+        val rows = laid.rows
+        if (recent && desk.app.foreground && laid.asked.same(asked)) {
+            // Wake at the next cutoff, not once a second for the lifetime of the feed.
+            LaunchedEffect(laid) {
+                val oldest = rows.filterIsInstance<Video>().minOfOrNull { it.publishedAtMs } ?: return@LaunchedEffect
+                delay((oldest + DAY_MS - System.currentTimeMillis()).coerceAtLeast(1))
+                now = System.currentTimeMillis()
+            }
+        }
         LazyVerticalGrid(GridCells.Fixed(columns * 6), Modifier.fillMaxSize(), page.list, room) {
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
             item("top", whole) { Spacer(Modifier.height(1.dp)) }
-            if (page.path == FOLLOWING && desk.root(page)) item("channels", whole) { Following(desk, all) }
+            if (makers) item("channels", whole) { Following(desk, laid.makers) }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             else if (page.finding || page.isList && list.known && list.rows.isEmpty()) Unit
             // A plain page has nothing to say but its title, and that is above it already.
@@ -149,9 +155,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.order == ACTIVE && list.known && rows.isNotEmpty()) item("active", whole) {
                 val news = desk.feeds.list(FOLLOWING)
-                val found = remember(posted, all) { all.ranked(subscriptionAuthors(posted)) }
+                val found = laid.ranked
                 Label(when {
-                    found > 0 -> "The $found of ${all.count { it is Channel }} channels with the newest loaded videos come first. The others are in YouTube's order."
+                    found > 0 -> "The $found of ${laid.channels} channels with the newest loaded videos come first. The others are in YouTube's order."
                     news.loading || !news.known && news.problem.isEmpty() -> "Looking for new activity"
                     else -> "New activity isn't available now. This is YouTube's order."
                 }, Modifier.padding(horizontal = Gutter, vertical = 10.dp), 13.5f, muted)
@@ -193,7 +199,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                     } }
                 }
             }
-            if (!list.known && list.problem.isEmpty()) item("bones", whole) { if (page.path == "/feed/channels" || page.path == NOTICES) LineBones(8) else if (compact) RowBones(7) else CardBones(3) }
+            if (!list.known && list.problem.isEmpty()) item("bones", whole) { Bones(page, compact) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } } }
             else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Box(alone, Alignment.CenterStart) { Nothing(desk, page, list) } }
             else if (list.more && page.filtering) item("next", whole) {
@@ -206,6 +212,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         }
     }
 }
+
+@Composable
+private fun Bones(page: Place.Page, compact: Boolean) = if (page.path == "/feed/channels" || page.path == NOTICES) LineBones(8) else if (compact) RowBones(7) else CardBones(3)
 
 /** What the website lists under [head] now. Nothing when that is gone or leads elsewhere. */
 private fun List<Entry>.under(head: Entry): List<Entry> {
@@ -245,15 +254,13 @@ internal val Place.Page.isPost get() = path.startsWith("/post/")
 
 /** The channels that posted last, newest first. One of them shows only its own videos. */
 @Composable
-private fun Following(desk: Desk, rows: List<Entry>) {
-    val authors = remember(rows) { subscriptionAuthors(rows) }
-    if (authors.isEmpty()) return
-    val newest = remember(rows) { rows.filterIsInstance<Video>().filter { it.publishedAtMs > 0 && it.by.path.isNotEmpty() }.groupBy { it.by.path }.mapValues { (_, all) -> all.maxOf { it.publishedAtMs } } }
+private fun Following(desk: Desk, makers: List<Pair<Who, Long>>) {
+    if (makers.isEmpty()) return
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
-                items(authors, { it.path }) { who ->
-                    val fresh = (newest[who.path] ?: 0) > desk.prefs.visited(who.path)
+                items(makers, { it.first.path }) { (who, newest) ->
+                    val fresh = newest > desk.prefs.visited(who.path)
                     ChannelTile(who, fresh) { desk.open(Place.Page(FOLLOWING, who.name).apply { channel = who.path; note = if (fresh) "New since your last visit" else "Latest videos" }); desk.prefs.visit(who.path) }
                 }
             }

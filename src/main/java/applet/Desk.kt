@@ -45,6 +45,9 @@ enum class Part(val title: String) {
 
         fun unfind() { finding = false; query = "" }
 
+        /** The rows as this page showed them last, so that going back finds them ready. */
+        internal var laid: Laid? = null
+
         /** When its rows came last, by the clock that never jumps. */
         var readAt = 0L
     }
