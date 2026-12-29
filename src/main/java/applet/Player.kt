@@ -56,6 +56,7 @@ data class Now(val id: String = "", val state: String = "idle", val time: Double
     fun of(track: String) = Choices(id, quality, rate, qualities, rates, tracks, track, background, audio, active)
 }
 
+private const val COUNT = 5
 private const val LATE = "This video is taking long to load"
 private const val FAR = "YouTube could not be reached"
 private const val ROLE = "moksha=player"
@@ -117,8 +118,8 @@ class Player(private val desk: Desk) {
     private var turn by mutableIntStateOf(0)
     /** Whether the person wants something to play. Only [begins] says yes. What still starts without it is paused again. */
     private var runs = false
-    private fun begins() { turn++; runs = true; counting?.cancel(); pausing?.cancel(); countdown = null }
-    private fun ends() { turn++; runs = false; counting?.cancel(); countdown = null }
+    private fun begins() { turn++; runs = true; counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun ends() { turn++; runs = false; counting?.cancel(); countdown = null; proposed = null }
 
     /** A video that really played when something came between. It ends with the next start or stop of any kind. */
     internal class Ticket(val id: String, val turn: Int)
@@ -138,12 +139,12 @@ class Player(private val desk: Desk) {
     val hasPrevious by derivedStateOf { previous.isNotEmpty() || (inOrder()?.second ?: -1) > 0 }
 
     fun previous() {
-        val item = previous.lastOrNull() ?: inOrder()?.let { (items, at) -> items.getOrNull(at - 1) }
+        fun before() = previous.lastOrNull() ?: inOrder()?.let { (items, at) -> items.getOrNull(at - 1) }
+        val item = before()
         if (item == null) return seek(0.0)
         if (!free) return
-        val from = id
-        consent(item.id) {
-            if (!free || id != from) return@consent
+        consent(item.id, { before().same(item) }) {
+            if (!free) return@consent
             if (previous.lastOrNull() === item) previous.removeAt(previous.lastIndex)
             seed?.takeIf { it.id == id }?.let {
                 if (repeatQueue && queue.lastOrNull() == item) queue.removeAt(queue.lastIndex)
@@ -162,7 +163,6 @@ class Player(private val desk: Desk) {
     }
 
     fun editQueue(edit: MutableList<Video>.() -> Unit) {
-        if (countdown != null) stay()
         queue.edit()
         if (queue.isEmpty()) repeatQueue = false
     }
@@ -191,11 +191,13 @@ class Player(private val desk: Desk) {
         val item = if (asleep || picture || !free) null else waiting ?: next()
         if (item == null) { if (countdown != null) stay(); return }
         val from = id
-        // While the person is asked, no countdown stands still. A no leaves the finished video as it is.
-        if (asks && item.id != from && (countdown != null || now.id == from && now.state == "ended")) stay()
-        consent(item.id) {
-            // The account, the video or the queue may have changed while the person was asked.
-            if (asleep || picture || !free || id != from || queue.getOrNull(at) !== waiting || waiting == null && next()?.id != item.id) return@consent
+        val left = countdown
+        fun same() = if (waiting != null) queue.getOrNull(at) === waiting else queue.isEmpty() && next().same(item)
+        // The time stands still while the person is asked, and a no lets it go on. Without one, a no leaves the finished video as it is.
+        if (asks && item.id != from) if (left != null) counting?.cancel() else if (now.id == from && now.state == "ended") stay()
+        consent(item.id, ::same, { if (left != null && countdown == left && id == from) count(left) }) {
+            // The account, the video or the queue may have changed by now.
+            if (asleep || picture || !free || id != from || !same()) return@consent stay()
             val current = seed?.takeIf { it.id == id }
             if (current != null) {
                 previous.add(current)
@@ -208,6 +210,10 @@ class Player(private val desk: Desk) {
     /** Seconds until the next video starts by itself, or null. */
     var countdown by mutableStateOf<Int?>(null)
         private set
+    /** The video that the countdown is about. Another one starts the time anew. */
+    var proposed by mutableStateOf<Video?>(null)
+        private set
+    private fun Video?.same(other: Video?) = this?.key == other?.key && this?.id == other?.id && this?.set == other?.set
     /** When the sleep timer pauses the video, by this phone's clock. 0 is never, -1 the end of the video and -2 the end of the list. */
     var sleep by mutableLongStateOf(0)
         private set
@@ -400,9 +406,23 @@ class Player(private val desk: Desk) {
             val end = SystemClock.elapsedRealtime() + 30_000
             var loaded = 0L
             var asked = 0L
+            var proven = false
+            var unproven = 0L
             while (SystemClock.elapsedRealtime() < end) {
                 if (asked > 0 && shown) return@launch
                 val clock = SystemClock.elapsedRealtime()
+                // Without proof nothing more is asked for. A page that only moved proves itself again at once. After that the start is given up.
+                if (desk.proven) { proven = true; unproven = 0 }
+                else if (proven && !desk.live.guest) {
+                    if (unproven == 0L) unproven = clock
+                    if (clock - unproven > 2_000) {
+                        ends()
+                        problem = "This stopped until YouTube says whose page is open"
+                        return@launch hush()
+                    }
+                    delay(100)
+                    continue
+                }
                 // A page that is gone hears nothing, so the app itself loads another one, and again until the connection is back.
                 val quiet = live.playing.held.value?.owner != desk.owner && clock - heardAt > 2_500
                 if ((lost && asked == 0L || anew && quiet) && clock - loaded > 10_000) {
@@ -546,9 +566,24 @@ class Player(private val desk: Desk) {
     /**
      * Everything that starts another video comes through here before it changes the tab, the queue or the player, so a
      * no leaves all of them as they are. A yes runs [go] and holds until the applet closes. [next] may be playing already.
+     * The question is about this account, this page, this open video and what [still] says of the other one. When any of them changes,
+     * it goes away unanswered. [no] runs whenever it ends without a yes.
      */
-    internal fun consent(next: String = "", go: () -> Unit) {
-        if (next.isNotEmpty() && next == id || !asks) go() else desk.sheet = Sheets.Mobile { mobileAllowed = true; go() }
+    internal fun consent(next: String = "", still: () -> Boolean = { true }, no: () -> Unit = {}, go: () -> Unit) {
+        if (next.isNotEmpty() && next == id || !asks) return go()
+        val from = id
+        val place = desk.place
+        val proven = desk.proven
+        val following = desk.following
+        fun holds() = desk.app.desk === desk && id == from && desk.place == place && (!proven || desk.proven) && (!following || desk.following) && still()
+        var said = false
+        val ask = Sheets.Mobile { if (holds() && !asleep) { said = true; mobileAllowed = true; go() } }
+        desk.sheet = ask
+        desk.scope.launch {
+            snapshotFlow { desk.sheet === ask && holds() }.first { !it }
+            if (desk.sheet === ask) desk.sheet = null
+            if (!said) no()
+        }
     }
     fun audio(track: String) {
         val video = id
@@ -678,18 +713,32 @@ class Player(private val desk: Desk) {
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return ends() }
         if (stage == Stage.SHORTS) return
         if (repeatVideo && !now.live) { play(); return }
-        if (!desk.prefs.autoplay && queue.isEmpty() || !desk.following || next() == null) return
+        if (counts) count()
+    }
+    private val counts get() = (desk.prefs.autoplay || queue.isNotEmpty()) && desk.following && next() != null
+    /** Counts down to the next video. [left] is what remained of the time for the same one. */
+    private fun count(left: Int = COUNT) {
+        counting?.cancel()
+        if (!counts) return stay()
         val from = id
+        val next = next()
+        val time = if (proposed.same(next)) left else COUNT
+        proposed = next
+        countdown = time
         counting = desk.scope.launch {
-            // Whose list this is has to stay proven all the way.
-            launch { snapshotFlow { desk.following }.first { !it }; stay() }
-            for (left in 5 downTo 1) { countdown = left; delay(1_000) }
-            if (id == from && !asleep && runs && desk.following && (desk.prefs.autoplay || queue.isNotEmpty())) advance() else stay()
+            // Whose list this is and what comes next have to stay the same all the way.
+            val watch = launch { snapshotFlow { counts && next().same(next) }.first { !it }; count() }
+            for (now in time downTo 1) { countdown = now; delay(1_000) }
+            if (id != from || asleep || !runs || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
+            if (!next().same(next)) return@launch count()
+            watch.cancel()
+            countdown = null
+            advance()
         }
     }
     fun stay() { ends(); over = id }
-    /** Starts the next one before the countdown is over. */
-    fun hasten() = advance()
+    /** Starts [video], the one that was shown, before the countdown is over. */
+    fun hasten(video: Video) { if (next().same(video)) advance() else if (countdown != null) count() }
 
     /** What plays after this: the person's own queue first, then the playlist, then what YouTube suggests. */
     fun next(): Video? = queue.firstOrNull() ?: inOrder()?.let { (items, at) -> if (at < 0) null else items.getOrNull(at + 1) }

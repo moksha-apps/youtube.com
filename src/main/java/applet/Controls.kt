@@ -299,10 +299,10 @@ internal fun Slow(content: @Composable () -> Unit) { var late by remember { muta
 @Composable
 private fun Countdown(desk: Desk, player: Player, left: Int) {
     // Which video YouTube picked next is about the account.
-    val next = player.next().takeIf { desk.following }
+    val next = player.proposed.takeIf { desk.following }
     Over(next?.title.orEmpty(), next?.by?.name.orEmpty(), eyebrow = "Up next in $left") {
         Action("Cancel", tone = Tone.NIGHT) { player.stay() }
-        if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten() }
+        if (next != null) Action("Play now", tone = Tone.GOLD) { player.hasten(next) }
     }
 }
 
