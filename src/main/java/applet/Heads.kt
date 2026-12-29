@@ -43,7 +43,7 @@ internal fun YouFoot(desk: Desk, rows: List<Entry>) = Column(Modifier.fillMaxWid
     if (!listed("/feed/playlists")) Line(Glyph.LIST, "Playlists", chevron = true) { desk.open(Place.Page("/feed/playlists", "Playlists")) }
     if (!playlist("WL")) Line(Glyph.CLOCK, "Watch later", chevron = true) { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
     if (!playlist("LL")) Line(Glyph.LIKE, "Liked videos", chevron = true) { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
-    Line(Glyph.PLAY, "Your videos", "Opens YouTube Studio", chevron = true) { desk.sheet = Sheets.Studio }
+    Line(Glyph.PLAY, "Your videos", if (desk.hasDraft(false) || desk.hasDraft(true)) "Your draft, and YouTube Studio" else "Opens YouTube Studio", chevron = true) { desk.sheet = Sheets.Studio }
     Line(Glyph.DOWNLOAD, "Downloads", "Opens the original page", chevron = true) { desk.visit(Destination.DOWNLOADS) }
     Line(Glyph.CARD, "Courses and movies", "Opens the original page", chevron = true) { desk.visit(Destination.BILLING) }
     Line(Glyph.SETTINGS, "Settings", chevron = true) { desk.open(Place.Settings()) }
@@ -144,7 +144,8 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
     // A guest gets no button from YouTube. This one says what signing in is for.
     val follows = channel.isNotEmpty() && (head.optBoolean("subscribable") || desk.live.guest && !desk.live.person.privateViewing)
     if (desk.owns(head)) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
-        Action("Manage videos", Modifier.weight(1f)) { desk.visit(Destination.VIDEOS) }
+        // A draft on this phone is not in YouTube Studio, so with one there is a choice.
+        Action("Manage videos", Modifier.weight(1f)) { if (desk.hasDraft(false) || desk.hasDraft(true)) desk.sheet = Sheets.Studio else desk.visit(Destination.VIDEOS) }
         Action("Edit channel", Modifier.weight(1f)) { desk.visit(Destination.CUSTOMIZE) }
     } else if (follows || head.optBoolean("join")) Row(Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp), Arrangement.spacedBy(10.dp)) {
         if (follows) Follow(desk, channel, desk.follows(head, desk.proven), head.optLong("at"), Modifier.weight(1f), page.path, name)

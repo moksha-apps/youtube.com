@@ -1,15 +1,25 @@
 package applet
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import java.time.LocalDate
+import java.time.YearMonth
+import java.time.format.DateTimeFormatter
+import java.time.format.TextStyle
+import java.time.temporal.WeekFields
+import java.util.Locale
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -17,7 +27,12 @@ private const val TITLE_MAX = 100
 private const val WORDS_MAX = 5_000
 /** More than this is no text that somebody means for YouTube, and every change of it would be written anew. */
 private const val HELD_MAX = 50_000
-private val SEEN = listOf("Public" to "Anyone can search for and watch it", "Unlisted" to "Anyone with the link", "Private" to "Only people you choose")
+private const val TAGS_MAX = 500
+private const val CHOICE_MAX = 65
+private const val SCHEDULE = "Schedule"
+private val SEEN = listOf("Public" to "Anyone can search for and watch it", "Unlisted" to "Anyone with the link", "Private" to "Only people you choose", SCHEDULE to "Goes public on a date you pick")
+private val LICENCES = listOf("Standard YouTube License", "Creative Commons, with attribution")
+private val REMIXES = listOf("Video and audio", "Audio only", "Off")
 
 /** What the person prepares for YouTube. It is one draft of this account, encrypted like the drafts of comments. Nothing here sends it. */
 @Stable
@@ -45,7 +60,10 @@ internal class Making(private val draft: Drafts.Draft) {
     suspend fun discard() = draft.discard()
 }
 
-internal fun Desk.making(place: Place.Make) = Making(drafts.own(if (place.post) "post" else "video"))
+internal fun Desk.making(place: Place.Make) = Making(drafts.own(if (place.post) "post" else if (place.short) "short" else "video"))
+
+/** Whether the details of a video, or of a Short, wait on this phone. */
+internal fun Desk.hasDraft(short: Boolean) = proven && making(Place.Make(false, short)).any
 
 /** Goes back a step: from the questions to the details, and from there out, once it is said what happens to the draft. */
 internal fun Desk.unmake(place: Place.Make): Boolean {
@@ -98,10 +116,10 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
             Pick("Nothing realistic was generated or altered", it["altered"] == "no") { it["altered"] = "no" }
             Pick("It includes altered or generated scenes", it["altered"] == "yes") { it["altered"] = "yes" }
         }
-        Label("$kept Open YouTube copies the title and the description. You choose the video there and set these answers again, because YouTube does not take them from here.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
+        Label("$kept Open YouTube copies the ${if (place.short) "caption" else "title and the description"}. You choose the video there and set these answers again, because YouTube does not take them from here.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
         return@Paper
     }
-    @Composable fun words(name: String, title: String, hint: String, most: Int, lines: Int) = Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp)) {
+    @Composable fun words(name: String, title: String, hint: String, most: Int, lines: Int, trail: @Composable RowScope.() -> Unit = {}) = Column(Modifier.padding(start = Gutter, end = Gutter, top = 14.dp)) {
         val text = it[name]
         Row(Modifier.fillMaxWidth().padding(bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(title, Modifier.weight(1f), 13.5f, colors.title, FontWeight.Bold)
@@ -110,26 +128,122 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         // More than YouTube takes stays visible, so that nothing somebody pasted is cut off unseen.
         Field(text, { next ->
             if (next.length > HELD_MAX) desk.app.tell("That is too long to keep here, so nothing was added. A draft holds up to %,d characters.".format(HELD_MAX), open = true) else it[name] = next
-        }, hint, Modifier.fillMaxWidth(), title, enabled = !it.going, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences))
+        }, hint, Modifier.fillMaxWidth(), title, enabled = !it.going, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences), trail = trail)
         if (text.length > most) Label("This is too long. YouTube takes up to %,d characters.".format(most), Modifier.padding(top = 4.dp), 13, colors.error)
     }
-    if (place.post) words("words", "Post", "What's on your mind?", WORDS_MAX, 12)
-    else {
-        words("title", "Title", "Give the video a title", TITLE_MAX, 1)
-        words("words", "Description", "Tell viewers about the video. Use @ to mention a channel.", WORDS_MAX, 9)
-        Spacer(Modifier.height(14.dp))
-        val seen = it["seen"].ifEmpty { "Private" }
-        Line(null, "Visibility", value = seen, chevron = true) { desk.sheet = Sheets.Option("Visibility", SEEN.map { one -> one.first to one.first }, seen, SEEN.toMap()) { next -> it["seen"] = next } }
+    @Composable fun choice(name: String, title: String, all: List<String>) = it[name].ifEmpty { all.first() }.let { now ->
+        Line(null, title, value = now, chevron = true, enabled = !it.going) { desk.sheet = Sheets.Option(title, all.map { one -> one to one }, now) { next -> it[name] = if (next == all.first()) "" else next } }
     }
-    Label(kept + if (place.post) " Open YouTube copies the text. You paste and post it there, and a post is visible to everyone." else " You choose the video itself on YouTube.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
+    if (place.post) {
+        words("words", "Post", "What's on your mind?", WORDS_MAX, 12)
+        Asked(desk, it) { name, title, trail -> words(name, title, "Write a choice", CHOICE_MAX, 1, trail) }
+    } else {
+        if (place.short) words("title", "Caption", "Give the Short a caption", TITLE_MAX, 1)
+        else {
+            words("title", "Title", "Give the video a title", TITLE_MAX, 1)
+            words("words", "Description", "Tell viewers about the video. Use @ to mention a channel.", WORDS_MAX, 9)
+        }
+        Spacer(Modifier.height(14.dp))
+        Line(null, "Visibility", value = seenAs(it), chevron = true, enabled = !it.going) { desk.sheet = Sheets.Seen(place) }
+        choice("comments", "Comments", listOf("On", "Off"))
+        if (place.short) choice("remix", "Remixing", REMIXES)
+        else {
+            var more by rememberSaveable { mutableStateOf(false) }
+            Line(null, "More options", if (more) "" else "Location, tags, language and license", value = if (more) "Hide" else "Show") { more = !more }
+            if (more) {
+                words("location", "Location", "Where it was filmed", TITLE_MAX, 1)
+                words("tags", "Tags", "Separate them with commas", TAGS_MAX, 3) { if (it["tags"].isNotBlank()) IconButton(Glyph.COPY, "Copy the tags", color = muted, size = 18.dp, room = 44.dp) { if (desk.canVisit()) desk.copy("Tags", it["tags"], "Tags copied") } }
+                words("language", "Language", "The language people speak in it", TITLE_MAX, 1)
+                Spacer(Modifier.height(14.dp))
+                choice("licence", "License", LICENCES)
+            }
+        }
+    }
+    Label(kept + if (place.post) " Open YouTube copies the text. You paste and post it there, and a post is visible to everyone." else " You choose the video itself on YouTube, and set these choices again there.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
     if (it.failed) Action("Try to save again", Modifier.padding(horizontal = Gutter)) { it.save() }
 } }
+
+/** A poll or a quiz in a post. YouTube takes every choice in a field of its own, so each can be copied by itself. */
+@Composable
+private fun Asked(desk: Desk, it: Making, field: @Composable (String, String, @Composable RowScope.() -> Unit) -> Unit) {
+    val kind = it["kind"]
+    val quiz = kind == "quiz"
+    Spacer(Modifier.height(14.dp))
+    if (kind.isNotEmpty()) {
+        val most = if (quiz) 4 else 5
+        val shown = (it["choices"].toIntOrNull() ?: 2).coerceIn(2, most)
+        for (at in 1..shown) field("choice$at", "Choice $at") {
+            if (quiz) IconButton(Glyph.CHECK, if (it["right"] == "$at") "Choice $at is the right answer" else "Make choice $at the right answer", Modifier.semantics { selected = it["right"] == "$at" }, if (it["right"] == "$at") onSurfaceAccent else muted, 18.dp, 44.dp) { it["right"] = "$at" }
+            if (it["choice$at"].isNotBlank()) IconButton(Glyph.COPY, "Copy choice $at", color = muted, size = 18.dp, room = 44.dp) { if (desk.canVisit()) desk.copy("Choice", it["choice$at"], "Choice $at copied") }
+        }
+        Row(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            if (shown < most) Action("Add a choice", tone = Tone.PLAIN, icon = Glyph.ADD) { it["choices"] = "${shown + 1}" }
+            // The words of a choice that goes out of sight stay in the draft, so adding it again brings them back.
+            if (shown > 2) Action("Remove choice $shown", tone = Tone.PLAIN) { it["choices"] = "${shown - 1}"; if (it["right"] == "$shown") it["right"] = "" }
+        }
+    }
+    Group("ADD TO POST") {
+        Line(Glyph.LIST, "Poll", "Up to five choices", on = kind == "poll", enabled = !it.going) { it["kind"] = if (kind == "poll") "" else "poll" }
+        Line(Glyph.CHECK, "Quiz", "Up to four choices, one of them right", on = quiz, enabled = !it.going) { it["kind"] = if (quiz) "" else "quiz" }
+    }
+    Label("You add an image or a video on YouTube.", Modifier.padding(start = Gutter, end = Gutter, top = 14.dp), 13, muted)
+}
+
+private fun seenAs(it: Making): String = it["seen"].ifEmpty { "Private" }.let { seen -> if (seen != SCHEDULE) seen else dayOf(it["day"])?.format(DAY) ?: "Pick a date" }
+private val DAY = DateTimeFormatter.ofPattern("d MMMM yyyy", Locale.ENGLISH)
+private fun dayOf(text: String) = runCatching { LocalDate.parse(text) }.getOrNull()
+
+@Composable
+internal fun SeenSheet(desk: Desk, place: Place.Make) {
+    val it = remember(desk, place) { desk.making(place) }
+    val seen = it["seen"].ifEmpty { "Private" }
+    SheetTitle("Visibility")
+    for ((name, detail) in SEEN) Pick(name, seen == name, detail, !it.going) { it["seen"] = name; if (name != SCHEDULE) desk.sheet = null }
+    if (seen == SCHEDULE) {
+        Days(dayOf(it["day"])) { day -> it["day"] = "$day"; desk.sheet = null }
+        Label("This is a note for you. YouTube Studio asks for the date and the time again.", Modifier.padding(Gutter, 10.dp), 13, muted)
+    }
+}
+
+/** One month to pick a day from. Days that are over cannot be picked. */
+@Composable
+private fun Days(picked: LocalDate?, pick: (LocalDate) -> Unit) {
+    val today = remember { LocalDate.now() }
+    var month by remember { mutableStateOf(YearMonth.from(picked?.takeIf { !it.isBefore(today) } ?: today)) }
+    val first = remember { WeekFields.of(Locale.getDefault()).firstDayOfWeek }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Label(month.format(MONTH), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, 15, colors.title, FontWeight.Bold)
+            IconButton(Glyph.BACK, "Previous month", size = 18.dp, enabled = month > YearMonth.from(today)) { month = month.minusMonths(1) }
+            IconButton(Glyph.FORWARD, "Next month", size = 18.dp, enabled = month < YearMonth.from(today).plusYears(2)) { month = month.plusMonths(1) }
+        }
+        Row(Modifier.clearAndSetSemantics { }) { for (at in 0L..6L) Label(first.plus(at).getDisplayName(TextStyle.NARROW, Locale.ENGLISH), Modifier.weight(1f).wrapContentWidth(), 12, muted) }
+        val before = Math.floorMod(month.atDay(1).dayOfWeek.value - first.value, 7)
+        // Always six weeks, so the sheet keeps its height from month to month.
+        for (week in 0..5) Row(Modifier.height(44.dp)) {
+            for (at in 0..6) {
+                val number = week * 7 + at - before + 1
+                if (number !in 1..month.lengthOfMonth()) Spacer(Modifier.weight(1f))
+                else {
+                    val day = month.atDay(number)
+                    val on = day == picked
+                    val open = !day.isBefore(today)
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(2.dp).clip(Corner).background(if (on) accent else Color.Transparent)
+                        .clickable(enabled = open, role = Role.RadioButton) { pick(day) }.semantics(true) { contentDescription = day.format(DAY); selected = on }, Alignment.Center) {
+                        Label("$number", Modifier.clearAndSetSemantics { }, 14, if (on) onAccent else if (open) ink else colors.onDisabled, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+                    }
+                }
+            }
+        }
+    }
+}
+private val MONTH = DateTimeFormatter.ofPattern("MMMM yyyy", Locale.ENGLISH)
 
 /** The way out of a draft. It is kept already, so closing the question loses nothing. */
 @Composable
 internal fun KeepDraft(desk: Desk, place: Place.Make, answer: (() -> Unit) -> Unit) {
     val it = remember(desk, place) { desk.making(place) }
-    Question("Keep this draft?", "It stays on this phone, under Create.", "Discard", { answer {
+    Question("Keep this draft?", if (place.post) "It stays on this phone, under Create." else "It stays on this phone, under Create and Your videos.", "Discard", { answer {
         desk.scope.launch { if (it.discard()) desk.leave(place) else desk.app.tell("This phone could not discard the draft. Try again.", open = true) }
     } }, "Keep draft") { answer { desk.scope.launch {
         if (it.shut || it.store()) desk.leave(place) else desk.app.tell("This phone could not save the draft. Try again.", open = true)

@@ -40,6 +40,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         Sheets.Audio -> AudioSheet(desk)
         Sheets.Sleep -> SleepSheet(desk)
         Sheets.Chat -> ChatSheet(desk)
+        is Sheets.Seen -> SeenSheet(desk, sheet.place)
         Sheets.Create -> CreatorOptions(desk, create = true)
         Sheets.Studio -> CreatorOptions(desk, create = false)
         Sheets.Private -> {

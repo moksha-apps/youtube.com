@@ -75,7 +75,7 @@ enum class Part(val title: String) {
     class Settings(val part: Part = Part.MAIN) : Place()
     class People : Place()
     /** The details of a video, or a post, that the person writes down before YouTube's own page takes over. */
-    class Make(val post: Boolean) : Place() {
+    class Make(val post: Boolean, val short: Boolean = false) : Place() {
         /** The second step of a video: who it is for. */
         var audience by mutableStateOf(false)
     }
@@ -600,6 +600,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Forget(val person: Person) : Sheets
     /** Asked before the page of a draft closes. */
     data class Keep(val place: Place.Make) : Sheets
+    /** Who may see a video that is still a draft, and from which day. */
+    data class Seen(val place: Place.Make) : Sheets
     data class Licence(val title: String, val file: String) : Sheets
     /** Asked before a video uses mobile data. */
     data class Mobile(val play: () -> Unit) : Sheets

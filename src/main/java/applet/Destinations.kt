@@ -25,7 +25,7 @@ internal enum class Destination(val title: String, val address: String, val deta
     ADVANCED("Advanced account settings", "https://www.youtube.com/account_advanced"),
     EXPORT("Export your data", "https://takeout.google.com/", "Choose YouTube in Google Takeout"),
     FAMILY("Family Center help", "https://support.google.com/youtube/answer/15252891", "See where family supervision is available"),
-    FEEDBACK("Send feedback to YouTube", "/feed/you", "Look for Send feedback in the account menu"),
+    FEEDBACK("YouTube's account page", "/feed/you", "Look for Send feedback in its menu"),
     POST("Community post", "/", "Choose Create, then Create post if available"),
     PLAYLIST("Create a playlist", "/feed/playlists", "Open your playlists on YouTube"),
     UPLOAD("Open upload page", "https://www.youtube.com/upload", "Check your channel in Studio"),
@@ -60,22 +60,24 @@ internal fun Desk.visit(target: Destination, title: String = target.title) {
 @Composable
 internal fun DestinationLine(desk: Desk, target: Destination, icon: Glyph = Glyph.WEB) = Line(icon, target.title, target.detail) { desk.visit(target) }
 
+/** Opens what the person prepares for YouTube, over the page they were on. */
+private fun Desk.make(place: Place.Make) { if (canVisit()) { sheet = null; if (player.stage == Stage.SHORTS) show(Tab.HOME); open(place) } }
+
 @Composable
 internal fun CreatorOptions(desk: Desk, create: Boolean) {
     if (create) {
         SheetTitle("Create", "You publish on YouTube's own pages.")
-        fun make(post: Boolean) { if (desk.canVisit()) { desk.sheet = null; if (desk.player.stage == Stage.SHORTS) desk.show(Tab.HOME); desk.open(Place.Make(post)) } }
-        fun kept(post: Boolean) = desk.proven && desk.making(Place.Make(post)).any
-        Line(Glyph.UPLOAD, "Upload a video", if (kept(false)) "Go on with your draft" else "Write the details here, then open YouTube Studio") { make(false) }
-        Line(Glyph.SHORTS, "Create a Short", "Upload an upright video in YouTube Studio") { desk.visit(Destination.UPLOAD) }
+        Line(Glyph.UPLOAD, "Upload a video", if (desk.hasDraft(false)) "Go on with your draft" else "Write the details here, then open YouTube Studio") { desk.make(Place.Make(false)) }
+        Line(Glyph.SHORTS, "Create a Short", if (desk.hasDraft(true)) "Go on with your draft" else "Write the details here, then upload an upright video in YouTube Studio") { desk.make(Place.Make(false, true)) }
         Line(Glyph.LIVE, "Go live", "Opens YouTube Studio") { desk.visit(Destination.LIVE) }
-        Line(Glyph.EDIT, "Create a post", if (kept(true)) "Go on with your draft" else "Write it here, then open YouTube") { make(true) }
+        Line(Glyph.EDIT, "Create a post", if (desk.proven && desk.making(Place.Make(true)).any) "Go on with your draft" else "Write it here, then open YouTube") { desk.make(Place.Make(true)) }
         Line(Glyph.LIST, "New playlist", "Opens your playlists on YouTube") { desk.visit(Destination.PLAYLIST) }
         Line(Glyph.LINK, "Copy upload link", "If no file can be picked there, open it in a full browser") {
             if (desk.canVisit()) desk.copy("YouTube upload", Destination.UPLOAD.address, "Upload link copied")
         }
     } else {
         SheetTitle("YouTube Studio", "Studio opens separately. Check the signed-in account and channel before making changes.")
+        for (short in listOf(false, true)) if (desk.hasDraft(short)) Line(if (short) Glyph.SHORTS else Glyph.EDIT, if (short) "Your draft of a Short" else "Your draft of a video", "Only on this phone. YouTube does not have it yet.") { desk.make(Place.Make(false, short)) }
         DestinationLine(desk, Destination.VIDEOS)
         DestinationLine(desk, Destination.ANALYTICS)
         DestinationLine(desk, Destination.CUSTOMIZE)

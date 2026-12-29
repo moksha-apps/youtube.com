@@ -264,7 +264,7 @@ private fun HelpSettings(desk: Desk) {
     })
     Divider()
     Line(Glyph.HELP, "YouTube Help", "Opens in your browser") { desk.app.browse("https://support.google.com/youtube/") }
-    if (!desk.live.guest) Line(Glyph.CHAT, "Send feedback", ORIGINAL) { desk.visit(Destination.FEEDBACK) }
+    if (!desk.live.guest) Line(Glyph.CHAT, "Send feedback", "Opens YouTube's account page. Look for Send feedback in its menu.") { desk.visit(Destination.FEEDBACK) }
     Line(Glyph.OPEN, "Show the original page", if (desk.live.guest) "youtube.com" else "youtube.com, with your sign-in") { desk.app.website("/", "YouTube") }
     Line(Glyph.SETTINGS, "Moksha Settings", "Browser and diagnostics") { MokshaSettings.show(desk.app.activity) }
 }
