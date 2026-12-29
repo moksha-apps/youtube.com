@@ -16,6 +16,9 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputScope
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
@@ -24,8 +27,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 
 // What opens over a page: a sheet for choices and a question in the middle.
 
@@ -75,6 +80,23 @@ private fun Scrim(part: () -> Float, press: () -> Unit) {
     Spacer(Modifier.fillMaxSize().drawBehind { drawRect(scrim, alpha = part().coerceIn(0f, 1f)) }.pointerInput(Unit) { detectTapGestures { press() } })
 }
 
+/** The finger on a sheet: which sheet it moves and how far that is open. */
+private class Hand {
+    var sheet: Any? = null
+    var part = 1f
+    var moving: Job? = null
+    /** Android took the last gesture away, as it does for its own Back. That chose nothing. */
+    var cancelled = false
+    /** A gesture that is taken away ends with fingers that are up and were already used, before anybody here has seen them. */
+    suspend fun watch(scope: PointerInputScope) = scope.awaitPointerEventScope {
+        while (true) {
+            val all = awaitPointerEvent(PointerEventPass.Initial).changes
+            if (all.all { it.changedToDownIgnoreConsumed() }) { cancelled = false; sheet = null }
+            else if (all.any { it.changedToUpIgnoreConsumed() && it.isConsumed }) cancelled = true
+        }
+    }
+}
+
 /** A sheet from the bottom edge. It follows the finger, also when its content is already at the top. */
 @Composable
 fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
@@ -87,10 +109,24 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
     Over(value == null, { leave() }) {
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
-        fun drag(by: Float) { if (height > 0 && wanted != null) scope.launch { open.snapTo((open.value - by / height).coerceIn(0f, 1f)) } }
+        val hand = remember { Hand() }
+        // One finger moves one sheet. A sheet that takes its place meanwhile is not moved and not closed by it.
+        fun drag(by: Float) {
+            if (height <= 0 || wanted == null) return
+            if (hand.sheet == null) { hand.sheet = wanted; hand.part = open.value }
+            if (hand.sheet !== wanted) return
+            hand.part = (hand.part - by / height).coerceIn(0f, 1f)
+            hand.moving?.cancel()
+            hand.moving = scope.launch { open.snapTo(hand.part) }
+        }
         suspend fun release(speed: Float) {
+            // Android tells everybody about a gesture it takes back before this goes on.
+            yield()
+            val held = hand.sheet ?: return
+            hand.sheet = null
+            hand.moving?.cancel()
             if (wanted == null) return
-            if (speed > 900f || open.value < .7f && speed > -300f) {
+            if (wanted === held && !hand.cancelled && (speed > 900f || hand.part < .7f && speed > -300f)) {
                 state.thrown = -(speed / height.coerceAtLeast(1)).coerceAtLeast(1f)
                 dismiss()
                 // Something may keep it open, such as text that is not saved yet.
@@ -98,11 +134,11 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
                 if (wanted == null) return
                 state.thrown = 0f
             }
-            open.animateTo(1f, Motion.settle(), -speed / height.coerceAtLeast(1))
+            open.animateTo(1f, Motion.settle(), if (hand.cancelled) 0f else -speed / height.coerceAtLeast(1))
         }
         val pulling = remember { object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                if (source != NestedScrollSource.UserInput || available.y >= 0 || open.value >= 1f) return Offset.Zero
+                if (source != NestedScrollSource.UserInput || available.y >= 0 || (if (hand.sheet == null) open.value else hand.part) >= 1f) return Offset.Zero
                 drag(available.y)
                 return available
             }
@@ -112,7 +148,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
                 return available
             }
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (open.value >= 1f) return Velocity.Zero
+                if (hand.sheet == null) return Velocity.Zero
                 release(available.y)
                 return available
             }
@@ -123,6 +159,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
             .onSizeChanged { height = it.height }
             .graphicsLayer { translationY = (1f - open.value) * size.height }
             .clip(shape).background(colors.edge).padding(top = 1.dp).clip(shape).background(card)
+            .pointerInput(Unit) { hand.watch(this) }
             .pointerInput(Unit) { detectTapGestures { } }
             .draggable(rememberDraggableState(::drag), Orientation.Vertical, onDragStopped = { release(it) })
             .navigationBarsPadding().imePadding().semantics { paneTitle = "Options" }) {
