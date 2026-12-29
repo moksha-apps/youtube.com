@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.res.Configuration
 import android.graphics.drawable.Icon
+import android.media.AudioManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -71,6 +72,16 @@ class MainActivity : ComponentActivity() {
 
     private val pressed = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { app.desk?.player?.remote(intent.getStringExtra("video") ?: return, intent.getBooleanExtra("on", false)) } }
 
+    /**
+     * The sound moves to the phone's own speaker, because headphones or a Bluetooth speaker went away. The video is
+     * paused, and it stays so when they come back. The browser holds the audio focus itself. It pauses the video when
+     * another app takes that, and the page treats this pause as final.
+     */
+    private val unplugged = object : BroadcastReceiver() { override fun onReceive(context: Context, intent: Intent) { if (intent.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) app.quiet() } }
+    /** A phone call begins, or rings. */
+    private val calls: AudioManager.OnModeChangedListener? = if (Build.VERSION.SDK_INT < 31) null else
+        AudioManager.OnModeChangedListener { if (it != AudioManager.MODE_NORMAL) app.quiet() }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         DebugControls.install(this)
@@ -82,6 +93,8 @@ class MainActivity : ComponentActivity() {
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, speed)
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
+        ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
+        if (Build.VERSION.SDK_INT >= 31) calls?.let { getSystemService(AudioManager::class.java)?.addOnModeChangedListener(mainExecutor, it) }
         scope.launch { snapshotFlow { app.desk?.let { desk -> Small(desk.player.floats, desk.player.now.playing, desk.player.tall, desk.player.id) } ?: Small() }.collect(::small) }
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             private var held: Player? = null
@@ -162,6 +175,8 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         contentResolver.unregisterContentObserver(speed)
         unregisterReceiver(pressed)
+        unregisterReceiver(unplugged)
+        if (Build.VERSION.SDK_INT >= 31) calls?.let { getSystemService(AudioManager::class.java)?.removeOnModeChangedListener(it) }
         app.end()
         scope.cancel()
         super.onDestroy()
