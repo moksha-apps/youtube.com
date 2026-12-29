@@ -398,6 +398,13 @@ export const watchControls = {
     if (id !== current()) return { started: false };
     const key = `related:${id}`;
     if (beside?.id === id && beside.lost) { reject(key, 'changed'); return { started: true }; }
+    // Without the first of them there is nothing to go on from. They are read again where the page has them, and only there.
+    if (beside?.id !== id) {
+      const data = (window as Json).ytInitialData;
+      if (location.pathname === '/watch' && data?.contents?.singleColumnWatchNextResults && about(data) === id && signedOut(data) === (ownerId() === GUEST)) opened(id, data);
+      if (beside?.id !== id) reject(key, 'failed');
+      return { started: true };
+    }
     return once(key, () => until(key, id, () => reach([...document.querySelectorAll('ytm-continuation-item-renderer')].filter(one => !one.closest('[class*=engagement-panel]')).at(-1))));
   },
 } satisfies Record<string, Control>;
