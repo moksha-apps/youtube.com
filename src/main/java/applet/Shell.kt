@@ -71,6 +71,9 @@ private fun BoxScope.Screens(desk: Desk) {
     }) }
     // The Create square rests above the bars and rises with the small player.
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
+        // What the Create sheet says about drafts is ready before it opens.
+        val ready = desk.proven && desk.app.foreground
+        LaunchedEffect(desk, ready) { if (ready) { delay(1_500); desk.place.list.rested(); desk.readDrafts() } }
         val lift = animateFloatAsState(if (small) frame.bar.toFloat() else 0f, Motion.quick(), label = "lift")
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }

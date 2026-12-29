@@ -22,6 +22,7 @@ import java.time.format.DateTimeFormatter
 import java.time.format.TextStyle
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val TITLE_MAX = 100
@@ -62,6 +63,13 @@ internal fun Desk.making(place: Place.Make) = Making(drafts.own(if (place.post) 
 
 /** Whether the details of a video, or of a Short, wait on this phone. */
 internal fun Desk.hasDraft(short: Boolean) = proven && making(Place.Make(false, short)).any
+
+internal fun Desk.hasPost() = proven && making(Place.Make(true)).any
+
+/** Opens the drafts of the Create sheet one after another. The phone's key store takes a moment for each, and the sheet would wait for it. */
+internal suspend fun Desk.readDrafts() {
+    for (place in listOf(Place.Make(false), Place.Make(false, true), Place.Make(true))) if (proven) making(place).let { draft -> snapshotFlow { draft.ready }.first { it } }
+}
 
 /** Goes back a step: from the questions to the details, and from there out, once it is said what happens to the draft. */
 internal fun Desk.unmake(place: Place.Make): Boolean {

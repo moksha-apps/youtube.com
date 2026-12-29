@@ -36,6 +36,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.*
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.yield
 
@@ -69,6 +70,8 @@ private class Opening<T : Any> {
     val part = Animatable(0f)
     /** How fast a finger threw it, in parts a second. */
     var thrown = 0f
+    /** Android has shown its window. Building that takes a while, and a movement that began before would be over unseen. */
+    var there by mutableStateOf(false)
 }
 
 @Composable
@@ -78,7 +81,10 @@ private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: Ani
     LaunchedEffect(value != null, value, still) {
         if (value != null) {
             state.last = value
-            if (still) state.part.snapTo(1f) else state.part.animateTo(1f, enter)
+            if (still) state.part.snapTo(1f) else {
+                snapshotFlow { state.there }.first { it }
+                state.part.animateTo(1f, enter)
+            }
         } else if (state.last != null) {
             val speed = state.thrown
             state.thrown = 0f
@@ -103,8 +109,11 @@ private fun above(): androidx.compose.ui.unit.Dp {
 
 /** A window of its own, without a dim or a movement from Android. */
 @Composable
-private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
+private fun Over(state: Opening<*>, ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
     Dialog({ if (!ending) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        // The first frame puts the window up and draws it, the second comes after that.
+        LaunchedEffect(state) { repeat(2) { withFrameNanos { } }; state.there = true }
+        DisposableEffect(state) { onDispose { state.there = false } }
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         SideEffect {
             window?.setDimAmount(0f); window?.setWindowAnimations(0)
@@ -151,7 +160,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
     val dismiss by rememberUpdatedState(close)
     val leave by rememberUpdatedState(back)
     val wanted by rememberUpdatedState(value)
-    Over(value == null, { leave() }) {
+    Over(state, value == null, { leave() }) {
         val scope = rememberCoroutineScope()
         var height by remember { mutableIntStateOf(0) }
         val hand = remember { Hand() }
@@ -231,7 +240,7 @@ fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope
     val state = opening(value, Motion.quick(), Motion.quickOut())
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
-    Over(value == null, { dismiss() }) {
+    Over(state, value == null, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
         Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = above()).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .96f + part * .04f; scaleY = scaleX }

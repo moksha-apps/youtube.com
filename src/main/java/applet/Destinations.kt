@@ -3,7 +3,13 @@ package applet
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 
 /** Relative paths stay on mobile YouTube. Studio and Google have separate sign-ins. */
 internal enum class Destination(val title: String, val address: String, val detail: String = "") {
@@ -67,13 +73,18 @@ private fun Desk.make(place: Place.Make) { if (canVisit()) { sheet = null; if (p
 internal fun CreatorOptions(desk: Desk, create: Boolean) {
     if (create) {
         SheetTitle("Create", "You publish on YouTube's own pages.")
-        Line(Glyph.UPLOAD, "Upload a video", if (desk.hasDraft(false)) "Go on with your draft" else "Write the details here, then open YouTube Studio") { desk.make(Place.Make(false)) }
-        Line(Glyph.SHORTS, "Create a Short", if (desk.hasDraft(true)) "Go on with your draft" else "Write the details here, then upload an upright video in YouTube Studio") { desk.make(Place.Make(false, true)) }
-        Line(Glyph.LIVE, "Go live", "Opens YouTube Studio") { desk.visit(Destination.LIVE) }
-        Line(Glyph.EDIT, "Create a post", if (desk.proven && desk.making(Place.Make(true)).any) "Go on with your draft" else "Write it here, then open YouTube") { desk.make(Place.Make(true)) }
-        Line(Glyph.LIST, "New playlist", "Opens your playlists on YouTube") { desk.visit(Destination.PLAYLIST) }
-        Line(Glyph.LINK, "Copy upload link", "If no file can be picked there, open it in a full browser") {
-            if (desk.canVisit()) desk.copy("YouTube upload", Destination.UPLOAD.address, "Upload link copied")
+        val built = steps(6)
+        // Room for a row that is not built yet, so that the sheet rises at nearly its full height.
+        val room = with(LocalDensity.current) { 39.sp.toDp() } + 25.dp
+        for (at in 0 until 6) if (at >= built) Spacer(Modifier.height(room)) else when (at) {
+            0 -> Line(Glyph.UPLOAD, "Upload a video", if (desk.hasDraft(false)) "Go on with your draft" else "Write the details here, then open YouTube Studio") { desk.make(Place.Make(false)) }
+            1 -> Line(Glyph.SHORTS, "Create a Short", if (desk.hasDraft(true)) "Go on with your draft" else "Write the details here, then upload an upright video in YouTube Studio") { desk.make(Place.Make(false, true)) }
+            2 -> Line(Glyph.LIVE, "Go live", "Opens YouTube Studio") { desk.visit(Destination.LIVE) }
+            3 -> Line(Glyph.EDIT, "Create a post", if (desk.hasPost()) "Go on with your draft" else "Write it here, then open YouTube") { desk.make(Place.Make(true)) }
+            4 -> Line(Glyph.LIST, "New playlist", "Opens your playlists on YouTube") { desk.visit(Destination.PLAYLIST) }
+            else -> Line(Glyph.LINK, "Copy upload link", "If no file can be picked there, open it in a full browser") {
+                if (desk.canVisit()) desk.copy("YouTube upload", Destination.UPLOAD.address, "Upload link copied")
+            }
         }
     } else {
         SheetTitle("YouTube Studio", "Studio opens separately. Check the signed-in account and channel before making changes.")

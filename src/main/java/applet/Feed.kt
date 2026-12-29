@@ -53,7 +53,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         if (warm && !desk.app.stand().playerHeld) {
             delay(1_500)
             // Starting a browser holds the screen up, so it waits until the list has rested. Play starts it at once.
-            snapshotFlow { page.list.isScrollInProgress }.mapLatest { moving -> if (!moving) delay(700); !moving }.first { it }
+            page.list.rested()
             if (warm && !desk.app.stand().playerHeld) desk.scope.launch { desk.player.prepare() }
         }
     }
@@ -79,6 +79,9 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         if (page.path == "/" && !desk.live.guest && desk.proven) FreshPill(desk, page, list, room)
     } }
 }
+
+/** Returns once nobody has moved the list for a moment. */
+internal suspend fun LazyGridState.rested() { snapshotFlow { isScrollInProgress }.mapLatest { moving -> if (!moving) delay(700); !moving }.first { it } }
 
 /** Offers the feed again after a while away. Nothing moves under the reader until they ask for it. */
 @Composable

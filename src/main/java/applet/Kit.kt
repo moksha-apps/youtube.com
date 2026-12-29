@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.ContentDrawScope
@@ -109,6 +110,18 @@ internal object Motion {
     fun <T> pop(): SpringSpec<T> = spring(dampingRatio = .55f, stiffness = 700f)
     /** Something that turns or passes for as long as work goes on. */
     fun <T> turning(): InfiniteRepeatableSpec<T> = infiniteRepeatable(tween(1_000, easing = LinearEasing))
+}
+
+/**
+ * How many of [parts] pieces of something large may be there by now. One more comes with each frame, so that a movement
+ * can start before all of it is built. What was there once comes back whole.
+ */
+@Composable
+internal fun steps(parts: Int): Int {
+    val still = LocalReducedMotion.current
+    var now by rememberSaveable { mutableIntStateOf(if (still) parts else 1) }
+    LaunchedEffect(parts) { while (now < parts) { withFrameNanos { }; now++ } }
+    return now
 }
 
 // ---- Press feedback -------------------------------------------------------
