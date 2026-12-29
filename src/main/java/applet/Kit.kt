@@ -91,7 +91,7 @@ internal val LocalReducedMotion = compositionLocalOf { false }
 /** Every duration, curve and spring of the applet. */
 internal object Motion {
     val ease = CubicBezierEasing(.2f, 0f, 0f, 1f)
-    private val leaving = CubicBezierEasing(.3f, 0f, .8f, .15f)
+    private val leaving = CubicBezierEasing(.4f, 0f, 1f, 1f)
 
     /** A finger landed on a control, or left it. */
     fun <T> press(): TweenSpec<T> = tween(100, easing = LinearOutSlowInEasing)
@@ -99,9 +99,9 @@ internal object Motion {
     fun <T> quick(): TweenSpec<T> = tween(180, easing = ease)
     fun <T> quickOut(): TweenSpec<T> = tween(150, easing = leaving)
     /** A page that comes, and the one it replaces. */
-    fun <T> page(): TweenSpec<T> = tween(320, easing = ease)
-    fun <T> pageOut(): TweenSpec<T> = tween(260, easing = ease)
-    fun <T> sheet(): TweenSpec<T> = tween(300, easing = ease)
+    fun <T> page(): TweenSpec<T> = tween(300, easing = ease)
+    fun <T> pageOut(): TweenSpec<T> = tween(240, easing = leaving)
+    fun <T> sheet(): TweenSpec<T> = tween(280, easing = ease)
     fun <T> sheetOut(): TweenSpec<T> = tween(200, easing = leaving)
     /** What a finger let go of. It keeps the finger's speed and never swings back. */
     fun <T> settle(): SpringSpec<T> = spring(dampingRatio = 1f, stiffness = 420f)

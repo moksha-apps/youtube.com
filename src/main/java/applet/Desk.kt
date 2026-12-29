@@ -602,11 +602,11 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class AlertMenu(val alert: Alert) : Sheets
     data class Forget(val person: Person) : Sheets
-    /** Asked before the page of a draft closes. */
+    /** Sought before the page of a draft closes. */
     data class Keep(val place: Place.Make) : Sheets
     /** Who may see a video that is still a draft, and from which day. */
     data class Seen(val place: Place.Make) : Sheets
     data class Licence(val title: String, val file: String) : Sheets
-    /** Asked before a video uses mobile data. */
+    /** Sought before a video uses mobile data. */
     data class Mobile(val play: () -> Unit) : Sheets
 }

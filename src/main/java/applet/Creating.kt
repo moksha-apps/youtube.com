@@ -1,5 +1,6 @@
 package applet
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +11,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -91,7 +94,9 @@ private fun Desk.finish(place: Place.Make) {
 internal fun RowScope.MakeActions(desk: Desk, place: Place.Make) {
     if (!desk.proven || desk.making(place).let { it.shut || !it.ready || it.going }) return
     val further = !place.post && !place.audience
-    Action(if (further) "Next" else "Open YouTube", Modifier.padding(horizontal = 8.dp), Tone.MAIN, small = true) { if (further) place.audience = true else desk.finish(place) }
+    // Beside large text the whole name leaves no room for the title.
+    val name = if (further) "Next" else if (LocalDensity.current.fontScale >= 1.5f) "Open" else "Open YouTube"
+    Action(name, Modifier.padding(horizontal = 8.dp), Tone.MAIN, small = true) { if (further) place.audience = true else desk.finish(place) }
 }
 
 @Composable
@@ -150,13 +155,13 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         else {
             var more by rememberSaveable { mutableStateOf(false) }
             Line(null, "More options", if (more) "" else "Location, tags, language and license", value = if (more) "Hide" else "Show") { more = !more }
-            if (more) {
+            Column(Modifier.fillMaxWidth().animateContentSize(Motion.quick())) { if (more) {
                 words("location", "Location", "Where it was filmed", TITLE_MAX, 1)
                 words("tags", "Tags", "Separate them with commas", TAGS_MAX, 3) { if (it["tags"].isNotBlank()) IconButton(Glyph.COPY, "Copy the tags", color = muted, size = 18.dp, room = 44.dp) { if (desk.canVisit()) desk.copy("Tags", it["tags"], "Tags copied") } }
                 words("language", "Language", "The language people speak in it", TITLE_MAX, 1)
                 Spacer(Modifier.height(14.dp))
                 choice("licence", "License", LICENCES)
-            }
+            } }
         }
     }
     Label(kept + if (place.post) " Open YouTube copies the text. You paste and post it there, and a post is visible to everyone." else " You choose the video itself on YouTube, and set these choices again there.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
@@ -169,10 +174,10 @@ private fun Asked(desk: Desk, it: Making, field: @Composable (String, String, @C
     val kind = it["kind"]
     val quiz = kind == "quiz"
     Spacer(Modifier.height(14.dp))
-    if (kind.isNotEmpty()) {
+    Column(Modifier.fillMaxWidth().animateContentSize(Motion.quick())) { if (kind.isNotEmpty()) {
         val most = if (quiz) 4 else 5
         val shown = (it["choices"].toIntOrNull() ?: 2).coerceIn(2, most)
-        for (at in 1..shown) field("choice$at", "Choice $at") {
+        for (at in 1..shown) field("choice$at", if (quiz && it["right"] == "$at") "Choice $at, the right answer" else "Choice $at") {
             if (quiz) IconButton(Glyph.CHECK, if (it["right"] == "$at") "Choice $at is the right answer" else "Make choice $at the right answer", Modifier.semantics { selected = it["right"] == "$at" }, if (it["right"] == "$at") onSurfaceAccent else muted, 18.dp, 44.dp) { it["right"] = "$at" }
             if (it["choice$at"].isNotBlank()) IconButton(Glyph.COPY, "Copy choice $at", color = muted, size = 18.dp, room = 44.dp) { if (desk.canVisit()) desk.copy("Choice", it["choice$at"], "Choice $at copied") }
         }
@@ -181,7 +186,7 @@ private fun Asked(desk: Desk, it: Making, field: @Composable (String, String, @C
             // The words of a choice that goes out of sight stay in the draft, so adding it again brings them back.
             if (shown > 2) Action("Remove choice $shown", tone = Tone.PLAIN) { it["choices"] = "${shown - 1}"; if (it["right"] == "$shown") it["right"] = "" }
         }
-    }
+    } }
     Group("ADD TO POST") {
         Line(Glyph.LIST, "Poll", "Up to five choices", on = kind == "poll", enabled = !it.going) { it["kind"] = if (kind == "poll") "" else "poll" }
         Line(Glyph.CHECK, "Quiz", "Up to four choices, one of them right", on = quiz, enabled = !it.going) { it["kind"] = if (quiz) "" else "quiz" }
@@ -214,7 +219,7 @@ private fun Days(picked: LocalDate?, pick: (LocalDate) -> Unit) {
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Label(month.format(MONTH), Modifier.weight(1f).padding(start = 4.dp).semantics { heading() }, 15, colors.title, FontWeight.Bold)
-            IconButton(Glyph.BACK, "Previous month", size = 18.dp, enabled = month > YearMonth.from(today)) { month = month.minusMonths(1) }
+            IconButton(Glyph.FORWARD, "Previous month", Modifier.graphicsLayer { rotationZ = 180f }, size = 18.dp, enabled = month > YearMonth.from(today)) { month = month.minusMonths(1) }
             IconButton(Glyph.FORWARD, "Next month", size = 18.dp, enabled = month < YearMonth.from(today).plusYears(2)) { month = month.plusMonths(1) }
         }
         Row(Modifier.clearAndSetSemantics { }) { for (at in 0L..6L) Label(first.plus(at).getDisplayName(TextStyle.NARROW, Locale.ENGLISH), Modifier.weight(1f).wrapContentWidth(), 12, muted) }

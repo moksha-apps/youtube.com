@@ -1,6 +1,7 @@
 package applet
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
@@ -48,17 +49,17 @@ private class Opening<T : Any> {
 }
 
 @Composable
-private fun <T : Any> opening(value: T?): Opening<T> {
+private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: AnimationSpec<Float>): Opening<T> {
     val state = remember { Opening<T>() }
     val still = LocalReducedMotion.current
     LaunchedEffect(value != null, value, still) {
         if (value != null) {
             state.last = value
-            if (still) state.part.snapTo(1f) else state.part.animateTo(1f, Motion.sheet())
+            if (still) state.part.snapTo(1f) else state.part.animateTo(1f, enter)
         } else if (state.last != null) {
             val speed = state.thrown
             state.thrown = 0f
-            if (still) state.part.snapTo(0f) else if (speed < 0) state.part.animateTo(0f, Motion.settle(), speed) else state.part.animateTo(0f, Motion.sheetOut())
+            if (still) state.part.snapTo(0f) else if (speed < 0) state.part.animateTo(0f, Motion.settle(), speed) else state.part.animateTo(0f, leave)
             state.last = null
         }
     }
@@ -100,7 +101,7 @@ private class Hand {
 /** A sheet from the bottom edge. It follows the finger, also when its content is already at the top. */
 @Composable
 fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over: @Composable BoxScope.() -> Unit = {}, content: @Composable ColumnScope.(T) -> Unit) {
-    val state = opening(value)
+    val state = opening(value, Motion.sheet(), Motion.sheetOut())
     val open = state.part
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
@@ -182,13 +183,13 @@ fun SheetTitle(title: String, detail: String = "") = Column(Modifier.fillMaxWidt
 /** A question in the middle of the window, for what cannot be taken back. */
 @Composable
 fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope.(T) -> Unit) {
-    val state = opening(value)
+    val state = opening(value, Motion.quick(), Motion.quickOut())
     val shown = value ?: state.last ?: return
     val dismiss by rememberUpdatedState(close)
     Over(value == null, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
         Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
-            .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .95f + part * .05f; scaleY = scaleX }
+            .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .96f + part * .04f; scaleY = scaleX }
             .shadow(12.dp, RoundedCornerShape(4.dp)).background(card, RoundedCornerShape(4.dp)).border(1.dp, colors.edge, RoundedCornerShape(4.dp))
             .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
             .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 14.dp).semantics { paneTitle = "Question" }) { content(shown) }

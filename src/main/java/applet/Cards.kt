@@ -288,7 +288,7 @@ private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().
         .semantics { if (alert.fresh) stateDescription = "New" }.padding(start = Gutter, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
         Avatar(alert.avatar, alert.text, 40.dp)
         Column(Modifier.weight(1f)) {
-            Label(alert.text, size = 15, color = colors.title, weight = if (alert.fresh) FontWeight.Bold else FontWeight.Normal, lines = 4)
+            Label(alert.text, size = 15, color = colors.title, weight = if (alert.fresh) FontWeight.Bold else FontWeight.Normal, lines = roomy(4))
             if (alert.age.isNotEmpty()) Label(alert.age, Modifier.padding(top = 3.dp), 13, if (alert.fresh) colors.error else muted, lines = 1)
         }
         if (alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.size(86.dp, 48.dp), Corner)

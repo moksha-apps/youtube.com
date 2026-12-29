@@ -111,19 +111,22 @@ private fun Travel(desk: Desk, low: Int) {
             }
         }
     }
+    val dp = LocalDensity.current.density
     rememberTransition(seek, "place").AnimatedContent(
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
-        transitionSpec = { if (still) EnterTransition.None togetherWith ExitTransition.None using null else travel(initialState, targetState) },
+        transitionSpec = { if (still) EnterTransition.None togetherWith ExitTransition.None using null else travel(initialState, targetState, dp) },
         contentKey = { it.place },
     ) { spot -> PageOf(desk, spot.place, low) }
 }
 
-private fun travel(from: Spot, to: Spot): ContentTransform {
+private fun travel(from: Spot, to: Spot, dp: Float): ContentTransform {
+    val far = (24 * dp).toInt()
+    val near = (8 * dp).toInt()
     val steps = when { from.tab != to.tab -> to.tab.ordinal - from.tab.ordinal; else -> to.depth - from.depth }
     val change = when {
-        from.tab != to.tab -> (fadeIn(Motion.quick()) + slideInHorizontally(Motion.quick()) { if (steps > 0) it / 24 else -it / 24 }) togetherWith fadeOut(Motion.quickOut())
-        steps > 0 -> (fadeIn(Motion.page()) + slideInHorizontally(Motion.page()) { it / 8 }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.page()) { -it / 24 })
-        steps < 0 -> (fadeIn(Motion.pageOut()) + slideInHorizontally(Motion.page()) { -it / 24 }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.page()) { it / 8 })
+        from.tab != to.tab -> (fadeIn(Motion.quick()) + slideInHorizontally(Motion.quick()) { if (steps > 0) near else -near }) togetherWith fadeOut(Motion.quickOut())
+        steps > 0 -> (fadeIn(Motion.page()) + slideInHorizontally(Motion.page()) { far }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.page()) { -near })
+        steps < 0 -> (fadeIn(Motion.quick()) + slideInHorizontally(Motion.page()) { -near }) togetherWith (fadeOut(Motion.pageOut()) + slideOutHorizontally(Motion.pageOut()) { far })
         else -> fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut())
     }
     return ContentTransform(change.targetContentEnter, change.initialContentExit, targetContentZIndex = to.depth.toFloat(), sizeTransform = null)

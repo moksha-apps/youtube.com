@@ -157,20 +157,20 @@ internal fun withoutShorts(row: Entry): Entry? = when {
 }
 
 /** Everything that decides which rows a page shows, and in what order. */
-internal class Asked(
+internal class Sought(
     val rows: List<Entry>, val shorts: Boolean, val filter: String, val order: String, val channel: String, val query: String,
     val tidy: Boolean, val now: Long, val posted: List<Entry>, val columns: Int, val makers: Boolean, val plain: Boolean,
 ) {
     /** Nothing has to be picked, sorted or counted. */
     val simple get() = rows.isEmpty() || shorts && columns == 1 && !makers && !tidy && order == "YouTube order" && filter == "All" && query.isBlank() && channel.isEmpty()
-    fun same(other: Asked) = rows === other.rows && posted === other.posted && shorts == other.shorts && filter == other.filter && order == other.order && channel == other.channel &&
+    fun same(other: Sought) = rows === other.rows && posted === other.posted && shorts == other.shorts && filter == other.filter && order == other.order && channel == other.channel &&
         query == other.query && tidy == other.tidy && now == other.now && columns == other.columns && makers == other.makers && plain == other.plain
 }
 
 /** The rows of [list] as a page shows them. [makers] are the channels on it, with the time of their newest video. */
-internal class Laid(val list: Listing, val asked: Asked, val rows: List<Entry>, val makers: List<Pair<Who, Long>> = emptyList(), val ranked: Int = 0, val channels: Int = 0)
+internal class Laid(val list: Listing, val asked: Sought, val rows: List<Entry>, val makers: List<Pair<Who, Long>> = emptyList(), val ranked: Int = 0, val channels: Int = 0)
 
-private fun lay(list: Listing, asked: Asked): Laid {
+private fun lay(list: Listing, asked: Sought): Laid {
     val all = if (asked.shorts) asked.rows else asked.rows.mapNotNull(::withoutShorts)
     val authors = if (asked.order == ACTIVE) subscriptionAuthors(asked.posted) else emptyList()
     // A page of its own, because the person may change the real one meanwhile.
@@ -184,10 +184,10 @@ private fun lay(list: Listing, asked: Asked): Laid {
 
 /**
  * The rows for [asked]. Long lists are picked and sorted away from the screen, and the rows from before stay until that is done.
- * Null while there is nothing from before. [Asked.plain] rows never wait, because those before them may tell about the account.
+ * Null while there is nothing from before. [Sought.plain] rows never wait, because those before them may tell about the account.
  */
 @Composable
-internal fun laid(page: Place.Page, list: Listing, asked: Asked): Laid? {
+internal fun laid(page: Place.Page, list: Listing, asked: Sought): Laid? {
     var done by remember(page, list) { mutableStateOf(page.laid?.takeIf { it.list === list }) }
     val ready = done?.takeIf { it.asked.same(asked) }
     val direct = remember(list, asked) { if (ready != null) null else if (asked.simple) Laid(list, asked, asked.rows) else if (asked.plain) lay(list, asked) else null }

@@ -118,7 +118,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         val time = if (recent) now else 0
         val asked = remember(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, neutral, posted, columns, makers) {
-            Asked(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral)
+            Sought(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral)
         }
         val laid = laid(page, list, asked)
         // The list itself waits too, because one without rows would forget how far it was scrolled.
