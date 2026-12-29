@@ -50,6 +50,10 @@ enum class Part(val title: String) {
 
         /** The rows as this page showed them last, so that going back finds them ready. */
         internal var laid: Laid? = null
+            set(value) { field = value; placed = value?.asked?.rows }
+        /** The rows that [laid] was made from, for whoever waits until new ones are on the page. */
+        internal var placed by mutableStateOf<List<Entry>?>(null, referentialEqualityPolicy())
+            private set
 
         /** When its rows came last, by the clock that never jumps. */
         var readAt = 0L

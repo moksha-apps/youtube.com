@@ -79,7 +79,7 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     if (closed.isNotEmpty()) return Blank("Comments are turned off", closed.takeUnless { it.startsWith("Comments are turned off", true) } ?: "The channel has closed comments on this video.", Art.STILL)
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, PaddingValues(vertical = 4.dp)) {
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
-        if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
+        if (list.problem.isEmpty() && (!list.known || list.rows.isEmpty() && list.more)) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty(), { if (player.id == id) desk.app.website(player.path, "Comments") }) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }
         else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }

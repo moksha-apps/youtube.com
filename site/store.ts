@@ -82,6 +82,8 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean)
   lists.delete(key);
   lists.set(key, current);
   const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
+  // There is more, and still not one row. That does not make the list empty.
+  if (append && more && !current.known.size) return reject(key, 'failed');
   current.problem = '';
   // An answer with nothing new would only be asked for again.
   const goes = more && (!append || fresh.length > 0);

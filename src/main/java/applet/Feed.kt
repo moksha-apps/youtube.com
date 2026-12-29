@@ -66,12 +66,16 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) if (still) page.list.scrollToItem(0) else page.list.animateScrollToItem(0) }
     }
     LaunchedEffect(page) {
-        snapshotFlow { page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 } to list.rows.size }.collect { (near, _) -> if (near) desk.more(page) }
+        // Rows that have just come are not on the page yet, so its end from before says nothing about them.
+        snapshotFlow { Triple(page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.known && list.more) }
+            .collect { (near, _, more) -> if (near && more) desk.more(page) }
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
         val hidden = !desk.proven && desk.personal(page, info.value?.optJSONObject("head"))
-        Veil(hidden && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
+        // Shapes tell nothing about anybody, so they stay as they are until there is something to hide.
+        val shapes = list.rows.isEmpty() && page.awaits(list) && page.path != "/feed/library" && info.value.plain
+        Veil(hidden && !shapes && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
             Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
         }
         if (page.isPost && list.known && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
@@ -84,6 +88,15 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
 
 /** Returns once nobody has moved the list for a moment. */
 internal suspend fun LazyGridState.rested() { snapshotFlow { isScrollInProgress }.mapLatest { moving -> if (!moving) delay(700); !moving }.first { it } }
+
+/** Whether the first rows are still to come. Without any, a list is only empty when YouTube has no more of it. */
+private fun Place.Page.awaits(list: Listing) = list.problem.isEmpty() && (!list.known || list.rows.isEmpty() && list.more && !filtering)
+
+/** Whether the page, with [total] items on it, holds the rows that [list] has now. */
+private fun Place.Page.settled(list: Listing, total: Int) = list.rows.isEmpty() || placed === list.rows && total > (laid?.rows?.size ?: 0)
+
+/** What is above the rows says no more than a title. */
+private val JSONObject?.plain get() = this?.optJSONObject("head").let { it == null || it.optString("kind") == "page" }
 
 /** Offers the feed again after a while away. Nothing moves under the reader until they ask for it. */
 @Composable
@@ -129,6 +142,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         // The list itself waits too, because one without rows would forget how far it was scrolled.
         if (laid == null) return@BoxWithConstraints Column(Modifier.padding(room)) { Bones(page, compact) }
         val rows = laid.rows
+        // Rows can be here and still wait for their order. Until then the page looks as it did before they came.
+        val waits = page.awaits(list) || list.problem.isEmpty() && rows.isEmpty() && laid.asked.rows !== list.rows
+        val shapes = waits && info.plain
         if (recent && desk.app.foreground && laid.asked.same(asked)) {
             // Wake at the next cutoff, not once a second for the lifetime of the feed.
             LaunchedEffect(laid) {
@@ -149,12 +165,13 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             val tabs = info?.optJSONArray("tabs").objects().filter { shorts || !it.optString("path").endsWith("/shorts") }
             if (tabs.size > 1 && page.part != "search") stickyHeader("tabs") { Box(Modifier.background(paper)) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
-            if (chips.size > 1 && !page.finding) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
+            // The way out of a chosen filter stays.
+            if (chips.size > 1 && !page.finding && (!shapes || chips.drop(1).any { it.optBoolean("on") })) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
-            else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
+            else if (page.hasTools && list.known && !waits && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
             if (page.order == ACTIVE && list.known && rows.isNotEmpty()) item("active", whole) {
                 val news = desk.feeds.list(FOLLOWING)
                 val found = laid.ranked
@@ -200,7 +217,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                     } }
                 }
             }
-            if (!list.known && list.problem.isEmpty()) item("bones", whole) { Bones(page, compact) }
+            if (waits) item("bones", whole) { Bones(page, compact) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } } }
             else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Box(alone, Alignment.CenterStart) { Nothing(desk, page, list) } }
             else if (list.more && page.filtering) item("next", whole) {
@@ -209,7 +226,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             else if (list.more) item("more", whole) { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
             else if (list.full) item("full", whole) { Full(list) { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
             if (page.isPost && list.known && !list.more && rows.isNotEmpty() && rows.none { it is Comment }) item("quiet", whole) { Blank("No comments yet", "The first one can be yours.", Art.BLOOM) }
-            if (page.path == "/feed/library" && (list.known || list.problem.isNotEmpty())) item("foot", whole) { YouFoot(desk, rows) }
+            if (page.path == "/feed/library" && !waits && (list.known || list.problem.isNotEmpty())) item("foot", whole) { YouFoot(desk, rows) }
         }
     }
 }

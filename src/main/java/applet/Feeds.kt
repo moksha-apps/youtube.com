@@ -20,7 +20,7 @@ import org.json.JSONObject
 class Listing(val key: String) {
     var rows by mutableStateOf<List<Entry>>(emptyList())
         internal set
-    /** An answer has come, so an empty list is really empty. */
+    /** An answer has come. A list without rows is only empty when there is no [more] of it either. */
     var known by mutableStateOf(false)
         internal set
     var more by mutableStateOf(false)
