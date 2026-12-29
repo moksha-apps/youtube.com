@@ -76,9 +76,12 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         // The rows on the screen can be older than the list, and either may be private.
         val hidden = !desk.proven && (desk.personal(page, info.value?.optJSONObject("head")) || desk.reserved(page, list.rows) || desk.reserved(page, page.laid?.rows))
         // Shapes tell nothing about anybody, so they stay as they are until there is something to hide.
-        val shapes = list.rows.isEmpty() && page.awaits(list) && page.path != "/feed/library" && info.value.plain
+        val plain = page.path != "/feed/library" && info.value.plain
+        // First rows that come before the account is proven stay behind the shapes, which do not change until the rows may show.
+        val early = hidden && !page.begun && plain && list.problem.isEmpty()
+        val shapes = early || list.rows.isEmpty() && page.awaits(list) && plain
         Veil(hidden && !shapes && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
-            Rows(desk, page, list, info.value, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
+            Rows(desk, page, list, info.value, early, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
         }
         if (page.isPost && list.known && !hidden && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
             Divider()
@@ -114,7 +117,7 @@ private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room
 }
 
 @Composable
-private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, room: PaddingValues) {
+private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, early: Boolean, room: PaddingValues) {
     val head = info?.optJSONObject("head")
     if (head?.optString("kind") == "missingChannel") return MissingChannel(desk, page, list, room)
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.part.isNotEmpty() || head?.optString("kind") == "channel"
@@ -144,10 +147,11 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         val laid = laid(page, list, asked, desk.prefs::recall)
         // The list itself waits too, because one without rows would forget how far it was scrolled.
         if (laid == null) return@BoxWithConstraints Column(Modifier.padding(room)) { Bones(page, compact) }
-        val rows = laid.rows
+        val rows = if (early) emptyList() else laid.rows
         // Rows can be here and still wait for their order. Until then the page looks as it did before they came.
-        val waits = page.awaits(list) || list.problem.isEmpty() && rows.isEmpty() && laid.asked.rows !== list.rows
+        val waits = early || page.awaits(list) || list.problem.isEmpty() && rows.isEmpty() && laid.asked.rows !== list.rows
         val shapes = waits && info.plain
+        if (!waits) SideEffect { page.shapes.alpha = 0f; page.begun = true }
         if (recent && desk.app.foreground && laid.asked.same(asked)) {
             // Wake at the next cutoff, not once a second for the lifetime of the feed.
             LaunchedEffect(laid) {
@@ -160,7 +164,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             val whole: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
             // A list holds on to its first row. This one is always there, so a header that arrives after the videos is seen.
             item("top", whole) { Spacer(Modifier.height(1.dp)) }
-            if (makers) item("channels", whole) { Following(desk, laid.makers) }
+            if (makers && !early) item("channels", whole) { Following(desk, laid.makers) }
             if (page.path == "/feed/library") item("you", whole) { YouHead(desk, head) }
             else if (page.finding || page.isList && list.known && list.rows.isEmpty()) Unit
             // A plain page has nothing to say but its title, and that is above it already.
@@ -169,7 +173,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             if (tabs.size > 1 && page.part != "search") stickyHeader("tabs") { Box(Modifier.background(paper)) { Tabs(tabs.map { it.optString("title") to it.optBoolean("on") }) { at -> desk.turn(page, tabs[at].optString("path")) } } }
             val chips = info?.optJSONArray("chips").objects().filter { shorts || it.optString("text") != "Shorts" }
             // The way out of a chosen filter stays.
-            if (chips.size > 1 && !page.finding && (!shapes || chips.drop(1).any { it.optBoolean("on") })) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
+            if (chips.size > 1 && !page.finding && (!shapes || !early && chips.drop(1).any { it.optBoolean("on") })) item("chips", whole) { Chips(chips.map { it.optString("text") to if (list.wanted.isEmpty()) it.optBoolean("on") else it.optString("text") == list.wanted }) { at ->
                 val links = chips[at].optJSONArray("links").objects()
                 if (links.isEmpty()) desk.choose(page, chips[at].optString("text")) else desk.sheet = Sheets.Explore(links.map { it.optString("title") to it.optString("path") })
             } }
@@ -237,7 +241,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
 }
 
 @Composable
-private fun Bones(page: Place.Page, compact: Boolean) = if (page.path == "/feed/channels" || page.path == NOTICES) LineBones(8) else if (compact) RowBones(7) else CardBones(3)
+internal fun Bones(page: Place.Page, compact: Boolean) = if (page.path == "/feed/channels" || page.path == NOTICES) LineBones(8, page.shapes) else if (compact) RowBones(7, page.shapes) else CardBones(3, page.shapes)
 
 /** What the website lists under [head] now. Nothing when that is gone or leads elsewhere. */
 private fun List<Entry>.under(head: Entry): List<Entry> {

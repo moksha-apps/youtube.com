@@ -198,7 +198,7 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
         Stuck(desk)
         when (at) {
             // The bar comes first and the list a frame later. A list that was kept is there already.
-            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room)
+            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room) else if (at.shapes.alpha > 0f) Bones(at, false)
             is Place.Arrange -> Veil(!desk.proven, lines = true) { ArrangeScreen(desk, at, room) }
             is Place.Search -> SearchScreen(desk, at, room)
             is Place.Settings -> SettingsScreen(desk, at, room)

@@ -81,7 +81,8 @@ private fun ColumnScope.Waiting(app: App, person: Person) {
         Action("Try again", tone = Tone.PLAIN, small = true) { slow = false; app.retry() }
         Others(app, person)
     }
-    CardBones(3)
+    // The page below shows the same shapes, and either goes on where the other was.
+    CardBones(3, remember { (app.desk?.place as? Place.Page)?.shapes ?: app.shapes })
 }
 
 @Composable

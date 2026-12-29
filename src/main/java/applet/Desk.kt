@@ -55,6 +55,11 @@ enum class Part(val title: String) {
         internal var placed by mutableStateOf<List<Entry>?>(null, referentialEqualityPolicy())
             private set
 
+        /** The shapes that stand for its rows. The cover hands its own to the first page. */
+        internal var shapes = Shapes()
+        /** Whether rows of it were ever on the screen, or a message in their place. */
+        internal var begun by mutableStateOf(false)
+
         /** When its rows came last, by the clock that never jumps. */
         var readAt = 0L
     }
@@ -353,7 +358,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     var tab by mutableStateOf(Tab.HOME)
         private set
     private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
-    private val roots = mapOf(Tab.HOME to Place.Page("/"), Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
+    private val roots = mapOf(Tab.HOME to Place.Page("/").also { it.shapes = app.shapes }, Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
     val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
     val deep: Boolean get() = stacks.getValue(tab).isNotEmpty()
     /** Whether this is the page a tab starts with. */

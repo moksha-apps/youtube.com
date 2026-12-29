@@ -131,13 +131,16 @@ fun Notice(shown: Boolean, text: String, icon: Glyph = Glyph.INFO, actions: @Com
 
 // ---- Loading --------------------------------------------------------------
 
+/** How far the shapes of one page have come. Whatever draws them next goes on from there instead of fading in anew. */
+class Shapes { internal var alpha = 0f }
+
 /** Fades in once and then rests. A slow website should not keep drawing frames behind a placeholder. */
 @Composable
-fun Loading(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
-    val shown = remember { Animatable(0f) }
-    LaunchedEffect(Unit) { delay(120); shown.animateTo(1f, Motion.quick()) }
+fun Loading(modifier: Modifier = Modifier, shapes: Shapes? = null, content: @Composable ColumnScope.() -> Unit) {
+    val shown = remember { Animatable(shapes?.alpha ?: 0f) }
+    LaunchedEffect(Unit) { if (shown.value == 0f) delay(120); shown.animateTo(1f, Motion.quick()) }
     Column(modifier.fillMaxWidth().clearAndSetSemantics { contentDescription = "Loading" }
-        .graphicsLayer { alpha = shown.value }, content = content)
+        .graphicsLayer { alpha = shown.value; shapes?.alpha = shown.value }, content = content)
 }
 
 /** A dimmed bar as tall as one line of text of [size], so content replaces it without moving anything. */
@@ -155,7 +158,7 @@ fun BoneShape(width: Dp, height: Dp, modifier: Modifier = Modifier, shape: Shape
 
 /** The shape of large videos on their way. */
 @Composable
-fun CardBones(count: Int) = Loading {
+fun CardBones(count: Int, shapes: Shapes? = null) = Loading(shapes = shapes) {
     repeat(count) {
         Spacer(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(colors.skeleton))
         Row(Modifier.padding(Gutter, 12.dp, Gutter, 18.dp)) {
@@ -167,13 +170,13 @@ fun CardBones(count: Int) = Loading {
 
 /** The shape of small videos on their way. */
 @Composable
-fun RowBones(count: Int) = Loading {
+fun RowBones(count: Int, shapes: Shapes? = null) = Loading(shapes = shapes) {
     repeat(count) { Row(Modifier.padding(horizontal = Gutter, vertical = 8.dp)) { BoneShape(150.dp, 84.dp); Column(Modifier.weight(1f).padding(start = 12.dp)) { Bone(.95f, size = 14); Bone(.7f, size = 14); Bone(.5f, size = 12) } } }
 }
 
 /** The shape of people, comments and news on their way. */
 @Composable
-fun LineBones(count: Int) = Loading {
+fun LineBones(count: Int, shapes: Shapes? = null) = Loading(shapes = shapes) {
     repeat(count) { Row(Modifier.padding(horizontal = Gutter, vertical = 11.dp)) { BoneShape(40.dp, 40.dp); Column(Modifier.weight(1f).padding(start = 12.dp)) { Bone(.4f, size = 13); Bone(.9f, size = 14); Bone(.6f, size = 14) } } }
 }
 

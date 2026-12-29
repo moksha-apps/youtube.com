@@ -129,6 +129,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     val desk: Desk? get() = (state as? State.Open)?.desk
     var live by mutableStateOf<Live?>(null)
         private set
+    /** The shapes on the cover, which the first page of the next session goes on with. */
+    internal var shapes = Shapes()
+        private set
     var attempt by mutableStateOf(Attempt(people.chosen ?: Person.GUEST, false))
         private set
     /** The website was in front, where the person may have changed the account. Nothing shows until it is proven again. */
@@ -726,6 +729,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val sole = !person.guest && scopes.all { it == owner }
         if (sole && scopes.isNotEmpty()) people.name(Person(person.handle, owner = owner), sole = true)
         val next = Desk(this, now, owner, activity)
+        shapes = Shapes()
         checking = false
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
