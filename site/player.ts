@@ -7,8 +7,8 @@ import { info } from './store.ts';
 import { isVideo, listIn, only, shownAt, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
-const WANTED = 'moksha-wanted';
-const STILL = 'moksha-still';
+const MOVED = 'moksha-moved';
+const TOUCHED = 'moksha-touched';
 const PART = 'moksha-part';
 const STYLE = 'moksha-player';
 const STATES: Record<number, string> = { [-1]: 'idle', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'ready' };
@@ -121,8 +121,19 @@ let runtime: PageRuntime | null = null;
 let last = '';
 let lastAt = 0;
 let choices = '';
-/** The video a person asked for. The website may need a moment to start it. Without an `id` any Short will do, and the website picks it. */
-let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number; /** Whose page it was asked for on. */ owner: string | null } | null = null;
+/**
+ * The video a person asked for. The website may need a moment to start it. Without an `id` any Short will do, and the
+ * website picks it. It belongs to this document alone: a new one starts nothing until the app has asked again.
+ */
+let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number; owner: string; request: string } | null = null;
+/** The last thing the app was allowed to start, by the app's own name for it. The app compares it with what it asked for. */
+let granted = '';
+/** The last move that was made for a request. The tab keeps it, so the same request does not load its page over and over. */
+let moved: { request: string; at: number; moves: number } | null = null;
+
+/** What the app names must be who this page belongs to now. A page that belongs to nobody yet matches nobody. */
+const mine = (owner: unknown): owner is string => typeof owner === 'string' && owner !== '' && account() === owner;
+const named = (request: unknown) => typeof request === 'string' ? request : '';
 
 /** An offline player or a missed start alone cannot establish the end of a broadcast. */
 export function broadcast(id: string, response: Json, now = Date.now()) {
@@ -200,14 +211,14 @@ let warm = false;
 /** The video that has played with sound since it was opened, so that a later silence is somebody's choice. */
 let heard = '';
 
-/** This document was opened for what is wanted. The one before it still shows its own video for a moment. */
-let arrived = false;
+/** The request this document was opened for. The one before it still shows its own video for a moment. */
+let arrived = '';
 
 /** A video that failed is loaded again. What this document still says about it is old. */
 let leaving = false;
 
-/** The app paused, so nothing may play here until it asks again or a finger touches YouTube's own ad. */
-let still = false;
+/** Nothing may play here until the app asks, or a finger touches the page itself. So it is in every new document, whatever the last one was told. */
+let still = true;
 let pressed = false;
 
 /** The move to another Short that waits until the comments are closed. */
@@ -215,18 +226,13 @@ let closing: ReturnType<typeof setTimeout> | undefined;
 
 function quiet(on: boolean) {
   still = on;
-  // A document that is still on its way must not start what was paused meanwhile.
-  try { if (on) sessionStorage.setItem(STILL, '1'); else sessionStorage.removeItem(STILL); } catch { /* The app pauses it again. */ }
+  try { sessionStorage.removeItem(TOUCHED); } catch { /* The next document waits for the app. */ }
   pressed = false;
   clearTimeout(closing);
   closing = undefined;
 }
 
-/** Asks for the video, and remembers that across a new document. */
-function want(next: typeof wanted) {
-  wanted = next;
-  try { if (next) sessionStorage.setItem(WANTED, JSON.stringify(next)); else sessionStorage.removeItem(WANTED); } catch { /* It is only asked for once then. */ }
-}
+function want(next: typeof wanted) { wanted = next; }
 
 /**
  * Moves to the video that is wanted. While YouTube is still starting it does not hear about a move inside its
@@ -236,6 +242,8 @@ function move() {
   if (!wanted) return;
   const { path } = wanted;
   want({ ...wanted, movedAt: Date.now(), moves: wanted.moves + 1 });
+  moved = { request: wanted.request, at: wanted.movedAt, moves: wanted.moves };
+  try { sessionStorage.setItem(MOVED, JSON.stringify(moved)); } catch { /* The app gives up after a few tries. */ }
   // The website finds the Shorts that follow only when a page starts with a Short.
   if (warm && wanted.moves === 1 && !leaving && !path.startsWith('/shorts/')) go(path); else if (leaving || !opened(path, wanted.id) || wanted.moves > 1) location.assign(path);
 }
@@ -261,11 +269,12 @@ function report(soon = true) {
   if (!isPlayer()) return;
   dress();
   hold();
-  // Somebody else's page starts nothing that was asked for before.
-  if (wanted?.owner && account() && account() !== wanted.owner) { want(null); quiet(true); }
-  if (wanted && !wanted.id && arrived && isShort() && current()) want({ ...wanted, id: current()!, path: `/shorts/${current()}` });
+  // A page that is somebody else's, or nobody's yet, starts nothing that was asked for before.
+  if (wanted && !mine(wanted.owner)) { want(null); quiet(true); }
+  if (wanted && !wanted.id && arrived === wanted.request && isShort() && current()) want({ ...wanted, id: current()!, path: `/shorts/${current()}` });
   persist();
   const now = snapshot();
+  now.request = granted;
   if (previewMedia && (previewMedia.media !== video() || previewMedia.id !== now.id || now.ad || now.live))
     cancelPreview?.();
   if (previewMedia && now.state === 'ended') now.previewEnded = true;
@@ -341,13 +350,19 @@ export function startPlayer(page: PageRuntime) {
   if (!isPlayer()) return;
   try {
     part = Number(sessionStorage.getItem(PART)) || 0;
-    still = sessionStorage.getItem(STILL) === '1';
-    const before = JSON.parse(sessionStorage.getItem(WANTED) ?? 'null');
-    if (before && before.until > Date.now()) { wanted = before; arrived = true; }
+    // Somebody who uses the website itself goes from page to page there.
+    still = sessionStorage.getItem(TOUCHED) !== '1';
+    moved = JSON.parse(sessionStorage.getItem(MOVED) ?? 'null');
+    arrived = named(moved?.request);
   } catch { /* A new page of the player starts without a video. */ }
   for (const event of ['play', 'playing', 'pause', 'waiting', 'seeked', 'ended', 'ratechange', 'volumechange', 'loadedmetadata', 'resize', 'error'])
     document.addEventListener(event, target => { if ((target.target as Element | null)?.nodeName === 'VIDEO') report(); }, true);
-  document.addEventListener('pointerdown', event => { if (event.isTrusted && still) { quiet(false); pressed = true; } }, true);
+  document.addEventListener('pointerdown', event => {
+    if (!event.isTrusted || !still) return;
+    quiet(false);
+    pressed = true;
+    try { sessionStorage.setItem(TOUCHED, '1'); } catch { /* The next page waits for a touch as well. */ }
+  }, true);
   visualViewport?.addEventListener('scroll', pin);
   visualViewport?.addEventListener('resize', pin);
   setInterval(() => report(false), 250);
@@ -367,20 +382,25 @@ const withPlayer = (work: (player: Json, args: any) => void): Control => args =>
 /** Counts the choices of captions, so that a later one ends the wait of the one before. */
 let captioned = 0;
 
-const press = (label: string) => {
+type Asked = { id?: string; owner?: string; request?: string };
+
+/** Moves on from the Short [id], and only from that one. */
+const press = (label: string, { id, owner: asker, request }: Asked) => {
+  if (!mine(asker) || !isShort() || !id || current() !== id) return { done: false };
   want(null);
   const button = () => only([...document.querySelectorAll<HTMLElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`)]) as HTMLButtonElement | null;
   // The website names these buttons in its own language. Which is which is not guessed.
   if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
   if (button()!.disabled) return { done: false };
-  const id = current(), owner = ownerId(), player = site();
+  const owner = ownerId(), player = site();
   // While the comments are open, the website closes them instead of moving on.
   const open = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].filter(shownAt);
   const shut = only(open);
   if (!owner) return { done: false };
   if (open.length && !shut) return { done: false, missing: true };
   quiet(false);
+  granted = named(request);
   shut?.click();
   // Only from the same Short and for the same person. Anything else has moved on by itself.
   if (shut) closing = setTimeout(() => { if (isShort() && current() === id && ownerId() === owner && site() === player) button()?.click(); }, 400);
@@ -393,8 +413,10 @@ const press = (label: string) => {
 let previewMedia: { media: HTMLVideoElement; id: string } | undefined;
 let cancelPreview: (() => void) | undefined;
 
-function preview({ id, start, end }: { id: string; start: number; end: number }) {
+function preview({ id, start, end, ...asked }: { id: string; start: number; end: number; owner?: string; request?: string }) {
   const player = site(), media = video();
+  // The app always says whose page it means.
+  if ('owner' in asked && !mine(asked.owner)) return { done: false };
   if (!isPlayer() || !player || !media || !isVideo(id) || current() !== id || isShort() ||
       !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
       end - start > 60 || !Number.isFinite(media.duration) || end > media.duration) return { done: false };
@@ -407,6 +429,7 @@ function preview({ id, start, end }: { id: string; start: number; end: number })
   cancelPreview?.();
   want(null);
   quiet(false);
+  granted = named(asked.request);
   function stop() {
     if (cancelPreview !== stop) return;
     cancelPreview = undefined;
@@ -441,34 +464,54 @@ function preview({ id, start, end }: { id: string; start: number; end: number })
 export const playerControls = {
   preview, refreshBroadcast,
   /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice.
-   *  With `again` the page is loaded anew, for a video that did not come. */
-  open: ({ path, again }: { path: string; again?: boolean }) => {
-    if (!isPlayer() || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
-    const to = new URL(path, location.origin);
+   *  With `again` the page is loaded anew, for a video that did not come. The app asks once more under the same `request` when
+   *  a new document, or a page that was nobody's for a moment, has proven whose it is. That goes on where the first one led. */
+  open: ({ path, again, owner, request }: { path: string; again?: boolean; owner?: string; request?: string }) => {
+    if (!isPlayer() || !mine(owner) || !named(request) || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
+    const before = moved?.request === request ? moved : null;
+    let to = new URL(path, location.origin);
+    if (to.pathname === '/shorts/' && before && arrived === request && isShort() && current()) to = new URL(`/shorts/${current()}`, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
+    const target = to.pathname + to.search;
     cancelPreview?.();
     quiet(false);
+    granted = named(request);
     // Opened again, a video starts without sound again.
     if (heard === id) heard = '';
-    arrived = false;
     leaving = false;
-    const changedList = current() === id && listIn(location.href) !== listIn(path);
-    const failed = changedList || opened(path, id ?? '') && (again === true || snapshot().state === 'failed');
-    want({ id: id ?? '', path: to.pathname + to.search, owner: account(), movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    const there = opened(target, id ?? '');
+    const failed = !before && (current() === id && listIn(location.href) !== listIn(target) || there && (again === true || snapshot().state === 'failed'));
+    want({ id: id ?? '', path: target, owner, request: granted, movedAt: before?.at ?? Date.now(), moves: before?.moves ?? 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     leaving = failed;
-    if (failed || !opened(path, id ?? '')) move();
+    if (failed || !there && !before) move();
+    // An ad that was stopped meanwhile does not go on by itself.
+    else if (there && video()?.paused) ask(() => site()?.playVideo(), null);
     report();
     return done;
   },
-  play: withPlayer(player => { cancelPreview?.(); quiet(false); player.playVideo(); }),
-  pause: args => { cancelPreview?.(); want(null); quiet(true); return withPlayer(player => player.pauseVideo())(args, document); },
-  seek: withPlayer((player, { to }) => {
+  /** Plays the video that is open, and no other. `from` starts it at a time. */
+  play: ({ id, owner, request, from }: Asked & { from?: number }) => {
+    const player = site();
+    if (!isPlayer() || !mine(owner) || !player || !id || current() !== id || ask(() => player.getVideoData()?.video_id, '') !== id) return { done: false };
     cancelPreview?.();
-    // From its end a video goes on by itself.
-    if (ask(() => player.getPlayerState(), -1) === 0) quiet(false);
+    quiet(false);
+    granted = named(request);
+    if (typeof from === 'number') player.seekTo(from, true);
+    player.playVideo();
+    setTimeout(report, 0);
+    return done;
+  },
+  pause: args => { cancelPreview?.(); want(null); quiet(true); return withPlayer(player => player.pauseVideo())(args, document); },
+  /** From its end a video goes on by itself, so that takes a `play` with a time. */
+  seek: ({ to, id }: { to: number; id?: string }) => {
+    const player = site();
+    if (!player || !id || current() !== id || ask(() => player.getPlayerState(), -1) === 0) return { done: false };
+    cancelPreview?.();
     player.seekTo(Number(to), true);
-  }),
+    setTimeout(report, 0);
+    return done;
+  },
   head: withPlayer(player => player.seekToLiveHead()),
   rate: withPlayer((player, { to }) => player.setPlaybackRate(Number(to))),
   /** An empty name lets YouTube choose again. */
@@ -508,8 +551,8 @@ export const playerControls = {
   },
   mute: withPlayer((player, { on }) => on ? player.mute() : player.unMute()),
   loop: withPlayer((player, { on }) => player.setLoopVideo(on === true)),
-  nextShort: () => press('Next video'),
-  previousShort: () => press('Previous video'),
+  nextShort: (asked: Asked) => press('Next video', asked ?? {}),
+  previousShort: (asked: Asked) => press('Previous video', asked ?? {}),
   /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
   leave: () => {
     cancelPreview?.();

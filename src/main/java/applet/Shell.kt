@@ -165,7 +165,7 @@ private fun Stuck(desk: Desk) {
 internal fun PlayerStuck(desk: Desk) {
     val player = desk.player
     // A video that does not load says so in its own place and has its own button.
-    val own = desk.live.playing.now?.owner == desk.owner || player.problem.isNotEmpty() || player.id.isEmpty()
+    val own = desk.live.playing.now?.owner == desk.owner || player.problem.isNotEmpty() || player.path.isEmpty()
     Unproven(desk, !own && desk.app.foreground && !player.away && !desk.live.website, { player.reprove() })
 }
 
