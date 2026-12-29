@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -269,13 +270,18 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         val press = left?.let { if (it.ran) Act.PAUSE else Act.PLAY } ?: player.control.press
         val control = player.control
         val by = if (press == Act.CANCEL) "Preparing…" else left?.by ?: player.by
-        if (frame.title > 0) Label(title, Modifier.fillMaxWidth().height(px(frame.title)).padding(start = 12.dp, end = 12.dp, top = 7.dp), held(14f), colors.title, FontWeight.Bold, 2)
+        if (frame.title > 0) Box(Modifier.fillMaxWidth().height(px(frame.title)).clipToBounds()) {
+            Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { desk.app.stand().titled(it.height) }.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
+                Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold)
+                Label(left?.by ?: player.by, size = held(12f), color = muted)
+            }
+        }
         Row(Modifier.fillMaxWidth().height(px(frame.mini)), verticalAlignment = Alignment.CenterVertically) {
         // The picture itself lies above this.
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
             if (frame.title == 0) Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
-            Label(by, size = held(12f), color = muted, lines = 1)
+            if (frame.title == 0 || press == Act.CANCEL) Label(by, size = held(12f), color = muted, lines = 1)
         }
         Box(Modifier.size(44.dp).clip(Corner).clickable(role = Role.Button) { player.act(control) }.semantics { contentDescription = press.said(); if (press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) { PressMark(press, colors.title, 22.dp) }
         IconButton(Glyph.CLOSE, "Close the video", room = 44.dp) { player.dismiss() }

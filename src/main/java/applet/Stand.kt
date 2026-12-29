@@ -27,7 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** The window in pixels, and what the system draws over it. */
-@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0, val fontScale: Float = 1f) {
+@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0, val fontScale: Float = 1f, val said: Int = 0) {
     val phone get() = min(width, height) < 600 * density
     val wide get() = width > height
     val tabs get() = (56 * density).roundToInt()
@@ -35,8 +35,8 @@ import kotlinx.coroutines.launch
     val beside get() = (56 * density).roundToInt()
     /** The picture of the small bar. */
     val mini get() = (60 * density).roundToInt()
-    /** Large text has no room beside that picture, so the title stands above it. */
-    val title get() = if (fontScale >= LARGE) (58 * density).roundToInt() else 0
+    /** Large text has no room beside that picture, so all of the title and the channel stand above it, as high as they are ([said]). */
+    val title get() = if (fontScale >= LARGE) said.coerceIn((58 * density).roundToInt(), maxOf((58 * density).roundToInt(), height / 3)) else 0
     val bar get() = mini + title
 }
 @Immutable data class Box4(val x: Float, val y: Float, val width: Int, val height: Int)
@@ -82,8 +82,10 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
         val bars = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0, resources.configuration.fontScale)
+        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0, resources.configuration.fontScale, frame.said)
     }
+    /** How high the words above the picture of the small bar came out. */
+    fun titled(high: Int) { if (frame.said != high) frame = frame.copy(said = high) }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); measured() }
 
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
