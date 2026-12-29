@@ -42,6 +42,8 @@ let beside: {
   /** The ends of the lists on the screen, and those of the lists before them. Rows after an earlier end come too late. */
   ends: Set<string>;
   past: Set<string>;
+  /** The ends whose next rows have come. */
+  used: Set<string>;
   /** Pressed, and not known yet to be the one that is selected. */
   waits: boolean;
   /** What came since the press. It is shown once the website shows the filter as selected. */
@@ -76,7 +78,7 @@ function opened(asked: string, data: Json) {
   const main = data.contents?.singleColumnWatchNextResults;
   const marks = marksOf(main);
   const filters = read.related.chips.filter((one: Json) => !one.links && (one.on || marks.has(plain(one.text))));
-  beside = { id, rail: crypto.randomUUID(), owner: ownerId(), told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), marks, ends: new Set(endsOf(main)), past: new Set(), waits: false, came: [], mark: '', lost: false };
+  beside = { id, rail: crypto.randomUUID(), owner: ownerId(), told: { id, ...read.about, list: read.list, at: Date.now() }, filters: filters.length > 1 ? filters : [], names: read.related.chips.map((one: Json) => plain(one.text)), marks, ends: new Set(endsOf(main)), past: new Set(), used: new Set(), waits: false, came: [], mark: '', lost: false };
   tellBeside();
   accept(`related:${id}`, read.related.rows, read.related.more, false);
 }
@@ -147,6 +149,9 @@ export function watched(answer: Answer) {
   for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action, even(answer.mark));
 }
 
+/** What YouTube calls the list next to a video. */
+const BESIDE = ['watch-next-feed', 'related-items'];
+
 /** YouTube names the part of the page that new rows belong to. */
 function added(id: string, action: Json, mark: string) {
   const first = action.reloadContinuationItemsCommand;
@@ -174,20 +179,25 @@ function added(id: string, action: Json, mark: string) {
     threads.rows.push(...page.rows.filter(row => row.kind === 'comment'));
     return accept(`comments:${id}`, page.rows, page.more, !fresh, endsOf(items));
   }
-  if (!page.rows.length && !page.more) return;
   const own = beside?.id === id ? beside : null;
+  // Nothing at all is the end of this list only when it names the list and answers what the list asks for next. Anything else without rows says nothing about it.
+  const over = !page.rows.length && !page.more;
+  if (over && (first || items.length || !BESIDE.includes(target) || !own || !mark || own.used.has(mark))) return;
   // Rows of another filter never join the ones on the screen. Only an answer that replaces them all shows a new filter.
   const ends = endsOf(items);
   if (own?.waits) {
     if (first ? mark !== own.mark : !own.came.some(one => one.ends.includes(mark))) return;
     if (first) own.came = [];
+    own.used.add(mark);
     own.came.push({ rows: page.rows, more: page.more, ends });
     return;
   }
   if (own?.lost || own?.past.has(mark)) return;
   // The website changed the filter itself. Nothing says which one these rows belong to.
   if (own?.filters.length && first && mark && !own.ends.has(mark)) return;
+  if (over && !own?.ends.has(mark)) return;
   ends.forEach(end => own?.ends.add(end));
+  if (!first) own?.used.add(mark);
   accept(`related:${id}`, page.rows, page.more, !first, ends);
 }
 
