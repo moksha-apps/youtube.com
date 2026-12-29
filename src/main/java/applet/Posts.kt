@@ -56,8 +56,10 @@ fun PostCard(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(ho
     }
     var all by remember { mutableStateOf(false) }
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.animateContentSize(Motion.quick()).clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
-    if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f), fit = true)
-    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), Corner) } }
+    // A picture opens what the line under it opens. Without its own address the post has nothing more to show.
+    val seen = if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post") { desk.open(Place.Page(discussion.path, "Post")) }.semantics { contentDescription = "Picture in this post" }
+    if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f).then(seen), fit = true)
+    else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp).clip(Corner).then(seen), Corner) } }
     if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, if (discussion == null) null else open) }
     post.video?.let { VideoRow(desk, it) }
     // The post opens here with its comments. Reactions wait on YouTube's own page.
