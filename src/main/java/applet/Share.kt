@@ -96,7 +96,7 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
             text == null -> "Give this passage a name"
             else -> "The link opens at the start. The message names the end. Playback keeps going past it."
         }
-        Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Play this range without publishing. Reopen Share to use it again.",
+        Line(Glyph.PLAY, "Preview here", if (text == null) detail else "Plays this range without sound. Nothing is published. Reopen Share to use it again.",
             enabled = text != null) {
             if (start != null && text != null && current()) {
                 desk.sheet = null

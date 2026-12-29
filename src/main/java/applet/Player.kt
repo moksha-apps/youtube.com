@@ -210,6 +210,8 @@ class Player(private val desk: Desk) {
     private var broken by mutableStateOf(false)
     /** From the press until that. All of it has the time of the one press, whatever else happens on the way. */
     val preparing by derivedStateOf { runs && !released }
+    /** The start that is a preview. It plays without sound, and nothing follows it. */
+    private var previewed = -1
     private var landed = 0L
     /** YouTube's ad has played for the person, so from then on it is theirs to pause and to play, until it is over. */
     private var given by mutableStateOf(false)
@@ -253,6 +255,7 @@ class Player(private val desk: Desk) {
     /** Nothing new started. What [ran] before goes on once the page says so under the new name, and otherwise it stops. */
     private fun keeps(ran: Boolean) {
         start = null
+        previewed = -1
         if (!ran) return ends()
         val mine = turn
         desk.scope.launch {
@@ -943,6 +946,7 @@ class Player(private val desk: Desk) {
         begins()
         resume = null
         val started = turn
+        previewed = started
         begun {
             if (turn != started || id != selection.id || asleep || away || live.website || stage != Stage.WATCH ||
                 !desk.app.foreground || desk.app.desk !== desk) return@begun true
@@ -951,7 +955,7 @@ class Player(private val desk: Desk) {
             if (result == null) return@begun false
             if (result.optBoolean("done")) {
                 clip = selection
-                desk.app.tell("Preview requested · ${selection.title}")
+                desk.app.tell("Preview without sound · ${selection.title}")
             } else {
                 // What was open stays as it was.
                 keeps(ran)
@@ -1147,7 +1151,9 @@ class Player(private val desk: Desk) {
             it.optJSONObject("broadcast")?.broadcast(), it.optString("request"), it.optString("strayed"), it.optBoolean("quiet"))
         val piece = Piece(turn, document, now.request, away, now.id, it.optString("media"), now.ad, proof)
         val moves = advances(it, piece)
-        val sounds = now.playing && moves && it.optBoolean("heard") && !now.ad && !asleep && ready && attested == heardAt && (away && now.request.isEmpty() || runs && now.id == id && now.request == request)
+        // A preview has no sound to wait for. Once its picture moves on the press has what it asked for.
+        if (previewed == turn && preparing && ready && now.playing && now.id == id && now.request == request && it.optBoolean("silent")) released = true
+        val sounds = previewed != turn && now.playing && moves && it.optBoolean("heard") && !now.ad && !asleep && ready && attested == heardAt && (away && now.request.isEmpty() || runs && now.id == id && now.request == request)
         // The time of the press counts up to the moment something is really heard.
         if (now.playing && preparing && !away && left <= 0) return halt(tardy())
         voiceAt = heardAt - (System.currentTimeMillis() - it.optLong("sentAt")).coerceAtLeast(0)
@@ -1191,7 +1197,7 @@ class Player(private val desk: Desk) {
                 if (panel != Panel.CHAT) panel = Panel.NONE
                 problem = if (now.broadcast?.status == "ended") "This live stream has ended" else "Live playback stopped"
             }
-            else if (!natural && finished != request && !it.optBoolean("previewEnded")) ended(false)
+            else if (!natural && finished != request) ended(false)
         }
     }
 

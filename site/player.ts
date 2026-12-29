@@ -157,6 +157,8 @@ type Press = {
   ran: boolean;
   /** The piece whose picture has been seen to move on, see {@link advances}. Only that piece has sound, and none has it during an ad. */
   sounds: string;
+  /** Asked for without sound. It never gets any, and its end is not the end of what the person watches. */
+  silent?: boolean;
 };
 let held: Press | null = null;
 
@@ -312,7 +314,7 @@ function want(next: typeof wanted) { wanted = next; }
 const holds = (id: unknown): id is string => typeof id === 'string' && isVideo(id) && current() === id && ask(() => site()?.getVideoData()?.video_id, '') === id;
 const ours = () => !!held?.id && !leaving && holds(held.id);
 
-function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?: string }) {
+function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until' | 'silent'> & { not?: string }) {
   clearTimeout(closing);
   closing = undefined;
   want(null);
@@ -328,7 +330,7 @@ function allow(press: Pick<Press, 'owner' | 'id' | 'request' | 'until'> & { not?
 /** Notes that the open video itself came to its end while it moved. A jump to the end, an advertisement and a change of the address are none. */
 function finishes() {
   const media = video();
-  if (media?.ended && held?.request && held.ran && held.sounds === running(media, false) && ours() && !isShort() &&
+  if (media?.ended && held?.request && !held.silent && held.ran && held.sounds === running(media, false) && ours() && !isShort() &&
     !site()?.classList.contains('ad-showing')) finished = held.request;
 }
 
@@ -525,7 +527,6 @@ function report(soon = true) {
   const now = snapshot();
   if (previewMedia && (previewMedia.media !== video() || previewMedia.id !== now.id || now.ad || now.live))
     cancelPreview?.();
-  if (previewMedia && now.state === 'ended') now.previewEnded = true;
   if (now.state === 'playing') warm = true;
   if (came && meant && open && open !== meant && strayed !== open) {
     revoke();
@@ -558,7 +559,7 @@ function report(soon = true) {
     if (wanted && !held.went && !now.ad && (now.state === 'idle' || now.state === 'ready' || now.state === 'paused') && !small()) ask(() => site()?.playVideo(), null);
     const media = video();
     // An advertisement is silent, and after it the video has to be seen moving again. So it is after every jump.
-    if (!media || now.ad || held.sounds !== running(media, now.ad)) silence(false);
+    if (!media || now.ad || held.silent || held.sounds !== running(media, now.ad)) silence(false);
     else if (now.state === 'playing') sound();
     // The browser can answer sound with a pause, at that very moment.
     broken(held.request);
@@ -569,7 +570,7 @@ function report(soon = true) {
   if (finished) now.finished = finished;
   if (theirs) now.quiet = true;
   const media = video();
-  if (media && held?.sounds && held.sounds === running(media, now.ad) && now.state === 'playing' && ours() && !media.paused) now.heard = true;
+  if (media && held?.sounds && held.sounds === running(media, now.ad) && now.state === 'playing' && ours() && !media.paused) now[held.silent ? 'silent' : 'heard'] = true;
   if (media) { now.media = running(media, now.ad === true); now.clock = media.currentTime; }
   const { time, buffered, start, end, clock: _, ...state } = now;
   const steady = JSON.stringify(state);
@@ -742,7 +743,7 @@ let previewMedia: { media: HTMLVideoElement; id: string } | undefined;
 let cancelPreview: (() => void) | undefined;
 
 type Part = { id: string; start: number; end: number };
-/** The part of the open video between two times. Only {@link ownPreview} may give it sound, through [begins]. */
+/** The part of the open video between two times. It plays without sound. {@link ownPreview} starts it for a press, through [begins]. */
 function preview({ id, start, end }: Part, begins?: () => void) {
   const player = site(), media = video();
   if (!isPlayer() || !player || !media || !isVideo(id) || current() !== id || isShort() ||
@@ -793,7 +794,7 @@ export const ownPreview: Control = (asked: (Part & Asked) | undefined) => {
   const { id, start, end, owner, request, order, until } = asked;
   const left = patience(request, until);
   if (!mine(owner) || !left || !due(order)) return { done: false };
-  const said = preview({ id, start, end }, () => allow({ owner, id, request: named(request), until: clock() + left }));
+  const said = preview({ id, start, end }, () => allow({ owner, id, request: named(request), until: clock() + left, silent: true }));
   if (!said.done) stays(id, request);
   setTimeout(report, 0);
   return said;
