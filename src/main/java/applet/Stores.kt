@@ -4,7 +4,10 @@ import android.content.Context
 import android.content.SharedPreferences
 import android.util.Xml
 import java.io.File
+import java.io.FileOutputStream
+import java.nio.channels.FileChannel
 import java.nio.file.Files
+import java.nio.file.StandardOpenOption
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -33,25 +36,83 @@ internal object Stores {
         return try { read(context, name) } catch (_: Exception) { null }?.also { if (it !is Fixed) sound += name } ?: Unreadable
     }
 
+    /** How many damaged versions of one file stay on the phone. None of them is deleted for a newer one. */
+    const val KEPT = 3
+    /** What came of a wish to go back: it is done, only a new look can tell, too many versions are kept already, or it failed. After the last two nothing has changed. */
+    enum class Back { DONE, REREAD, FULL, FAILED }
+
+    /**
+     * Goes back to the sound spares of those [names] whose own file is damaged, because the person asked for it. Every
+     * damaged file is kept byte for byte before Android gets to open the first one. Until then an applet that is stopped
+     * finds everything as it was, and after that Android does the rest by itself at the next start.
+     */
+    @Synchronized fun back(context: Context, names: List<String>): Back {
+        try {
+            if (!clear && !clear(context)) return Back.FAILED
+            val lost = names.filter { it !in sound && returns(context, it) }
+            if (lost.isEmpty()) return Back.REREAD
+            for (name in lost) {
+                val spare = File("${file(context, name)}.bak")
+                if (!taken(context, spare, values(spare)!!)) return Back.FAILED
+                if (!keep(context, name)) return Back.FULL
+            }
+            val whole = lost.map { name -> try { read(context, name, back = true).let { it != null && it !is Fixed } } catch (_: Exception) { false }.also { if (it) sound += name } }
+            return if (whole.all { it }) Back.DONE else Back.REREAD
+        } catch (_: Exception) { return Back.FAILED }
+    }
+
+    /** Whether the file is damaged and its spare is sound. */
+    private fun returns(context: Context, name: String) = file(context, name).let { !Files.notExists(it.toPath()) && values(it) == null && values(File("$it.bak")) != null }
+    private fun file(context: Context, name: String) = File(File(context.dataDir, "shared_prefs"), "$name.xml")
+    private fun folder(context: Context) = File(context.noBackupFilesDir, "kept")
+    private fun places(context: Context, name: String) = List(KEPT) { File(folder(context), "$name.${it + 1}") }
+    /** A copy that is not whole yet. It gets its real name when all of it is on the disk. */
+    private fun part(context: Context, name: String) = File(folder(context), "$name.part")
+
+    /** Puts a copy of the damaged file beside the earlier ones. False when there is no room for another. A version that is there already is not kept twice. */
+    private fun keep(context: Context, name: String): Boolean {
+        val bytes = file(context, name).readBytes()
+        val places = places(context, name)
+        if (places.any { it.isFile && it.readBytes().contentEquals(bytes) }) return true
+        val place = places.firstOrNull { Files.notExists(it.toPath()) } ?: return false
+        val part = part(context, name)
+        folder(context).mkdirs()
+        try {
+            FileOutputStream(part).use { it.write(bytes); it.fd.sync() }
+            check(part.readBytes().contentEquals(bytes))
+            Files.move(part.toPath(), place.toPath())
+        } finally { part.delete() }
+        // The name is on the disk too then, where the phone allows to ask for that.
+        runCatching { FileChannel.open(folder(context).toPath(), StandardOpenOption.READ).use { it.force(true) } }
+        check(place.readBytes().contentEquals(bytes))
+        return true
+    }
+
+    /** Deletes the kept versions of a file. False when one is left. */
+    @Synchronized fun forget(context: Context, name: String): Boolean =
+        (places(context, name) + part(context, name)).map { it.delete(); Files.notExists(it.toPath()) }.all { it }
+
     /** Only for a removal that the person asked for. A change that is still on its way would put the file back, so it goes first. */
     fun erase(context: Context, name: String): Boolean {
         if (synchronized(this) { sound.remove(name) }) runCatching { context.getSharedPreferences(name, Context.MODE_PRIVATE).edit().commit() }
         val clean = synchronized(this) { clear || clear(context) }
-        return context.deleteSharedPreferences(name) && clean
+        val forgotten = forget(context, name)
+        return context.deleteSharedPreferences(name) && forgotten && clean
     }
 
-    private fun read(context: Context, name: String): SharedPreferences? {
-        val file = File(File(context.dataDir, "shared_prefs"), "$name.xml")
+    /** With [back] the person has given up the damaged file, and a copy of it is kept. */
+    private fun read(context: Context, name: String, back: Boolean = false): SharedPreferences? {
+        val file = file(context, name)
         val spare = File("${file.path}.bak")
         val gone = Files.notExists(file.toPath())
         val fresh = gone && Files.notExists(spare.toPath())
         if (!Files.notExists(spare.toPath())) {
             // There is nothing that Android could take away then.
-            val free = gone || Files.isRegularFile(file.toPath()) && Files.size(file.toPath()) == 0L
+            val free = back || gone || Files.isRegularFile(file.toPath()) && Files.size(file.toPath()) == 0L
             val readable = if (free) null else values(file)
             val held = values(spare)
             // Both stay as they are then, also at the next start.
-            if (held == null || !free && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let(::Fixed)
+            if (held == null || !free && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let { Fixed(it, back = readable == null) }
         }
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {
@@ -116,8 +177,8 @@ internal object Stores {
     }
 }
 
-/** What a file or its spare copy says while the other one is damaged. It can be read, and no change is taken. */
-internal class Fixed(private val values: Map<String, Any?>) : SharedPreferences {
+/** What a file or its spare copy says while the other one is damaged. It can be read, and no change is taken. [back] when it is the spare, which the person can go back to. */
+internal class Fixed(private val values: Map<String, Any?>, val back: Boolean) : SharedPreferences {
     override fun getAll() = HashMap(values)
     override fun getString(name: String?, start: String?) = values[name]?.let { it as String } ?: start
     @Suppress("UNCHECKED_CAST") override fun getStringSet(name: String?, start: MutableSet<String>?) = values[name]?.let { HashSet(it as Set<String>) } ?: start

@@ -55,6 +55,8 @@ class People(context: Context, private val shut: () -> Boolean, private val owne
     /** The accounts can be read, but the phone takes no change because a spare copy is damaged. Reading again may help. */
     var fixed by mutableStateOf(false)
         private set
+    /** The person can go back to the list as it was saved before the damage. */
+    val back get() = store.let { it is Fixed && it.back }
     private var standing by mutableStateOf(emptyMap<String, Standing>())
     /** The rows as they are written down. */
     private var saved by mutableStateOf(emptyList<Person>())

@@ -123,6 +123,8 @@ internal class Lenient(private val from: SharedPreferences) : SharedPreferences 
     val whole get() = words != null
     /** It can be read, but its spare copy is damaged, so the phone takes no change. */
     val fixed get() = from is Fixed
+    /** The person can go back to what it shows. */
+    val back get() = from is Fixed && from.back
     /** Everything in it, or null when the phone can't read it. */
     val words: Map<String, *>? get() = try { from.all } catch (_: Exception) { null }
     override fun getString(name: String, start: String?) = read(start) { from.getString(name, start) }
@@ -140,6 +142,8 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     val lost = !store.whole
     /** What was saved shows, but nothing can be written. What the person changes lasts until the applet closes. */
     val fixed = store.fixed
+    /** What shows was saved before the damage, and the person can go back to it. */
+    val back = store.back
     private fun flag(name: String, start: Boolean) = object : MutableState<Boolean> {
         private val state = mutableStateOf(store.getBoolean(name, start))
         override var value: Boolean

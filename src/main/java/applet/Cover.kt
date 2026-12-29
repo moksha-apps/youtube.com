@@ -36,9 +36,10 @@ private fun Closed(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
-            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else "Choose an account or watch as a guest. Nothing opens before that." }) {
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else it }) {
                 Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
                 Accounts(app)
+                if (app.returns) Action(App.RETURN) { app.goBack() }
                 if (app.people.unread || app.people.fixed) Action("Try again") { app.reread() }
                 if (!app.people.frozen) Action("Sign in") { app.add() }
             }
@@ -59,8 +60,9 @@ private fun Closed(app: App) {
                 Others(app, state.person)
             }
             is State.Broken -> Middle(if (state.unkept) "This account couldn't be kept" else if (state.loud) "The page can't be silenced" else "YouTube didn't open",
-                if (state.unkept) "This phone couldn't write it down. Its sign-in is still here. Free some space and try again." else if (state.loud) App.LOUD else "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
+                if (state.unkept) "This phone couldn't write it down. Its sign-in is still here. ${if (app.returns) "What was saved about the accounts is damaged. ${App.RETURNS}." else "Free some space and try again."}" else if (state.loud) App.LOUD else "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
                 Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH) { app.retry() }
+                if (state.unkept && app.returns) Action(App.RETURN) { app.goBack() }
                 if (state.person == Person.GUEST) Action("Sign in") { app.add() }
                 Others(app, state.person)
             }

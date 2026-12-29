@@ -192,16 +192,39 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun reread() {
         val now = desk
         if (state is State.Choosing) {
-            store = Lenient(Stores.open(activity, "app"))
-            traces = Stores.open(activity, "traces")
-            people.again()
-            if (store.whole) wear(Theme.named(store.getString("theme", null)))
+            read()
             state = State.Choosing()
         } else if (now != null && (now.prefs.lost || now.prefs.fixed)) {
             if (Lenient(Stores.open(activity, settings(now.owner, now.live.person.handle))).let { it.whole && (now.prefs.lost || !it.fixed) }) leave { if (desk === now) enter(now.live.person) }
             else tell(if (now.prefs.lost) "It still can't be read. It was left as it is" else "It is still damaged. It was left as it is", open = true)
         }
     }
+    private fun read() {
+        store = Lenient(Stores.open(activity, "app"))
+        traces = Stores.open(activity, "traces")
+        people.again()
+        returns = damaged()
+        if (store.whole) wear(Theme.named(store.getString("theme", null)))
+    }
+    /** Something about the accounts is damaged, and the person can go back to how it was saved before. */
+    var returns by mutableStateOf(damaged())
+        private set
+    private fun damaged() = store.back || people.back || traces.let { it is Fixed && it.back }
+    /** Gives up what is damaged for what was saved before it, because the person pressed that. Whoever opens after this is proven anew, as at a start. */
+    fun goBack() {
+        val now = desk
+        if (now == null) {
+            val said = Stores.back(activity, SHARED)
+            if (said == Stores.Back.FULL || said == Stores.Back.FAILED) return choose(kept(said))
+            read()
+            choose(if (said == Stores.Back.DONE && !people.frozen) RETURNED else "")
+        } else if (now.prefs.back) leave {
+            if (desk !== now) return@leave
+            val said = Stores.back(activity, listOf(settings(now.owner, now.live.person.handle)))
+            if (said == Stores.Back.FULL || said == Stores.Back.FAILED) tell(kept(said), open = true) else enter(now.live.person)
+        }
+    }
+    private fun kept(said: Stores.Back) = if (said == Stores.Back.FULL) FULL else "This phone could not copy the damaged version or read the last saved one, so nothing was changed. Free some space and try again"
     /** Why nothing about the accounts can be changed now. */
     val stuck get() = if (people.unread) UNREAD else if (people.fixed) FIXED else FROZEN
     /** A new account would have to be written next to what can't be explained. */
@@ -310,7 +333,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null
         val kept = (owners(handle) + traced(handle)).flatMap {
             listOf(Images.erase(activity.cacheDir, it), Stores.erase(activity, settings(it, handle))) }
-        return Images.erase(activity.cacheDir, face(handle)) && kept.all { it } && known
+        // A damaged version of what all accounts share may name this one, and nobody can take out a part of it.
+        val forgotten = SHARED.map { Stores.forget(activity, it) }
+        return Images.erase(activity.cacheDir, face(handle)) && kept.all { it } && forgotten.all { it } && known
     }
 
     /** The scopes that were ever used in a profile: one for each channel. */
@@ -736,7 +761,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         if (!person.privateViewing) wear(Theme.named(next.prefs.theme))
         state = State.Open(next)
         if (next.prefs.lost) tell("What was saved here for this account can't be read. It was left as it is", "Try again", open = true) { reread() }
-        else if (next.prefs.fixed) tell("Part of what was saved here for this account is damaged. What can be read is shown, and nothing new is saved", "Try again", open = true) { reread() }
+        else if (next.prefs.fixed) tell("Part of what was saved here for this account is damaged. What can be read is shown, and nothing new is saved", if (next.prefs.back) "Settings" else "Try again", open = true) { if (next.prefs.back) desk?.takeIf { it === next }?.settings() else reread() }
         // An earlier build kept no channel, and a new sign-in has none yet, so the person is told whose this is.
         var named = scopes.isNotEmpty() || person.guest
         if (!now.guest) next.scope.launch {
@@ -909,6 +934,12 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
         const val COUNTED = "all "
+        /** What is written down about all accounts together. */
+        private val SHARED = listOf("app", "people", "traces")
+        const val RETURN = "Go back to the last saved settings"
+        const val RETURNS = "After going back the newest change may be missing. The damaged version stays on this phone"
+        private const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
+        private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
