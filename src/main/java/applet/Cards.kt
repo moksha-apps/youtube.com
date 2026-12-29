@@ -70,10 +70,11 @@ internal fun Desk.mayPreview(): Boolean {
     return previews() && allowPreview(prefs.previews, wifi, prefs.dataSaver && prefs.saverPreviews && !wifi, still)
 }
 
+/** Null while this card may not move. Otherwise it says whether it still may, which is asked before every request. */
 @Composable
-private fun centered(desk: Desk, video: Video): Boolean {
-    val page = desk.place as? Place.Page ?: return false
-    if (LocalFrom.current?.path != "/" || !desk.previews()) return false
+private fun centered(desk: Desk, video: Video): (() -> Boolean)? {
+    val page = desk.place as? Place.Page ?: return null
+    if (LocalFrom.current?.path != "/" || !desk.previews()) return null
     val centered by remember(page, video.key) { derivedStateOf {
         val info = page.list.layoutInfo
         val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -81,14 +82,14 @@ private fun centered(desk: Desk, video: Video): Boolean {
             middle >= it.offset.y && middle < it.offset.y + it.size.height
         }?.key == video.key
     } }
-    if (!centered) return false
+    if (!centered) return null
     val mode = desk.prefs.previews
     var ready by remember(video.key, mode) { mutableStateOf(false) }
     LaunchedEffect(video.key, mode) {
         kotlinx.coroutines.delay(1_000)
         ready = desk.mayPreview()
     }
-    return ready
+    return if (ready) ({ centered && desk.place === page && desk.mayPreview() }) else null
 }
 
 @androidx.annotation.RequiresApi(28)
@@ -141,8 +142,8 @@ fun VideoCard(desk: Desk, video: Video) {
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = 16.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
-            !video.upcoming && !video.unavailable && centered(desk, video)
-        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = if (preview) desk::mayPreview else null, spot = spot)
+            !video.upcoming && !video.unavailable
+        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = if (preview) centered(desk, video) else null, spot = spot)
         Row(Modifier.padding(start = Gutter, top = 12.dp)) {
             Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
