@@ -84,7 +84,8 @@ internal fun SpeedSheet(desk: Desk) {
     var at by remember(player.id) { mutableDoubleStateOf(player.now.rate) }
     var held by remember { mutableStateOf(false) }
     LaunchedEffect(player.now.rate) { if (!held) at = player.now.rate }
-    fun set(to: Double) { at = to; player.rate(to) }
+    fun choose(to: Double) = player.rate(to) { if (!held) at = player.now.rate }
+    fun set(to: Double) { at = to; choose(to) }
     fun nearest() = rates.indices.minBy { abs(rates[it] - at) }
     SheetTitle("Playback speed")
     Label("${"%.2f".format(java.util.Locale.ROOT, at)}×", Modifier.fillMaxWidth().padding(top = 20.dp, bottom = 12.dp), 34, colors.title, FontWeight.Bold, align = TextAlign.Center)
@@ -109,7 +110,7 @@ internal fun SpeedSheet(desk: Desk) {
                     move(down.position.x)
                     whole = horizontalDrag(down.id) { it.consume(); move(it.position.x) }
                 } finally { held = false; if (!whole) at = player.now.rate }
-                if (whole) player.rate(at)
+                if (whole) choose(at)
             }
         }.drawBehind {
             val thumb = 14.dp.toPx()

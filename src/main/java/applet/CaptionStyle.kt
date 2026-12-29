@@ -26,14 +26,17 @@ private val BEDS = listOf("Default" to Color(0xBF080808), "Dark" to Color(0xD923
 private val FONTS = listOf("Default" to FontFamily.SansSerif, "Serif" to FontFamily.Serif, "Monospace" to FontFamily.Monospace)
 private val EDGES = listOf("Default", "Shadow", "Outline")
 
+/** One choice of each. */
+data class CaptionLook(val size: String = "Default", val colour: String = CAPTION_COLOUR, val back: String = CAPTION_BACK, val font: String = "Default", val edge: String = "Default")
+
 private fun named(value: String, plain: String) = if (value == "Default") plain else if (value == "Dark") "Dark, 85%" else value
 
 @Composable
 internal fun CaptionSettings(desk: Desk) {
     val prefs = desk.prefs
     @Composable
-    fun choice(title: String, names: List<String>, plain: String, now: String, choose: (String) -> Unit) = Line(null, title, value = named(now, plain), chevron = true) {
-        desk.sheet = Sheets.Option(title, names.map { it to named(it, plain) }, now) { choose(it); desk.player.styleCaptions() }
+    fun choice(title: String, names: List<String>, plain: String, now: String, choose: (CaptionLook, String) -> CaptionLook) = Line(null, title, value = named(now, plain), chevron = true) {
+        desk.sheet = Sheets.Option(title, names.map { it to named(it, plain) }, now) { to -> desk.player.styleCaptions { choose(it, to) } }
     }
     Box(Modifier.padding(Gutter).fillMaxWidth().aspectRatio(16 / 9f).clip(Corner), Alignment.BottomCenter) {
         Artwork(Art.DUNES, Modifier.matchParentSize())
@@ -48,13 +51,10 @@ internal fun CaptionSettings(desk: Desk) {
         BasicText("Everyone was very kind.", Modifier.padding(bottom = 12.dp, start = 12.dp, end = 12.dp).background(bed).padding(8.dp, 3.dp),
             TextStyle(words, size.sp, fontFamily = FONTS.find { it.first == prefs.captionFont }?.second, shadow = edge))
     }
-    choice("Text size", SIZES, "100%", prefs.captionSize) { prefs.captionSize = it }
-    choice("Text colour", COLOURS.map { it.first }, "White", prefs.captionColour) { prefs.captionColour = it }
-    choice("Background", BEDS.map { it.first }, "Dark, 75%", prefs.captionBack) { prefs.captionBack = it }
-    choice("Font", FONTS.map { it.first }, "Plain", prefs.captionFont) { prefs.captionFont = it }
-    choice("Edge", EDGES, "None", prefs.captionEdge) { prefs.captionEdge = it }
-    Line(Glyph.REFRESH, "Reset to default") {
-        prefs.captionSize = "Default"; prefs.captionColour = CAPTION_COLOUR; prefs.captionBack = CAPTION_BACK; prefs.captionFont = "Default"; prefs.captionEdge = "Default"
-        desk.player.styleCaptions()
-    }
+    choice("Text size", SIZES, "100%", prefs.captionSize) { look, to -> look.copy(size = to) }
+    choice("Text colour", COLOURS.map { it.first }, "White", prefs.captionColour) { look, to -> look.copy(colour = to) }
+    choice("Background", BEDS.map { it.first }, "Dark, 75%", prefs.captionBack) { look, to -> look.copy(back = to) }
+    choice("Font", FONTS.map { it.first }, "Plain", prefs.captionFont) { look, to -> look.copy(font = to) }
+    choice("Edge", EDGES, "None", prefs.captionEdge) { look, to -> look.copy(edge = to) }
+    Line(Glyph.REFRESH, "Reset to default") { desk.player.styleCaptions { CaptionLook() } }
 }

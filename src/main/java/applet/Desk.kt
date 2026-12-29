@@ -173,6 +173,17 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var captionBack by word("captionBack", if (store.getBoolean("contrast", false)) "Black" else CAPTION_BACK)
     var captionFont by word("captionFont", "Default")
     var captionEdge by word("captionEdge", "Default")
+    var captionLook: CaptionLook
+        get() = CaptionLook(captionSize, captionColour, captionBack, captionFont, captionEdge)
+        // Only what is another one is written.
+        set(to) {
+            val was = captionLook
+            if (to.size != was.size) captionSize = to.size
+            if (to.colour != was.colour) captionColour = to.colour
+            if (to.back != was.back) captionBack = to.back
+            if (to.font != was.font) captionFont = to.font
+            if (to.edge != was.edge) captionEdge = to.edge
+        }
     var captions by flag("captions", false)
     /** The language of the captions the person chose last. */
     var tongue by word("tongue", "")

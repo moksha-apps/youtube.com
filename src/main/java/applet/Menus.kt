@@ -73,6 +73,7 @@ internal fun ChannelAbout(desk: Desk, head: JSONObject) {
     LaunchedEffect(id) {
         if (!waiting) return@LaunchedEffect
         if (desk.feeds.tell("about", args("channel" to id, "token" to token))?.optBoolean("started") == true) withTimeoutOrNull(8_000) { snapshotFlow { more.value }.first { it != null } }
+        if (more.value?.optBoolean("failed") != false) desk.app.tell("YouTube did not say more about this channel", open = true)
         waiting = false
     }
     val all = more.value?.takeIf { !it.optBoolean("failed") }

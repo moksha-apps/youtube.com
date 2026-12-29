@@ -244,7 +244,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                         if (event.changes.count { it.pressed } > 1) {
                             zoom *= event.calculateZoom()
                             event.changes.forEach { it.consume() }
-                            if (zoom > 1.15f) player.crop = true else if (zoom < .87f) player.crop = false
+                            if (zoom > 1.15f) player.fit(true) else if (zoom < .87f) player.fit(false)
                         }
                     } while (event.changes.any { it.pressed })
                 }
