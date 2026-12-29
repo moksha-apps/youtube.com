@@ -1,5 +1,8 @@
 package applet
 
+import android.view.WindowManager
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.Animatable
@@ -12,10 +15,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.*
+import androidx.compose.ui.focus.*
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.nestedscroll.*
-import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
@@ -23,6 +27,8 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
@@ -35,10 +41,27 @@ import kotlinx.coroutines.yield
 
 // What opens over a page: a sheet for choices and a question in the middle.
 
-/** What is only a picture on its way out. It keeps its look, and takes no touch, no key and nothing from a screen reader. */
+/** Far outside any window, in pixels. */
+private const val FAR_OFF = 100_000
+
+/**
+ * What is only a picture: something on its way in or out, or behind something else. It is drawn where it was, but it is
+ * no longer there for a finger, a key or a screen reader. So a touch reaches whatever is in its place now.
+ */
 @Composable
-internal fun Modifier.inert(on: Boolean): Modifier = if (!on) this else
-    onPreviewKeyEvent { true }.pointerInput(Unit) { awaitPointerEventScope { while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() } } }.clearAndSetSemantics { }
+internal fun Modifier.inert(on: Boolean): Modifier {
+    val focus = LocalFocusManager.current
+    val within = remember { booleanArrayOf(false) }
+    LaunchedEffect(on) { if (on && within[0]) focus.clearFocus(true) }
+    val watched = onFocusChanged { within[0] = it.hasFocus }
+    if (!on) return watched
+    return watched.focusProperties { canFocus = false; onEnter = { cancelFocusChange() } }.focusGroup().clearAndSetSemantics { }
+        .drawWithContent { translate(-FAR_OFF.toFloat()) { this@drawWithContent.drawContent() } }
+        .layout { inside, room -> val it = inside.measure(room); layout(it.width, it.height) { it.place(FAR_OFF, 0) } }
+}
+
+/** Whether this is going away, so that it is only a picture. */
+internal val AnimatedVisibilityScope.leaving @Composable get() = transition.targetState != EnterExitState.Visible
 
 /** Where something that opens and closes is. The last value stays on screen until it is out of sight. */
 private class Opening<T : Any> {
@@ -71,7 +94,12 @@ private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: Ani
 private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
     Dialog({ if (!ending) leave() }, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
-        SideEffect { window?.setDimAmount(0f); window?.setWindowAnimations(0) }
+        SideEffect {
+            window?.setDimAmount(0f); window?.setWindowAnimations(0)
+            // While it goes away what lies below has every touch and key again.
+            val away = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+            window?.setFlags(if (ending) away else 0, away)
+        }
         Box(Modifier.fillMaxSize().inert(ending), content = content)
     }
 

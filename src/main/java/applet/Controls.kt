@@ -42,7 +42,7 @@ fun Controls(app: App) {
         Stage.MINI, Stage.WATCH -> {
             Poster(player, frame)
             if (player.stage == Stage.WATCH) WatchControls(desk, frame)
-            else Box(Modifier.offset { IntOffset(0, frame.height - frame.bottom - frame.tabs - frame.mini) }.size(px(frame.mini * 16 / 9), px(frame.mini)).miniTouch(player).semantics { contentDescription = "Open the video"; onClick { player.unfold(); true } })
+            else Box(Modifier.offset { IntOffset(0, frame.height - frame.bottom - frame.tabs - frame.mini) }.size(px(frame.mini * 16 / 9), px(frame.mini)).miniTouch(player).then(if (player.docked) Modifier.semantics { contentDescription = "Open the video"; onClick { player.unfold(); true } } else Modifier))
         }
         Stage.SHORTS -> ShortsControls(desk, frame)
     }
@@ -116,7 +116,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
         if (!ad) Box(Modifier.fillMaxSize().semantics { contentDescription = "Video"; onClick("Show the controls") { open = !open; true } }
             .pointerInput(player, full, skip, hold) {
                 detectTapGestures(
-                    onTap = { open = !open; touched = SystemClock.elapsedRealtime() },
+                    onTap = { if (player.spread) open = !open; touched = SystemClock.elapsedRealtime() },
                     onDoubleTap = { at -> val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) skip else -skip); jump = ahead to SystemClock.elapsedRealtime() } },
                     onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) } })
             }
@@ -133,9 +133,11 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 var across = false
                 var decided = false
                 var began = 0.0
-                detectDragGestures(onDragStart = { moved = Offset.Zero; decided = false; speed.resetTracking(); began = player.now.time() },
-                    onDragCancel = { aim = null; player.rest() },
+                var held = false
+                try { detectDragGestures(onDragStart = { held = true; moved = Offset.Zero; decided = false; speed.resetTracking(); began = player.now.time() },
+                    onDragCancel = { held = false; aim = null; player.rest() },
                     onDragEnd = {
+                        held = false
                         val y = speed.calculateVelocity().y
                         if (across) { aim?.let(player::seek); aim = null; touched = SystemClock.elapsedRealtime() }
                         else if (full) { if (moved.y > 48.dp.toPx() || y > 900) player.full = false }
@@ -149,6 +151,9 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                     val length = if (player.now.live) player.now.end - player.now.start else player.now.duration
                     if (across) { if (length > 0) aim = (began + moved.x / size.width * length.coerceAtMost(180.0)).coerceIn(if (player.now.live) player.now.start else 0.0, if (player.now.live) player.now.end else length) }
                     else if (!full && moved.y > 0) scope.launch { player.folded.snapTo((moved.y / (frame.height - rest.y - rest.height)).coerceIn(0f, 1f)) }
+                } } finally {
+                    // The window changed under the finger, so nobody tells how the gesture ended.
+                    if (held) { aim = null; player.rest() }
                 }
             }
             .then(if (!full) Modifier else Modifier.pointerInput(player) {
@@ -168,52 +173,55 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             }))
 
         val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
-        if (!waits && !ad && !shown && player.countdown == null) {
-            // The button is there from the press on. What stops for a moment later only says so, and a touch brings the button.
-            if (player.preparing) Middle(player, Modifier.align(Alignment.Center).then(fade))
-            else if ((now.busy || !player.shown && player.problem.isEmpty()) && broadcastFor(player.id, now, player.seed)?.status != "waiting") {
-                if (player.control.press == Act.PLAY) Middle(player, Modifier.align(Alignment.Center).then(fade))
-                else Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+        // The buttons do not move with the picture, so on its way they are gone for the finger too.
+        Box(Modifier.fillMaxSize().inert(!player.spread)) {
+            if (!waits && !ad && !shown && player.countdown == null) {
+                // The button is there from the press on. What stops for a moment later only says so, and a touch brings the button.
+                if (player.preparing) Middle(player, Modifier.align(Alignment.Center).then(fade))
+                else if ((now.busy || !player.shown && player.problem.isEmpty()) && broadcastFor(player.id, now, player.seed)?.status != "waiting") {
+                    if (player.control.press == Act.PLAY) Middle(player, Modifier.align(Alignment.Center).then(fade))
+                    else Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
+                }
             }
-        }
-        AnimatedVisibility(shown, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
-            val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
-            Box(Modifier.fillMaxSize().background(Shade).then(edge)) {
-                val used = { touched = SystemClock.elapsedRealtime() }
-                if (aim == null) {
-                    Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Spacer(Modifier.width(48.dp))
-                        Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
-                        if (now.quiet && now.id == player.id) IconButton(Glyph.MUTED, "Turn the sound on", color = Night.mark) { used(); player.unmute() }
-                        if (player.choices.tracks.isNotEmpty()) {
-                            val on = player.choices.track.isNotEmpty()
-                            IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) Night.mark else Night.ink) { used(); player.captions(if (on) "" else player.captions.first().id) }
+            AnimatedVisibility(shown, fade.fillMaxSize(), enter = fadeIn(Motion.quick()), exit = fadeOut(Motion.quick())) {
+                val edge = if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
+                Box(Modifier.fillMaxSize().inert(leaving).background(Shade).then(edge)) {
+                    val used = { touched = SystemClock.elapsedRealtime() }
+                    if (aim == null) {
+                        Row(Modifier.align(Alignment.TopStart).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Spacer(Modifier.width(48.dp))
+                            Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
+                            if (now.quiet && now.id == player.id) IconButton(Glyph.MUTED, "Turn the sound on", color = Night.mark) { used(); player.unmute() }
+                            if (player.choices.tracks.isNotEmpty()) {
+                                val on = player.choices.track.isNotEmpty()
+                                IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) Night.mark else Night.ink) { used(); player.captions(if (on) "" else player.captions.first().id) }
+                            }
+                            IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
                         }
-                        IconButton(Glyph.SETTINGS, "Playback settings", color = Color.White) { desk.sheet = Sheets.More }
+                        Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
+                            IconButton(Glyph.PREVIOUS, if (player.hasPrevious && desk.following) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); if (desk.following) player.previous() else player.seek(0.0) }
+                            Middle(player, used = used)
+                            IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = desk.following && player.next() != null) { used(); if (desk.following) player.skip() }
+                        }
                     }
-                    Row(Modifier.align(Alignment.Center), Arrangement.spacedBy(24.dp), Alignment.CenterVertically) {
-                        IconButton(Glyph.PREVIOUS, if (player.hasPrevious && desk.following) "Previous video" else "Back to the start", color = Night.ink, size = 24.dp, room = 52.dp) { used(); if (desk.following) player.previous() else player.seek(0.0) }
-                        Middle(player, used = used)
-                        IconButton(Glyph.NEXT, "Next video", color = Night.ink, size = 24.dp, room = 52.dp, enabled = desk.following && player.next() != null) { used(); if (desk.following) player.skip() }
+                    Bar(player, aim, { aim = it; used() }, Modifier.align(Alignment.BottomStart)) {
+                        if (frame.phone && frame.wide && !player.full) Unit
+                        else IconButton(if (player.full) Glyph.SMALL else Glyph.FULL, if (player.full) "Leave full screen" else "Full screen", color = Color.White) { player.full = !player.full }
                     }
-                }
-                Bar(player, aim, { aim = it; used() }, Modifier.align(Alignment.BottomStart)) {
-                    if (frame.phone && frame.wide && !player.full) Unit
-                    else IconButton(if (player.full) Glyph.SMALL else Glyph.FULL, if (player.full) "Leave full screen" else "Full screen", color = Color.White) { player.full = !player.full }
                 }
             }
+            if (!shown && !ad && !waits && !finished && player.shown && !now.live) Watched(player, Modifier.align(Alignment.BottomStart).then(fade))
+            if (!waits && !ad && !shown) Soon(player, fade)
+            if (!shown && !ad && !waits && !finished && player.shown && player.countdown == null) SoundOff(player, Modifier.align(Alignment.TopStart).padding(8.dp).then(fade))
+            jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
+            if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
+            if (finished) Finished(desk, Modifier.then(fade))
+            player.countdown?.let { left -> Countdown(desk, player, left) }
+            if (waits) Trouble(desk, Modifier.then(fade))
+            else if (ad) StoppedAd(player, Modifier.align(Alignment.Center).then(fade))
+            if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
+                .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
         }
-        if (!shown && !ad && !waits && !finished && player.shown && !now.live) Watched(player, Modifier.align(Alignment.BottomStart).then(fade))
-        if (!waits && !ad && !shown) Soon(player, fade)
-        if (!shown && !ad && !waits && !finished && player.shown && player.countdown == null) SoundOff(player, Modifier.align(Alignment.TopStart).padding(8.dp).then(fade))
-        jump?.let { (ahead, at) -> Jumped(ahead, skip, at) }
-        if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
-        if (finished) Finished(desk, Modifier.then(fade))
-        player.countdown?.let { left -> Countdown(desk, player, left) }
-        if (waits) Trouble(desk, Modifier.then(fade))
-        else if (ad) StoppedAd(player, Modifier.align(Alignment.Center).then(fade))
-        if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
-            .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
     }
 }
 

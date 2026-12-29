@@ -89,7 +89,7 @@ private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room
     val scope = rememberCoroutineScope()
     AnimatedVisibility(offered && !list.loading, Modifier.align(Alignment.TopCenter).padding(top = room.calculateTopPadding() + 60.dp),
         enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { -it }, exit = fadeOut(Motion.quickOut()) + slideOutVertically(Motion.quickOut()) { -it }) {
-        Action("New videos", tone = Tone.MAIN, icon = Glyph.TO_TOP, small = true) { offered = false; scope.launch { page.list.scrollToItem(0) }; desk.load(page, again = true) }
+        Action("New videos", Modifier.inert(leaving), tone = Tone.MAIN, icon = Glyph.TO_TOP, small = true) { offered = false; scope.launch { page.list.scrollToItem(0) }; desk.load(page, again = true) }
     }
 }
 

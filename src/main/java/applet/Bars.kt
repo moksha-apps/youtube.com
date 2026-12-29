@@ -130,7 +130,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
     val hidden = !desk.proven && desk.personal(place, head)
     val title = when { hidden && place.isList && !place.kept -> ""; listing != null && !below && !place.kept && !bare -> ""; channel == null -> place.title.ifEmpty { head?.optString("title").orEmpty() }; below -> channel.optString("title"); else -> "" }
     if (place.path.startsWith("/results?") || place.part == "search") return ResultsBar(desk, place)
-    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> if (finding) FindBar(desk, place) else PageBar(title, if (hidden) "" else if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
+    AnimatedContent(place.finding, transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quickOut()) }, label = "find") { finding -> Box(Modifier.inert(finding != place.finding)) { if (finding) FindBar(desk, place) else PageBar(title, if (hidden) "" else if (place.kept) listing?.optString("count").orEmpty() else if (place.tagged) head?.optJSONArray("lines").words().joinToString(" · ").replace(" • ", " · ") else if (channel == null) place.note else "", back = { desk.back() }, press = if (channel != null && below) top else null) {
         when {
             place.isPost -> Unit
             head?.optString("kind") == "sound" -> IconButton(Glyph.SHARE, "Share sound") { desk.send("https://www.youtube.com${place.path}", "YouTube sound") }
@@ -152,7 +152,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
             place.path == NOTICES -> IconButton(Glyph.SETTINGS, "Notification settings") { desk.visit(Destination.SETTINGS, "Notification settings") }
             else -> IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         }
-    } }
+    } } }
 }
 
 /** Takes the place of the title while a list is searched. It looks only through what the phone has of the list. */
@@ -221,14 +221,16 @@ internal fun TabBar(desk: Desk, modifier: Modifier) {
 internal fun Modifier.miniTouch(player: Player): Modifier {
     val frame = LocalFrame.current
     val scope = rememberCoroutineScope()
-    return pointerInput(player) { detectTapGestures { player.unfold() } }.pointerInput(player, frame) {
+    return pointerInput(player) { detectTapGestures { if (player.docked) player.unfold() } }.pointerInput(player, frame) {
         val way = (frame.height - frame.bottom - frame.tabs - frame.mini - Stand.place(player, frame).y).coerceAtLeast(1f)
         val speed = VelocityTracker()
         var moved = 0f
-        detectVerticalDragGestures(
-            onDragStart = { moved = 0f; speed.resetTracking() },
-            onDragCancel = { player.rest(); player.stays() },
+        var held = false
+        try { detectVerticalDragGestures(
+            onDragStart = { held = true; moved = 0f; speed.resetTracking() },
+            onDragCancel = { held = false; player.rest(); player.stays() },
             onDragEnd = {
+                held = false
                 val y = speed.calculateVelocity().y
                 when {
                     moved < 0 && (y < -600 || y < 300 && moved < -way * .25f) -> player.unfold(y / way)
@@ -240,6 +242,9 @@ internal fun Modifier.miniTouch(player: Player): Modifier {
             moved += by
             speed.addPosition(change.uptimeMillis, Offset(0f, moved))
             scope.launch { player.folded.snapTo(1f + moved.coerceAtMost(0f) / way); player.dropped.snapTo(moved.coerceAtLeast(0f) / size.height) }
+        } } finally {
+            // The window changed under the finger, so nobody tells how the gesture ended.
+            if (held) { player.rest(); player.stays() }
         }
     }
 }
@@ -254,7 +259,7 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
     val mark = onSurfaceAccent
     val rail = line
     // The touch area stays where it is while the bar in it moves, so a finger is measured from one place.
-    Box(modifier.fillMaxWidth().height(px(frame.mini)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier).inert(left != null)) { Row(Modifier.fillMaxSize().graphicsLayer(move).background(surface).drawWithContent {
+    Box(modifier.fillMaxWidth().height(px(frame.mini)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier)) { Row(Modifier.fillMaxSize().inert(!player.docked).graphicsLayer(move).background(surface).drawWithContent {
         drawContent()
         drawRect(rail, size = size.copy(height = 1.dp.toPx()))
         if (!now.live && now.duration > 0) drawRect(mark, size = Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
@@ -290,7 +295,7 @@ internal fun BoxScope.Said(app: App, desk: Desk) {
     // Over a full screen it stays clear of the time and the bar to seek with.
     val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp
     AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + lift), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quickOut())) {
-        Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(colors.title).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.inert(leaving).padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(Corner).background(colors.title).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14.5f, if (colors.dark) paper else Night.ink)
             val action = last?.action.orEmpty()
             if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) { val message = last; if (message != null && app.told === message) { app.told = null; message.run() } }.padding(horizontal = 12.dp), Alignment.Center) {

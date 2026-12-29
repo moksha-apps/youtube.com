@@ -11,7 +11,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.coroutineScope
@@ -62,10 +61,10 @@ private fun BoxScope.Screens(desk: Desk) {
     LaunchedEffect(player.stage == Stage.WATCH) { if (player.stage == Stage.WATCH) focus.clearFocus() }
     val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
     // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)) {
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.mini else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere) { WatchPage(desk, Modifier.graphicsLayer {
+    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere) { WatchPage(desk, Modifier.inert(!player.spread || covering(player, frame)).graphicsLayer {
         // The page stays under the picture on every way it takes.
         translationY = Stand.move(player, frame).let { it.y - it.rest.y }
         alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
@@ -74,13 +73,13 @@ private fun BoxScope.Screens(desk: Desk) {
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
         val lift = animateFloatAsState(if (small) frame.mini.toFloat() else 0f, Motion.quick(), label = "lift")
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
-            .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }) { desk.sheet = Sheets.Create }
+            .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
     }
-    if (small || player.parting != null && desk.following) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+    if (small && !hidden || player.parting != null && desk.following) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
         alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
-        translationY = if (away(player) == 0f) size.height * 4 else player.dropped.value * size.height
+        translationY = player.dropped.value * size.height
     }
-    TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height })
+    TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height }.inert(player.behind))
 }
 
 /** Whether the page on screen offers to make something. */
@@ -116,7 +115,7 @@ private fun Travel(desk: Desk, low: Int) {
         Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
         transitionSpec = { if (still) EnterTransition.None togetherWith ExitTransition.None using null else travel(initialState, targetState, dp) },
         contentKey = { it.place },
-    ) { spot -> PageOf(desk, spot.place, low) }
+    ) { spot -> Box(Modifier.fillMaxSize().inert(spot.place !== desk.place)) { PageOf(desk, spot.place, low) } }
 }
 
 private fun travel(from: Spot, to: Spot, dp: Float): ContentTransform {

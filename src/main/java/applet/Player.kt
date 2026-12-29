@@ -106,6 +106,12 @@ class Player(private val desk: Desk) {
         private set
     /** How far the small bar has been pulled away, 0 to 1. */
     val dropped = Animatable(0f).apply { updateBounds(0f, 1f) }
+    /** The video's page fills the window, so what belongs to it can be used. On its way there or back it is only a picture. */
+    val spread by derivedStateOf { stage == Stage.WATCH && folded.value <= .05f }
+    /** The small bar is in its place. */
+    val docked by derivedStateOf { stage == Stage.MINI && folded.value >= .95f && dropped.value <= .05f }
+    /** The page and the tabs behind the video cannot be used, also where they shine through. */
+    val behind by derivedStateOf { stage == Stage.WATCH || stage == Stage.MINI && folded.value < .95f }
     /** What the small bar showed when it was closed. The video itself is over by then, and only this picture moves away. */
     internal class Parting(val title: String, val by: String, val image: String, val ran: Boolean)
     internal var parting by mutableStateOf<Parting?>(null)

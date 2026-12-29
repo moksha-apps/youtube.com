@@ -44,7 +44,7 @@ internal fun Comments(desk: Desk, modifier: Modifier, close: () -> Unit) {
         else (slideInHorizontally(if (deeper) Motion.page() else Motion.pageOut()) { if (deeper) it / 4 else -it / 12 } + fadeIn(Motion.quick()) togetherWith
             slideOutHorizontally(if (deeper) Motion.page() else Motion.pageOut()) { if (deeper) -it / 12 else it / 4 } + fadeOut(Motion.quickOut())) using null
     }, contentKey = { it?.key }, label = "thread") { thread ->
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().inert(thread?.key != player.thread?.key)) {
             if (thread != null) Replies(desk, thread, close) else Everything(desk, id, list, state, close)
         }
     }

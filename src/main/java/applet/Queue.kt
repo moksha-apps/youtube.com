@@ -171,7 +171,7 @@ internal fun PlaylistBlock(desk: Desk) {
             Box(Modifier.size(44.dp), Alignment.Center) { Icon(Glyph.DOWN, Modifier.graphicsLayer { rotationZ = turn }, ink, 20.dp) }
         }
         AnimatedVisibility(open, enter = if (still) EnterTransition.None else expandVertically(Motion.page()) + fadeIn(Motion.quick()), exit = if (still) ExitTransition.None else shrinkVertically(Motion.pageOut()) + fadeOut(Motion.quickOut())) {
-            LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp), state) {
+            LazyColumn(Modifier.inert(leaving).fillMaxWidth().heightIn(max = 300.dp), state) {
                 itemsIndexed(items, { index, it -> "$index ${it.id}" }) { index, video -> VideoRow(desk, video, index == at, tap = { player.play(video) }) }
             }
         }

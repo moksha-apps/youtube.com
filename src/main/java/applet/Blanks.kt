@@ -118,7 +118,7 @@ fun Notice(shown: Boolean, text: String, icon: Glyph = Glyph.INFO, actions: @Com
     var last by remember { mutableStateOf(text) }
     if (shown) last = text
     AnimatedVisibility(shown, enter = expandVertically(Motion.quick()) + fadeIn(Motion.quick()),
-        exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) { Note(last, icon = icon, actions = actions) }
+        exit = shrinkVertically(Motion.quick()) + fadeOut(Motion.quickOut())) { Box(Modifier.inert(leaving)) { Note(last, icon = icon, actions = actions) } }
 }
 
 // ---- Loading --------------------------------------------------------------

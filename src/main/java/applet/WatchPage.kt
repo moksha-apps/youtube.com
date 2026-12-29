@@ -58,7 +58,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                     Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
                     Action("Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
                 }
-            } else Veil(hidden, lines = true) { Box(Modifier.fillMaxSize(), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
+            } else Veil(hidden, lines = true) { Box(Modifier.fillMaxSize().inert(player.panel != Panel.NONE), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
                 item("title") { Head(desk, value) }
                 item("broadcast") { key(player.id) { BroadcastStatus(desk) } }
                 item("owner") { Owner(desk, value) }
@@ -96,7 +96,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 else slideInVertically(Motion.sheet()) { it / 3 } + fadeIn(Motion.quick()) togetherWith
                     slideOutVertically(Motion.sheetOut()) { it / 3 } + fadeOut(Motion.quickOut()) using null
             }, label = "panel") { panel ->
-                if (panel != Panel.NONE) Veil(hidden, Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper), lines = true) { Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
+                if (panel != Panel.NONE) Veil(hidden, Modifier.inert(panel != player.panel).widthIn(max = 840.dp).fillMaxSize().background(paper), lines = true) { Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
                     when (panel) {
                         Panel.TRANSCRIPT -> Transcript(desk)
                         Panel.CHAT -> LiveChat(desk) { player.panel = Panel.NONE }
