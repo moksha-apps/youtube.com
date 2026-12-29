@@ -56,7 +56,7 @@ private fun qualityName(player: Player, choices: Choices?): String {
         "" -> if (now.isEmpty()) "Auto" else "Auto ($now)"
         "high" -> "Higher"
         "low" -> "Data saver"
-        else -> sizeName(player.selectedQuality, choices).ifEmpty { now }
+        else -> sizeName(player.selectedQuality, choices).let { if (it.isEmpty() || it == now || now.isEmpty()) it.ifEmpty { now } else "$it (now $now)" }
     }
 }
 
@@ -68,11 +68,13 @@ internal fun QualitySheet(desk: Desk) {
     fun choose(to: String) { desk.sheet = null; player.quality(to) }
     SheetTitle("Quality for this video")
     Pick("Auto", player.selectedQuality.isEmpty(), "Adjusts to your connection" + if (now.isEmpty()) "" else ". Now $now") { choose("") }
-    Pick("Higher picture quality", player.selectedQuality == "high", "Uses more data") { choose("high") }
-    Pick("Data saver", player.selectedQuality == "low", "Lower picture quality") { choose("low") }
+    // YouTube may take a moment, or play another size than was asked for.
+    fun plays(what: String, on: Boolean) = if (on && now.isNotEmpty()) "$what. Now $now" else what
+    Pick("Higher picture quality", player.selectedQuality == "high", plays("Uses more data", player.selectedQuality == "high")) { choose("high") }
+    Pick("Data saver", player.selectedQuality == "low", plays("Lower picture quality", player.selectedQuality == "low")) { choose("low") }
     val sizes = choices?.qualities.orEmpty().filter { it.id.isNotEmpty() && it.id != "auto" }
     if (sizes.isEmpty()) return
-    Group("Advanced") { for (size in sizes) Pick(size.label, player.selectedQuality == size.id, if (size.playable) "" else "Not offered to this account", size.playable) { choose(size.id) } }
+    Group("Advanced") { for (size in sizes) Pick(size.label, player.selectedQuality == size.id, if (!size.playable) "Not offered to this account" else if (player.selectedQuality == size.id && now.isNotEmpty() && now != size.label) "YouTube still plays $now" else "", size.playable) { choose(size.id) } }
 }
 
 @Composable

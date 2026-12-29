@@ -33,27 +33,31 @@ internal fun totalLength(seconds: Long): String {
 }
 
 /** The same video can wait twice, so its key also counts which of them it is. */
-private fun keyed(videos: List<Video>): List<Pair<String, Video>> {
+private fun keyed(videos: List<Video>, where: () -> String): List<Pair<String, Video>> {
     val seen = mutableMapOf<String, Int>()
-    return videos.map { video -> val turn = seen.merge(video.id, 1, Int::plus); "${video.id} $turn" to video }
+    return videos.map { video -> val turn = seen.merge(video.id, 1, Int::plus); "${where()} ${video.id} $turn" to video }
 }
 
 @Composable
 internal fun QueueSheet(desk: Desk) {
     val player = desk.player
     val current = player.seed?.takeIf { it.id == player.id }
+    val open = current ?: Video(player.id, player.id, player.title, "https://i.ytimg.com/vi/${player.id}/hqdefault.jpg", Who(player.by, "", ""), "", "", "", "", false, false, 0, 0, false, "", "", "")
+    val above = player.above.toList()
     val waiting = player.queue.toList()
+    val others = above.size + waiting.size
     SheetTitle("Queue")
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val known = (listOfNotNull(current) + waiting).mapNotNull { lengthSeconds(it.length) }.sum()
-        val count = waiting.size + 1
+        val known = (above + listOfNotNull(current) + waiting).mapNotNull { lengthSeconds(it.length) }.sum()
+        val count = others + 1
         Label((if (count == 1) "1 video" else "$count videos") + if (known > 0) " · ${totalLength(known)}" else "", Modifier.weight(1f), 13.5f, muted)
         IconButton(Glyph.SHUFFLE, "Shuffle", enabled = waiting.size > 1) { player.editQueue { shuffle() } }
-        IconButton(Glyph.REPEAT, "Repeat the queue", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, back = if (player.repeatQueue) surface else Color.Transparent, enabled = waiting.isNotEmpty()) { player.repeatQueue = !player.repeatQueue }
-        IconButton(Glyph.DELETE, "Clear the queue", enabled = waiting.isNotEmpty()) { desk.sheet = Sheets.ClearQueue }
+        IconButton(Glyph.REPEAT, "Repeat the queue", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, back = if (player.repeatQueue) surface else Color.Transparent, enabled = others > 0) { player.goRound(!player.repeatQueue) }
+        IconButton(Glyph.MORE, "Queue options") { desk.sheet = Sheets.QueueOptions }
     }
     val state = rememberLazyListState()
-    val start = remember(waiting) { keyed(waiting) }
+    // The open video stands between what is above it and what waits.
+    val start = remember(above, open, waiting) { keyed(above) { "above" } + ("now" to open) + keyed(waiting) { "next" } }
     var order by remember(start) { mutableStateOf(start) }
     var held by remember { mutableStateOf<String?>(null) }
     /** Where the held row's top is under the finger, in the list's own measure. */
@@ -65,10 +69,10 @@ internal fun QueueSheet(desk: Desk) {
         val me = place() ?: return
         val from = order.indexOfFirst { it.first == held }
         // The list has not been laid out since the last change yet.
-        if (from + 1 != me.index) return
+        if (from != me.index) return
         val middle = top + me.size / 2f
-        val other = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key != held && it.index in 1..order.size && middle >= it.offset && middle <= it.offset + it.size } ?: return
-        val to = other.index - 1
+        val other = state.layoutInfo.visibleItemsInfo.firstOrNull { it.key != held && it.index in order.indices && middle >= it.offset && middle <= it.offset + it.size } ?: return
+        val to = other.index
         val crossed = if (to > from) middle > other.offset + other.size / 2f else middle < other.offset + other.size / 2f
         if (!crossed) return
         // The list would otherwise keep its first row in view and move along with it.
@@ -77,7 +81,9 @@ internal fun QueueSheet(desk: Desk) {
     }
     fun commit() {
         held = null
-        if (order != start && player.queue.toList() == waiting) player.editQueue { clear(); addAll(order.map { it.second }) }
+        if (order == start || player.queue.toList() != waiting || player.above.toList() != above) return
+        val at = order.indexOfFirst { it.first == "now" }
+        player.arrange(order.take(at).map { it.second }, order.drop(at + 1).map { it.second })
     }
     LaunchedEffect(held != null) {
         while (held != null) withFrameNanos { }.also {
@@ -88,16 +94,15 @@ internal fun QueueSheet(desk: Desk) {
         }
     }
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 400.dp), state, userScrollEnabled = held == null) {
-        item("now") {
-            QueueRow(current ?: Video(player.id, player.id, player.title, "https://i.ytimg.com/vi/${player.id}/hqdefault.jpg", Who(player.by, "", ""), "", "", "", "", false, false, 0, 0, false, "", "", ""), "Playing now",
-                Modifier.background(surface), {}, null)
-        }
         itemsIndexed(order, { _, it -> it.first }) { at, (key, video) ->
             val lifted by animateFloatAsState(if (held == key) 1f else 0f, Motion.quick(), label = "lifted")
             val moved = if (held == key) Modifier.zIndex(1f).graphicsLayer { translationY = place()?.let { top - it.offset } ?: 0f; scaleX = 1f + lifted * .02f; scaleY = scaleX }
                 else Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.settle(), fadeOutSpec = Motion.quickOut())
-            fun move(to: Int): Boolean { player.editQueue { if (getOrNull(at) == video && to in indices) add(to, removeAt(at)) }; return true }
-            QueueRow(video, video.facts, moved.background(if (held == key) surface else card), {
+            val playing = key == "now"
+            /** Where this one is in what waits. */
+            val turn = at - above.size - 1
+            fun move(to: Int): Boolean { order = order.toMutableList().apply { add(to, removeAt(at)) }; commit(); return true }
+            QueueRow(video, if (playing) "Playing now" else video.facts, moved.background(if (held == key || playing) surface else card), {
                 if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
                     contentDescription = "Move ${video.title}"
                     customActions = listOfNotNull(if (at > 0) CustomAccessibilityAction("Move up") { move(at - 1) } else null, if (at < order.lastIndex) CustomAccessibilityAction("Move down") { move(at + 1) } else null)
@@ -106,8 +111,15 @@ internal fun QueueSheet(desk: Desk) {
                         state.layoutInfo.visibleItemsInfo.find { it.key == key }?.let { top = it.offset.toFloat(); held = key; haptics.performHapticFeedback(HapticFeedbackType.LongPress) }
                     }, onDragCancel = { held = null; order = start }, onDragEnd = ::commit) { change, by -> change.consume(); if (held == key) { top += by.y; settle() } }
                 }, Alignment.Center) { Icon(Glyph.DRAG, color = muted, size = 20.dp) }
-            }, { val here = player.queue.indexOf(video); if (player.queue.getOrNull(at) == video) player.advance(at) else if (here >= 0) player.advance(here) }) {
-                IconButton(Glyph.CLOSE, "Take ${video.title} out", color = muted, size = 20.dp) { player.editQueue { if (getOrNull(at) == video) removeAt(at) else remove(video) } }
+            }, if (playing) null else { {
+                if (at < above.size) { if (player.above.getOrNull(at) == video) { player.above.removeAt(at); player.editQueue { add(0, video) }; player.advance() } }
+                else { val here = player.queue.indexOf(video); if (player.queue.getOrNull(turn) == video) player.advance(turn) else if (here >= 0) player.advance(here) }
+            } }) {
+                IconButton(Glyph.CLOSE, "Take ${video.title} out", color = muted, size = 20.dp) {
+                    if (playing) { if (player.queue.isEmpty()) desk.sheet = null; if (player.id == video.id) player.leaveOut() }
+                    else if (at < above.size) player.above.remove(video)
+                    else player.editQueue { if (getOrNull(turn) == video) removeAt(turn) else remove(video) }
+                }
             }
         }
         if (waiting.isEmpty()) item("empty") { Label("Nothing waits yet. Add videos from their menu.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, muted) }
@@ -128,6 +140,13 @@ private fun QueueRow(video: Video, detail: String, modifier: Modifier, grip: @Co
         if (video.by.name.isNotEmpty()) Label(video.by.name, inset.padding(top = 2.dp), 12.5f, muted, lines = roomy(1))
         if (detail.isNotEmpty()) Label(detail, inset, 12.5f, muted, lines = roomy(1))
     }
+
+@Composable
+internal fun QueueOptions(desk: Desk) {
+    SheetTitle("Queue")
+    if (!desk.live.guest) Line(Glyph.LIST, "Save as playlist", "Opens your playlists on YouTube, where you add the videos yourself") { desk.sheet = null; desk.visit(Destination.PLAYLIST) }
+    Line(Glyph.DELETE, "Clear queue", enabled = desk.player.queue.isNotEmpty() || desk.player.above.isNotEmpty(), tint = colors.error) { desk.sheet = Sheets.ClearQueue }
+}
 
 /** The queue in one line on the page of the open video. */
 @Composable
@@ -165,7 +184,7 @@ internal fun PlaylistBlock(desk: Desk) {
             }
             IconButton(Glyph.REPEAT, "Repeat the playlist", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, 20.dp, back = if (player.repeatQueue) surface else Color.Transparent, enabled = items.size > 1 && at >= 0) {
                 if (player.repeatQueue) player.repeatQueue = false
-                else { if (player.queue.isEmpty()) player.editQueue { addAll(items.drop(at + 1) + items.take(at)) }; player.repeatQueue = true }
+                else { if (player.queue.isEmpty()) player.editQueue { addAll(items.drop(at + 1) + items.take(at)) }; player.goRound(true) }
             }
             val turn by animateFloatAsState(if (open) 0f else -90f, Motion.quick(), label = "turn")
             Box(Modifier.size(44.dp), Alignment.Center) { Icon(Glyph.DOWN, Modifier.graphicsLayer { rotationZ = turn }, ink, 20.dp) }

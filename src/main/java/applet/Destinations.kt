@@ -96,3 +96,9 @@ internal fun App.showAppInfo() {
         tell("This device could not open App info", open = true)
     }
 }
+
+/** Where Android lets apps use the microphone. The speech app does the listening, so its permission counts and not the applet's. */
+internal fun App.showMicrophone() {
+    val places = listOf("android.settings.PRIVACY_SETTINGS", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, Settings.ACTION_SETTINGS)
+    if (places.none { runCatching { activity.startActivity(Intent(it)) }.isSuccess }) tell("This device could not open its settings", open = true)
+}

@@ -337,6 +337,8 @@ class Player(private val desk: Desk) {
     /** Pauses for something that comes between. */
     internal fun yields() { if (runs) pause() }
     val queue = mutableStateListOf<Video>()
+    /** Videos the person has put before the open one in the queue. They have had their turn, unless the queue goes round. */
+    val above = mutableStateListOf<Video>()
     private val previous = mutableStateListOf<Video>()
     var repeatVideo by mutableStateOf(false)
     var repeatQueue by mutableStateOf(false)
@@ -361,7 +363,7 @@ class Player(private val desk: Desk) {
     fun startList(first: Video, rest: List<Video>, still: () -> Boolean = { true }) = consent(first.id, still) {
         previous.clear()
         repeatVideo = false
-        editQueue { clear() }
+        clearQueue()
         queue.addAll(rest)
         play(first)
     }
@@ -370,6 +372,19 @@ class Player(private val desk: Desk) {
         queue.edit()
         if (queue.isEmpty()) repeatQueue = false
     }
+
+    fun clearQueue() { above.clear(); editQueue { clear() } }
+
+    /** Puts [before] and [after] around the open video. A queue that goes round has no beginning, so there [before] comes last. */
+    fun arrange(before: List<Video>, after: List<Video>) {
+        above.clear()
+        if (!repeatQueue) above.addAll(before)
+        editQueue { clear(); addAll(if (repeatQueue) after + before else after) }
+    }
+    /** Lets the queue go round, or end. */
+    fun goRound(on: Boolean) { repeatQueue = on; if (on) arrange(above.toList(), queue.toList()) }
+    /** Takes the open video out of the queue. The next one plays, and without one the video closes. */
+    fun leaveOut() { if (queue.isEmpty()) close() else advance(0, false) }
 
     /** The playlist whose rest waits in the queue in a new order. Its own order does not count again until something is chosen anew. */
     private var shuffled by mutableStateOf("")
@@ -397,7 +412,8 @@ class Player(private val desk: Desk) {
     private val proof: Any? get() = live.playing.now?.takeIf { known && it.owner == desk.owner && desk.me.isNotEmpty() }?.let { it.turn to if (live.guest) 0 else live.main.now?.turn }
     private val ready get() = proof != null
 
-    fun advance(at: Int = 0) {
+    /** Plays what waits at [at]. What was open stays within reach, unless [keep] is false. */
+    fun advance(at: Int = 0, keep: Boolean = true) {
         val waiting = queue.getOrNull(at)
         val item = if (asleep || picture || !free) null else waiting ?: next()
         if (item == null) { if (countdown != null) stay(); return }
@@ -414,7 +430,7 @@ class Player(private val desk: Desk) {
             if (id == from && turn == mine && (left != null || now.state == "ended")) stay()
         }) {
             if (!holds()) return@consent stay()
-            val current = seed?.takeIf { it.id == id }
+            val current = seed?.takeIf { keep && it.id == id }
             if (current != null) {
                 previous.add(current)
                 if (previous.size > 50) previous.removeAt(0)
@@ -882,6 +898,17 @@ class Player(private val desk: Desk) {
         desk.scope.launch { if (steady(mine, false)) desk.around.tell("seek", args("to" to at, "id" to video, "owner" to desk.me)) }
     }
 
+    /** Plays from [to], as the person asks who picks a place in the video. */
+    fun playFrom(to: Double) {
+        if (now.ad || now.id != id) return
+        if (now.playing || preparing || now.state == "ended" || problem.isNotEmpty() || asleep || picture) return seek(to)
+        begins()
+        over = ""
+        resume = null
+        now = now.copy(time = to, at = SystemClock.elapsedRealtime())
+        go(to)
+    }
+
     internal var clip by mutableStateOf<Clip?>(null)
         private set
 
@@ -925,15 +952,18 @@ class Player(private val desk: Desk) {
 
     private var sizing: Job? = null
 
-    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. */
+    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. What the page refuses is not shown as chosen. */
     fun quality(to: String) {
+        val had = selectedQuality
         selectedQuality = to
         sizing?.cancel()
-        if (to != "high" && to != "low") return change("quality", "to" to to)
         val video = id
         sizing = desk.scope.launch {
-            withTimeoutOrNull(6_000) { while (choices.id != video || choices.qualities.isEmpty()) delay(300) }
-            if (id == video) change("quality", "to" to planned(to, choices.qualities.filter { it.playable }.map { it.id }))
+            val plan = to == "high" || to == "low"
+            if (plan) withTimeoutOrNull(6_000) { while (choices.id != video || choices.qualities.isEmpty()) delay(300) }
+            if (id != video) return@launch
+            val size = if (plan) planned(to, choices.qualities.filter { it.playable }.map { it.id }) else to
+            if (desk.around.tell("quality", args("id" to video, "owner" to desk.me, "to" to size))?.optBoolean("done") != true && id == video && selectedQuality == to) selectedQuality = had
         }
     }
 
@@ -1411,6 +1441,7 @@ class Player(private val desk: Desk) {
         clip = null
         id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null; given = false
         queue.clear()
+        above.clear()
         previous.clear()
         shuffled = ""
         repeatQueue = false

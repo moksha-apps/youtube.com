@@ -183,7 +183,7 @@ internal fun HistoryMenu(desk: Desk) {
 
 /** Whether this is asked in the middle of the window, not in a sheet from the bottom. */
 internal fun Desk.asks(sheet: Sheets) = when (sheet) {
-    is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
+    is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
     Sheets.Private -> live.person.privateViewing
     else -> false
 }
@@ -200,7 +200,8 @@ internal fun AskOf(desk: Desk) {
         when (ask) {
             is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. ${if (desk.app.counted(ask.person)) "" else "A channel of it that you used only with an older version may leave some behind. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
-            Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { answer { desk.player.editQueue { clear() } } }
+            Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { answer { desk.player.clearQueue() } }
+            Sheets.Microphone -> Question("Turn on the microphone", "Your phone’s speech app may not be allowed to use it. It is only used while you search by voice.", "Not now", ::leave, "Open settings") { answer { desk.app.showMicrophone() } }
             Sheets.ClearSearches -> Question("Clear search history?", "Recent searches on this phone are removed. Your YouTube history stays the same.", "Cancel", ::leave, "Clear", true) { answer { desk.prefs.unsearched(null) } }
             Sheets.Private -> Question("Turn off incognito?", "This session closes now and cannot be opened again. Its browser data stays on this phone.", "Stay", ::leave, "Turn off") { answer { desk.app.leavePrivate() } }
             is Sheets.Mobile -> Question("Play on mobile data?", "This phone is not on Wi-Fi, and pages already use some mobile data. Data saver asks once each time you open the applet.", "Not now", ::leave, "Play") { ask.play() }

@@ -66,7 +66,7 @@ internal fun ColumnScope.AboutSheet(desk: Desk) {
         TitleRow("Chapters") { desk.sheet = Sheets.Chapters }
         LazyRow(contentPadding = PaddingValues(start = Gutter, end = Gutter, bottom = 14.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(chapters) { one ->
-                Column(Modifier.width(134.dp).clip(Corner).clickable(role = Role.Button) { player.seek(one.optDouble("at")) }) {
+                Column(Modifier.width(134.dp).clip(Corner).clickable(role = Role.Button) { player.playFrom(one.optDouble("at")) }) {
                     Picture(one.optString("image"), 384, Modifier.fillMaxWidth().aspectRatio(16f / 9f), Corner)
                     Label(one.optString("title"), Modifier.padding(top = 7.dp), 13.5f, colors.title, FontWeight.Bold, roomy(1))
                     Label(one.optString("time"), size = 12, color = colors.error)
@@ -101,7 +101,7 @@ internal fun ChaptersSheet(desk: Desk) {
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), state) {
         itemsIndexed(all) { at, one ->
             val title = one.optString("title")
-            Row(Modifier.fillMaxWidth().background(if (at == now) surface else Color.Transparent).clickable(role = Role.Button) { player.seek(one.optDouble("at")) }
+            Row(Modifier.fillMaxWidth().background(if (at == now) surface else Color.Transparent).clickable(enabled = !player.now.ad, onClickLabel = "Play from here", role = Role.Button) { desk.sheet = null; player.playFrom(one.optDouble("at")) }
                 .semantics { selected = at == now }.padding(start = Gutter, top = 9.dp, bottom = 9.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Picture(one.optString("image"), 256, Modifier.width(92.dp).aspectRatio(16f / 9f), Corner)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {

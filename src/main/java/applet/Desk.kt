@@ -571,6 +571,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object Translate : Sheets
     data object More : Sheets
     data object ClearQueue : Sheets
+    data object QueueOptions : Sheets
+    data object Microphone : Sheets
     data object ShortDetails : Sheets
     data object ShortMenu : Sheets
     data class Share(val videoId: String, val title: String, val seconds: Long, val duration: Long) : Sheets

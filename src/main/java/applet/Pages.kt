@@ -33,6 +33,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         Sheets.About -> AboutSheet(desk)
         Sheets.Chapters -> ChaptersSheet(desk)
         Sheets.Queue -> QueueSheet(desk)
+        Sheets.QueueOptions -> QueueOptions(desk)
         Sheets.More -> PlayerSettings(desk)
         Sheets.Quality -> QualitySheet(desk)
         Sheets.Speed -> SpeedSheet(desk)
@@ -59,7 +60,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
         // Asked in the middle of the window, in [AskOf].
-        is Sheets.Forget, Sheets.ClearQueue, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
+        is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
         is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {

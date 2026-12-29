@@ -55,7 +55,9 @@ class MainActivity : ComponentActivity() {
         if (app.desk?.place !== search) return@registerForActivityResult
         val text = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()?.trim()
         if (result.resultCode == RESULT_OK && !text.isNullOrBlank()) search.spoken = text
-        else app.tell("No speech received. Type your search instead.", open = true)
+        // The speech app says so when it got no sound. When it only closed, it does not say why.
+        else if (result.resultCode == RecognizerIntent.RESULT_AUDIO_ERROR) app.desk?.sheet = Sheets.Microphone
+        else app.tell("No speech received. Type your search instead.", "Microphone", open = true) { app.desk?.takeIf { it.place === search }?.sheet = Sheets.Microphone }
     }
 
     fun listen(search: Place.Search) {
