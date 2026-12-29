@@ -453,7 +453,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
         scope.launch {
             snapshotFlow { list.loading }.first { !it }
-            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"", open = true) }
+            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"", "Open page") { app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
             else withTimeoutOrNull(1_500) { snapshotFlow { feeds.info("page:${page.path}").value }.first { info -> info?.optJSONArray("chips").objects().any { it.optString("text") == text && it.optBoolean("on") } } }
             list.wanted = ""
         }

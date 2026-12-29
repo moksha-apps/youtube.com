@@ -80,7 +80,7 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, PaddingValues(vertical = 4.dp)) {
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
-        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty()) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty(), { if (player.id == id) desk.app.website(player.path, "Comments") }) { desk.around.ask(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }
         else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
         else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Comments") } }
@@ -103,7 +103,7 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
         item("thread") { CommentRow(desk, thread, video = video, whole = true); Divider(Modifier.padding(top = 4.dp)) }
         items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = video) }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
-        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false) { load() } }
+        else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false, { if (desk.player.id == video) desk.app.website(desk.player.path, "Replies") }) { load() } }
         else if (list.rows.isEmpty() && !list.more) item("empty") { Label("No replies yet.", Modifier.padding(horizontal = 56.dp, vertical = 16.dp), color = muted) }
         else if (list.more) item("more") { if (list.loading) Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } else Action("Show more replies", Modifier.padding(start = 48.dp), Tone.PLAIN, icon = Glyph.DOWN) { load() } }
         else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Replies") } }

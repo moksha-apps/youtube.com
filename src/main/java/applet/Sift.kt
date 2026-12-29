@@ -46,9 +46,13 @@ internal data class Sift(val picks: Set<Pickable> = emptySet()) {
 internal fun SiftChips(desk: Desk, page: Place.Page, shorts: Boolean) {
     val picks = page.sift.picks
     val quick = listOf(null, null, Pickable.VIDEOS, Pickable.SHORTS, Pickable.WEEK, Pickable.LIVE, Pickable.CHANNELS, Pickable.PLAYLISTS).filter { shorts || it != Pickable.SHORTS }
+    // Without the account nobody may see what is left once its watched videos are gone.
+    val known = desk.live.guest || desk.proven
     if (picks.isEmpty() || picks.size == 1 && picks.first() in quick) {
         val names = quick.mapIndexed { at, one -> when { at == 0 -> "All"; one == null -> UNWATCHED; one == Pickable.WEEK -> "Recently uploaded"; else -> one.title } }
-        Chips(names.mapIndexed { at, name -> name to when { at == 0 -> picks.isEmpty() && page.filter == "All"; at == 1 -> page.filter == UNWATCHED; else -> quick[at] in picks } }) { at ->
+        val offered = names.indices.filter { known || it != 1 }
+        Chips(offered.map { at -> names[at] to when { at == 0 -> picks.isEmpty() && (page.filter == "All" || !known); at == 1 -> page.filter == UNWATCHED; else -> quick[at] in picks } }) { chosen ->
+            val at = offered[chosen]
             if (at == 1) page.filter = UNWATCHED
             else { page.filter = "All"; val next = Sift(setOfNotNull(quick[at])); if (next != page.sift) desk.sift(page, next) }
         }

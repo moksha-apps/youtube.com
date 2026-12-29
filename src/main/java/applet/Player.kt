@@ -250,10 +250,12 @@ class Player(private val desk: Desk) {
 
     /** The picture belongs to the video that was asked for. */
     val shown by derivedStateOf { !cut && now.id == id && gone != id && id.isNotEmpty() && now.state != "opening" && (now.state != "idle" && (now.width > 0 || now.state != "buffering") || now.ad) }
-    val title: String get() = if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
-    val by: String get() = if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
+    /** What the video is called and who made it. It may be one that only this account can see, so without the account it has no name. */
+    val title: String get() = if (!desk.following) "" else if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
+    val by: String get() = if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
     val about get() = desk.around.info("watch:$id")
+    val chapters get() = if (desk.following) about.value?.optJSONArray("chapters").objects() else emptyList()
 
     init {
         desk.scope.launch {

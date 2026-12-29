@@ -41,7 +41,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
         snapshotFlow { state.layoutInfo.let { it.totalItemsCount > 3 && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 5 } && !channelOnly && related.known && related.more && !related.loading && related.problem.isEmpty() }
             .collect { if (it) desk.around.ask(related, "moreRelated", args("id" to player.id)) }
     }
-    // What plays next and what YouTube suggests are picked for the account. The video and what is said about it are everybody's.
+    // Not every video is everybody's. Whether this one is cannot be told, so all of it waits for the account.
     val hidden = !desk.following
     val lost = value == null && player.now.id == player.id && player.now.state == "failed"
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
@@ -52,42 +52,42 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
             if (lost) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 Blank("This video isn't available", "It may be private, removed or blocked where you are.", Art.STILL) {
                     Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
-                    Action("Open original page") { desk.app.website(player.path, player.title) }
+                    Action("Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
                 }
-            } else LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
+            } else Veil(hidden, lines = true) { Box(Modifier.fillMaxSize(), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
                 item("title") { Head(desk, value) }
                 item("broadcast") { key(player.id) { BroadcastStatus(desk) } }
                 item("owner") { Owner(desk, value) }
                 item("buttons") { Buttons(desk, value) }
                 item("talk") { Talk(desk, value) }
-                if (player.queue.isNotEmpty()) item("queue") { Veil(hidden) { QueueCard(desk) } }
-                if (player.activeList != null) item("list") { Veil(hidden) { PlaylistBlock(desk) } }
+                if (player.queue.isNotEmpty()) item("queue") { QueueCard(desk) }
+                if (player.activeList != null) item("list") { PlaylistBlock(desk) }
                 if (channel.isNotBlank() && related.known) item("source") {
                     val name = value?.optJSONObject("owner")?.let(Read::owner)?.name.orEmpty()
                     Chips(listOf("All" to !channelOnly, "From ${name.ifEmpty { "this channel" }}" to channelOnly)) { channelOnly = it == 1 }
                 }
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }
-                items(rows, { it.key }, { it::class }) { Veil(hidden) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, true) } } }
+                items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Row(desk, it, true) } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
                 else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { related.problem = "" } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
                     Action("Load more suggestions", Modifier.padding(Gutter), Tone.PLAIN) { desk.around.ask(related, "moreRelated", args("id" to player.id)) }
                 }
                 else if (related.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
-            }
+            } } }
             val still = LocalReducedMotion.current
             AnimatedContent(player.panel, transitionSpec = {
                 if (still) EnterTransition.None togetherWith ExitTransition.None using null
                 else slideInVertically(Motion.sheet()) { it / 3 } + fadeIn(Motion.quick()) togetherWith
                     slideOutVertically(Motion.sheetOut()) { it / 3 } + fadeOut(Motion.quickOut()) using null
             }, label = "panel") { panel ->
-                if (panel != Panel.NONE) Column(Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
+                if (panel != Panel.NONE) Veil(hidden, Modifier.widthIn(max = 840.dp).fillMaxSize().background(paper), lines = true) { Column(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }) {
                     when (panel) {
                         Panel.TRANSCRIPT -> Transcript(desk)
                         Panel.CHAT -> LiveChat(desk) { player.panel = Panel.NONE }
                         else -> Comments(desk, Modifier.fillMaxSize()) { player.thread = null; player.panel = Panel.NONE }
                     }
-                }
+                } }
             }
         }
     }
@@ -132,12 +132,13 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
         item("save") { Pill(Glyph.SAVE, "Save", value != null && desk.following) {
             desk.actions.save(id, player.title)
         } }
-        item("site") { Pill(Glyph.WEB, "Original page") { desk.app.website(player.path, player.title) } }
+        item("site") { Pill(Glyph.WEB, "Original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) } }
     }
 }
 
 /** Shares the open video, with the moment it is at when it has one. */
 private fun Desk.shareHere() {
+    if (!following) return
     val now = player.now
     val position = now.time().toLong().coerceAtLeast(0)
     val duration = now.duration.takeIf { it.isFinite() && it >= 1 }?.toLong() ?: 0L

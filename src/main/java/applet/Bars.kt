@@ -138,7 +138,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
             place.searchable -> {
                 if (place.path == "/feed/channels") IconButton(Glyph.SORT, "Sort") { desk.sheet = place.sorting() }
                 if (!bare) IconButton(Glyph.SEARCH, "Search this list") { place.finding = true }
-                if (listing?.optBoolean("editable") == true && !place.kept) IconButton(Glyph.EDIT, "Edit playlist") { desk.app.website(place.path, "Edit playlist") }
+                if (desk.proven && listing?.optBoolean("editable") == true && !place.kept) IconButton(Glyph.EDIT, "Edit playlist") { desk.app.website(place.path, "Edit playlist") }
                 if (listing != null) IconButton(Glyph.MORE, "Playlist options") { desk.sheet = Sheets.PlaylistMenu(listing, place) }
                 if (place.path == "/feed/playlists" && !desk.live.guest) IconButton(Glyph.ADD, "New playlist") { desk.visit(Destination.PLAYLIST) }
                 if (place.path == "/feed/history") IconButton(Glyph.MORE, "History options") { desk.sheet = Sheets.History }
@@ -259,7 +259,7 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         // The picture itself lies above this.
         Spacer(Modifier.width(px(frame.mini * 16 / 9)))
         Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label(player.title, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
+            Label(player.title.ifEmpty { "Video" }, size = held(14f), color = colors.title, weight = FontWeight.Bold, lines = 1)
             Label(player.by, size = held(12f), color = muted, lines = 1)
         }
         IconButton(if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play", room = 44.dp) { player.toggle() }

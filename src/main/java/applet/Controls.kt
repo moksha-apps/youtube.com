@@ -316,7 +316,7 @@ private fun Bar(player: Player, aim: Double?, aimed: (Double?) -> Unit, modifier
     val last = if (now.live) now.end else now.duration
     val at = { aim ?: maxOf(tick, now.at).let(now::time) }
     val shown by remember(now, aim) { derivedStateOf { clock(aim ?: now.time(maxOf(tick, now.at))) } }
-    val chapters = player.about.value?.optJSONArray("chapters").objects()
+    val chapters = player.chapters
     val chapter by remember(now, aim, chapters) { derivedStateOf { chapters.lastOrNull { it.optDouble("at") <= (aim ?: now.time(maxOf(tick, now.at))) }?.optString("title").orEmpty() } }
     val tint = Night.mark
     Column(modifier.fillMaxWidth()) {

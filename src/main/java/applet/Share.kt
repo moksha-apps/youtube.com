@@ -48,7 +48,7 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     var replacing by remember(sheet) { mutableStateOf(false) }
     val start = shareTime(time, sheet.duration)
     val id = sheet.videoId
-    fun current() = desk.app.desk === desk && desk.sheet === sheet && desk.player.id == id
+    fun current() = desk.app.desk === desk && desk.following && desk.sheet === sheet && desk.player.id == id
     if (desk.player.id != id) {
         LaunchedEffect(sheet) { if (desk.sheet === sheet && desk.player.id != id) desk.sheet = null }
         return

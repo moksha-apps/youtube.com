@@ -100,9 +100,18 @@ internal fun Desk.follows(told: JSONObject?, proven: Boolean): Boolean? = if (li
     "on" -> true; "off" -> false; else -> null
 }
 
-/** Whether a sheet may be open now. What is only about the video that plays may stay without the account. */
-internal fun Desk.shows(sheet: Sheets): Boolean = when (sheet) {
-    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.ShortDetails, Sheets.Talk, Sheets.Chat,
-    is Sheets.Licence, is Sheets.Mobile, is Sheets.Share -> !app.checking
-    else -> proven
+/** The sheets of the open video. They ask the page that plays, and the rest ask the main one. */
+internal val Sheets.around get() = when (this) {
+    Sheets.About, Sheets.Chapters, Sheets.Queue, Sheets.ClearQueue, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Talk, Sheets.Chat, Sheets.More,
+    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft, is Sheets.Share -> true
+    is Sheets.Subscription -> page.isEmpty()
+    else -> false
+}
+
+/** Whether a sheet may be open now. What only sets how a video plays may stay without the account. */
+internal fun Desk.shows(sheet: Sheets): Boolean = !app.checking && when (sheet) {
+    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.Chat, is Sheets.Licence, is Sheets.Mobile -> true
+    // It hides what it holds by itself, so that a name somebody typed there is not lost.
+    is Sheets.Share -> true
+    else -> if (sheet.around) following else proven
 }

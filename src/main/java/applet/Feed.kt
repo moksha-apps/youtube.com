@@ -100,7 +100,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
     val all = remember(list.rows, shorts) { if (shorts) list.rows else list.rows.mapNotNull(::withoutShorts) }
     val recent = page.filter == RECENT
     var now by remember(recent, all, desk.app.foreground) { mutableLongStateOf(System.currentTimeMillis()) }
-    val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now) { page.filtered(all, now) }
+    // How much of a video was watched is the account's, and a list of only those would tell it.
+    val neutral = !desk.live.guest && !desk.proven && (page.filter == UNWATCHED || page.filter == "Continue watching")
+    val shown = remember(all, page.filter, page.order, page.channel, page.query, page.tidy, now, neutral) { if (neutral) all else page.filtered(all, now) }
     if (recent && desk.app.foreground) {
         // Wake at the next cutoff, not once a second for the lifetime of the feed.
         LaunchedEffect(shown, now) {
@@ -267,11 +269,13 @@ internal fun Place.Page.sorting(rows: List<Entry> = emptyList()): Sheets.Option 
 @Composable
 private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path.startsWith("/results?") && (!page.filtering || !list.more && !list.full) -> {
-        val guess = desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("guess").orEmpty()
+        // It is made from the words that were searched for.
+        val known = desk.live.guest || desk.proven
+        val guess = if (!known) "" else desk.feeds.info("page:${page.path}").value?.optJSONObject("head")?.optString("guess").orEmpty()
         val narrowed = page.sift.picks.isNotEmpty() || page.filtering
         Blank("Nothing found", if (narrowed) "Check the spelling, try fewer words or remove a filter." else "Check the spelling, or try fewer words.", Art.STILL) {
             if (guess.isNotEmpty()) Action("Search “$guess”", tone = Tone.MAIN) { desk.open(Place.Page(searchPath(guess), guess)) }
-            else Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(page.title)) }
+            else Action("Change the search", tone = Tone.MAIN, icon = Glyph.SEARCH) { desk.open(Place.Search(if (known) page.title else "")) }
             if (narrowed) Action("Clear filters") { page.filter = "All"; if (page.sift.picks.isNotEmpty()) desk.sift(page, Sift()) }
         }
     }
@@ -321,7 +325,8 @@ private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Colum
 
 /** Why a page or its next rows did not come. The website's own page stays within reach. */
 @Composable
-internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Boolean, again: () -> Unit) {
+internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Boolean,
+                     open: (() -> Unit)? = page?.let { { desk.app.website(it.path, it.title.ifEmpty { "YouTube" }) } }, again: () -> Unit) {
     val (title, detail) = when (problem) {
         "limit" -> "YouTube asks for a short break" to "Too many requests came from here. Wait a minute and try again."
         "changed" -> "This page looks different now" to "It cannot be shown here yet. The original page still works."
@@ -330,11 +335,11 @@ internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Bool
     }
     if (!alone) return Note(title, icon = Glyph.WARN) {
         Action("Try again", tone = Tone.PLAIN, small = true, action = again)
-        if (page != null) Action("Open original page", tone = Tone.PLAIN, small = true) { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
+        if (open != null) Action("Open original page", tone = Tone.PLAIN, small = true, action = open)
     }
     Blank(title, detail, Art.PEAK) {
         Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH, action = again)
-        if (page != null) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
+        if (open != null) Action("Open original page", action = open)
     }
 }
 

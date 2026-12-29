@@ -56,7 +56,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
             Spacer(Modifier.fillMaxSize().shortTouch(desk, rest) { fast = it })
             Box(Modifier.fillMaxSize().graphicsLayer { translationY = player.pull }) {
                 if (!now.playing && !now.busy && player.shown && !waits) Box(Modifier.align(Alignment.Center).size(72.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PLAY, color = Night.ink, size = 32.dp) }
-                AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { Beside(desk) }
+                AnimatedVisibility(!player.bare, Modifier.align(Alignment.BottomCenter), fadeIn(Motion.quick()), fadeOut(Motion.quickOut())) { if (desk.following) Beside(desk) }
             }
             Passed(player, Modifier.align(Alignment.BottomCenter))
         }
@@ -189,7 +189,7 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
     Side(Glyph.SAVE, "Save", "Save") { desk.actions.save(player.id, player.title, short = true) }
-    Side(Glyph.SHARE, "Share", "Share") { desk.share(player.id, player.title) }
+    Side(Glyph.SHARE, "Share", "Share") { if (desk.following) desk.share(player.id, player.title) }
     if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
         Box(Modifier.size(38.dp).clip(Corner).background(Night.ink), Alignment.Center) {
             Icon(Glyph.MUSIC, color = Night.page, size = 20.dp)
