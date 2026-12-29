@@ -142,12 +142,13 @@ internal fun Desk.calendar(video: Video) {
         .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, start)
         .putExtra(CalendarContract.Events.TITLE, video.title.take(300).ifBlank { "YouTube" })
         .putExtra(CalendarContract.Events.DESCRIPTION, "https://www.youtube.com/watch?v=" + video.id)
-    player.yields()
-    try {
-        app.activity.startActivity(editor)
-    } catch (_: android.content.ActivityNotFoundException) {
-        app.tell("No calendar app is available", open = true)
-    } catch (_: SecurityException) {
-        app.tell("This device could not open the calendar", open = true)
+    app.leaves({ scheduledMillis(video.id, video.startsAt) == start }) {
+        try {
+            app.activity.startActivity(editor)
+        } catch (_: android.content.ActivityNotFoundException) {
+            app.tell("No calendar app is available", open = true)
+        } catch (_: SecurityException) {
+            app.tell("This device could not open the calendar", open = true)
+        }
     }
 }

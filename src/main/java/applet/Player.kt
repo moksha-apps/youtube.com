@@ -240,7 +240,7 @@ class Player(private val desk: Desk) {
     private fun named(video: String, vararg more: Pair<String, Any?>) =
         args("owner" to desk.me, "id" to video, "request" to request, "order" to order(), "until" to System.currentTimeMillis() + left, *more)
     /** [since] is the press this belongs to, when it is another try for the same one. */
-    private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; released = false; broken = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun begins(since: Long = SystemClock.elapsedRealtime()) { desk.app.stays(); turn++; pressedAt = since; runs = true; fresh = true; released = false; broken = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
     /** Nothing asks for the last start any more. What plays goes on, and what does not is left to the person. */
     private fun settled() { fresh = false; start = null; starting?.cancel() }
     private fun ends() { turn++; listed = false; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
@@ -337,11 +337,14 @@ class Player(private val desk: Desk) {
 
     /** Pauses for something that comes between. */
     internal fun yields() { if (runs) pause() }
-    /** Stops for a window of Android, which has no button for that. True once the browser confirms the silence, or the page that played is gone. */
-    internal suspend fun settle(): Boolean {
+    /**
+     * Stops for a window of Android, which has no button for that. It ends once the browser confirms the silence, or the
+     * page that played is gone. Whoever waits for this may give up. The page is still ended then, unless something starts.
+     */
+    internal suspend fun settle() {
         if (runs || preparing || starting?.isActive == true) pause()
-        if (!audio.quiet && withTimeoutOrNull(3_000) { audio.silent() } != true) drop()
-        return audio.quiet
+        val mine = turn
+        if (!audio.quiet && withTimeoutOrNull(3_000) { audio.silent() } != true) desk.scope.launch { if (turn == mine && !audio.quiet) drop() }.join()
     }
     val queue = mutableStateListOf<Video>()
     /** Videos the person has put before the open one in the queue. They have had their turn, unless the queue goes round. */

@@ -141,7 +141,9 @@ private fun TimeSettings(desk: Desk) {
     // Android's own clock is a window above all this, so it is taken away by hand.
     val clock = remember { mutableStateOf<android.app.Dialog?>(null) }
     LaunchedEffect(desk.proven) { if (!desk.proven) clock.value?.dismiss() }
-    DisposableEffect(Unit) { onDispose { clock.value?.dismiss() } }
+    // It is one that still waits to open, too.
+    val here = remember { booleanArrayOf(true) }
+    DisposableEffect(Unit) { onDispose { here[0] = false; clock.value?.dismiss() } }
     Week(prefs)
     ChoiceLine(desk, "Daily limit for Shorts", prefs.limitMinutes, SHORTS_LIMITS.let { all -> if (all.any { it.first == prefs.limitMinutes }) all else all + (prefs.limitMinutes to minutes(prefs.limitMinutes, all)) }) { prefs.limitMinutes = it }
     val resting = prefs.breakMinutes != "0"
@@ -152,17 +154,15 @@ private fun TimeSettings(desk: Desk) {
     val pattern = if (DateFormat.is24HourFormat(desk.app.activity)) "HH:mm" else "h:mm a"
     fun LocalTime?.shown() = this?.format(java.time.format.DateTimeFormatter.ofPattern(pattern)).orEmpty()
     Line(null, "Remind me when it's bedtime", if (start == null) "" else if (end == null) "From ${start.shown()}" else "${start.shown()} to ${end.shown()}", start != null) { if (start != null) prefs.bedtime = "" else { if (end == null || prefs.bedtimeEnd == "23:00") prefs.bedtimeEnd = "06:00"; prefs.bedtime = "23:00" } }
-    val scope = rememberCoroutineScope()
-    var asking by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     fun ask(from: LocalTime, set: (String) -> Unit) {
         clock.value?.dismiss()
-        asking?.cancel()
-        asking = scope.launch {
-            // Android's own window has no button that stops a video, so it waits until there is nothing to stop.
-            if (!desk.proven || !desk.app.settles() || !desk.proven) return@launch
+        val begin = prefs.bedtime
+        val finish = prefs.bedtimeEnd
+        // The clock answers for the times it was opened with.
+        desk.app.leaves({ here[0] && desk.proven && prefs.bedtime == begin && prefs.bedtimeEnd == finish }) {
             clock.value = android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
-            if (desk.proven) set(LocalTime.of(hour, minute).toString())
-        }, from.hour, from.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
+                if (desk.proven && prefs.bedtime == begin && prefs.bedtimeEnd == finish) set(LocalTime.of(hour, minute).toString())
+            }, from.hour, from.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }
         }
     }
     fun unlike(other: LocalTime?, set: (String) -> Unit) = { chosen: String ->

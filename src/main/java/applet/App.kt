@@ -365,18 +365,37 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private set
     /** Whatever may be heard now, or in a moment. Every screen has a button that stops it. */
     internal val sounding: Player? get() = desk?.player?.takeIf { it.sounding } ?: retiring
+    /** The window of Android that waits for silence. */
+    private var exiting: Job? = null
+    /** Something newer was asked for, so a window that still waits does not open any more. */
+    internal fun stays() { exiting?.cancel(); exiting = null }
     /**
-     * Makes room for a window of Android, which covers the button that stops the sound. True when nothing can be heard any
-     * more and the person is still where they asked for it, with the same proof.
+     * The only way to a window of Android, which covers the button that stops the sound. With nothing to hear [open]
+     * runs in this very call. Otherwise it waits until the browser confirms the silence, for five seconds in all, and only
+     * runs when nothing else was asked for meanwhile, the page and its proof are the same and [still] agrees.
      */
-    internal suspend fun settles(): Boolean {
-        val desk = desk ?: return false
-        val place = desk.place
-        val proof = desk.live.main.now
-        val silent = desk.player.settle() && withTimeoutOrNull(3_000) { snapshotFlow { sounding }.first { it == null }; true } == true
-        if (this.desk !== desk || desk.place !== place || desk.live.main.now != proof || checking || !foreground || desk.sheet != null) return false
-        if (!silent) tell("The video could not be stopped yet. Try again in a moment.", open = true)
-        return silent
+    internal fun leaves(still: () -> Boolean = { true }, open: () -> Unit) {
+        stays()
+        val desk = desk
+        val player = desk?.player
+        if (sounding == null && player?.audio?.quiet != false) { if (still()) open(); return }
+        val place = desk?.place
+        val proof = desk?.live?.main?.now
+        val video = player?.id
+        val shown = desk?.showing
+        fun same() = this.desk === desk && desk?.place === place && desk?.live?.main?.now == proof && player?.id == video &&
+            desk?.showing === shown && !checking && foreground && still()
+        val own = scope.launch(start = CoroutineStart.LAZY) {
+            val silent = withTimeoutOrNull(5_000) {
+                player?.settle()
+                snapshotFlow { sounding == null && player?.audio?.quiet != false }.first { it }
+            } == true
+            if (!same()) return@launch
+            if (silent) open() else tell("The video could not be stopped yet. Try again in a moment.", open = true)
+        }
+        exiting = own
+        own.invokeOnCompletion { if (exiting === own) exiting = null }
+        own.start()
     }
     /** Ends what is open while its session stays. The button that stops its sound outlives it, until the browser confirms silence or ends the page. */
     private fun retire(now: Live) {

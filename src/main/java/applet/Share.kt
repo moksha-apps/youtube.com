@@ -170,12 +170,13 @@ fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
 fun Desk.send(address: String, title: String) {
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, address).putExtra(android.content.Intent.EXTRA_SUBJECT, title)
     // Android's own windows have no button that stops a video.
-    player.yields()
-    try {
-        app.activity.startActivity(android.content.Intent.createChooser(send, "Share"))
-    } catch (_: android.content.ActivityNotFoundException) {
-        app.tell("No app is available to share this link", open = true)
-    } catch (_: SecurityException) {
-        app.tell("This phone did not allow sharing", open = true)
+    app.leaves {
+        try {
+            app.activity.startActivity(android.content.Intent.createChooser(send, "Share"))
+        } catch (_: android.content.ActivityNotFoundException) {
+            app.tell("No app is available to share this link", open = true)
+        } catch (_: SecurityException) {
+            app.tell("This phone did not allow sharing", open = true)
+        }
     }
 }

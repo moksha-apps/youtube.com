@@ -36,7 +36,7 @@ class Touch(private val app: App) {
     private var acting: Hold? = null
     private fun look() = app.desk.let { Found(it, it?.place, it?.showing, it?.live?.main?.now, it?.player?.id, it?.live?.playing?.now) }
 
-    fun began(window: Any = this, code: Int = 0) { found[Hold(window, code)] = look() }
+    fun began(window: Any = this, code: Int = 0) { app.stays(); found[Hold(window, code)] = look() }
     fun ended(window: Any = this, code: Int = 0) { found -= Hold(window, code) }
     /** The window goes or loses the keys, so the end of what is held there may never come. */
     fun left(window: Any = this) { found.keys.removeAll { it.window === window && (it.code != 0 || window !== this) } }
@@ -61,7 +61,7 @@ class Touch(private val app: App) {
 private fun held(act: () -> Unit): () -> Unit {
     val app = LocalStop.current
     val grip = LocalGrip.current
-    return { if (app == null || app.touch.holds(grip)) act() }
+    return { if (app == null || app.touch.holds(grip)) { app?.stays(); act() } }
 }
 
 @Composable
