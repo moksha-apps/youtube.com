@@ -195,10 +195,11 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
     val room = PaddingValues(bottom = px(low) + clear)
     Column(Modifier.fillMaxSize().background(paper)) {
         TopBar(desk, at)
-        Stuck(desk)
+        val late = remember(desk) { mutableStateOf(false) }
+        Stuck(desk, late)
         when (at) {
             // The bar comes first and the list a frame later. A list that was kept is there already.
-            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room) else if (at.shapes.alpha > 0f) Bones(at, false)
+            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room, late) else if (at.shapes.alpha > 0f) Bones(at, false)
             is Place.Arrange -> Veil(!desk.proven, lines = true) { ArrangeScreen(desk, at, room) }
             is Place.Search -> SearchScreen(desk, at, room)
             is Place.Settings -> SettingsScreen(desk, at, room)
@@ -212,11 +213,11 @@ private fun PageOf(desk: Desk, at: Place, low: Int) {
 private const val SLOW = 12_000L
 private const val SLOW_OFFLINE = 2_000L
 
-/** What belongs to the account is hidden while it is not proven. When that lasts, this says so and what can be done. */
+/** What belongs to the account is hidden while it is not proven. When that lasts, this says so and what can be done. [late] tells the page below. */
 @Composable
-private fun Stuck(desk: Desk) {
+private fun Stuck(desk: Desk, late: MutableState<Boolean>) {
     val app = desk.app
-    Unproven(desk, !desk.proven && app.foreground && !app.checking && !desk.live.website, { app.prove() }) { Others(app, desk.live.person) }
+    Unproven(desk, !desk.proven && app.foreground && !app.checking && !desk.live.website, { app.prove() }, late) { Others(app, desk.live.person) }
 }
 
 /** The page that plays is proven by itself, so it waits and is asked again by itself, whatever the page behind it says. */
@@ -229,17 +230,18 @@ internal fun PlayerStuck(desk: Desk) {
 }
 
 @Composable
-private fun Unproven(desk: Desk, waits: Boolean, again: () -> Unit, more: @Composable RowScope.() -> Unit = {}) {
+private fun Unproven(desk: Desk, waits: Boolean, again: () -> Unit, late: MutableState<Boolean> = remember(desk) { mutableStateOf(false) }, more: @Composable RowScope.() -> Unit = {}) {
     val offline = desk.app.reach.offline
     var tries by remember(desk) { mutableIntStateOf(0) }
-    var stuck by remember(desk) { mutableStateOf(false) }
-    LaunchedEffect(desk, waits, tries, offline) { stuck = false; if (waits) { delay(if (offline) SLOW_OFFLINE else SLOW); stuck = true } }
+    var stuck by late
+    // Once it is said it stays, also when the connection comes or goes. Only the answer or another try takes it away.
+    LaunchedEffect(desk, waits, tries, offline) { if (!waits) stuck = false else if (!stuck) { delay(if (offline) SLOW_OFFLINE else SLOW); stuck = true } }
     Notice(stuck && waits, when {
         offline -> "You're offline. What belongs to your account is hidden until the connection is back."
         desk.live.guest -> "YouTube is taking a while to answer."
         else -> "YouTube has not said whose page this is, so what belongs to your account is hidden."
     }, if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
-        Action("Try again", tone = Tone.PLAIN, small = true) { tries++; again() }
+        Action("Try again", tone = Tone.PLAIN, small = true) { stuck = false; tries++; again() }
         more()
     }
 }

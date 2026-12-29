@@ -39,7 +39,7 @@ internal const val NOTICES = "/feed/notifications"
 
 /** Any list of the website: its header, filters and rows, with paging, and a way out of every problem. */
 @Composable
-fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
+fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx.compose.runtime.State<Boolean>) {
     if (desk.live.guest && page.path in setOf(FOLLOWING, "/feed/library", "/feed/history")) return GuestPage(desk, page, room)
     val list = remember(page) { desk.feeds.list(page.path) }
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
@@ -81,7 +81,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues) {
         val early = hidden && !page.begun && plain && list.problem.isEmpty()
         val shapes = early || list.rows.isEmpty() && page.awaits(list) && plain
         Veil(hidden && !shapes && (list.known || info.value != null || page.path == "/feed/library"), grid = page.list) {
-            Rows(desk, page, list, info.value, early, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
+            Rows(desk, page, list, info.value, early, late.value && !desk.proven, if (page.isPost) PaddingValues(bottom = room.calculateBottomPadding() + 72.dp) else room)
         }
         if (page.isPost && list.known && !hidden && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
             Divider()
@@ -117,7 +117,7 @@ private fun BoxScope.FreshPill(desk: Desk, page: Place.Page, list: Listing, room
 }
 
 @Composable
-private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, early: Boolean, room: PaddingValues) {
+private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?, early: Boolean, late: Boolean, room: PaddingValues) {
     val head = info?.optJSONObject("head")
     if (head?.optString("kind") == "missingChannel") return MissingChannel(desk, page, list, room)
     val compact = page.path.startsWith("/playlist") || page.path.startsWith("/feed/history") || page.path == "/feed/library" || page.path.startsWith("/feed/playlists") || page.part.isNotEmpty() || head?.optString("kind") == "channel"
@@ -193,7 +193,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             item("signed out", whole) { Notice(signedOut != null, (if (desk.proven && desk.app.people.all.size > 1) "Google signed ${signedOut?.name?.ifEmpty { null } ?: "this account"} out." else "Google signed this account out.") + " You can still watch.", Glyph.WARN) {
                 Action("Sign in", tone = Tone.PLAIN, small = true) { signedOut?.let(desk.app::renew) }
             } }
-            item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }
+            item("offline", whole) { Notice(desk.app.reach.offline && list.known && !early, "You're offline. This is what was here last.", Glyph.OFFLINE) }
             // What was asked for at the top is missed there, however long the list is.
             if (list.problem.isNotEmpty() && rows.isNotEmpty() && list.renewing) item("not renewed", whole) { Note("This is what was here last. It didn't load again.", icon = Glyph.WARN) { Action("Try again", tone = Tone.PLAIN, small = true) { desk.retry(page) } } }
             val bare = tabs.size <= 1 && chips.size <= 1 && signedOut == null && head?.optString("kind") != "channel" && !page.path.startsWith("/results?") && page.path != FOLLOWING && page.path != "/feed/library"
@@ -226,7 +226,9 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                     } }
                 }
             }
-            if (waits) item("bones", whole) { Bones(page, compact) }
+            // Shapes promise that something comes in a moment. When that has been taken back above, the page says what it waits for.
+            if (shapes && late && page.path != "/feed/library") item("late", whole) { Box(alone, Alignment.CenterStart) { Late(desk) } }
+            else if (waits) item("bones", whole) { Bones(page, compact) }
             else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { desk.retry(page) } } }
             else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Box(alone, Alignment.CenterStart) { Nothing(desk, page, list) } }
             else if (list.more && page.filtering) item("next", whole) {
@@ -239,6 +241,11 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         }
     }
 }
+
+@Composable
+private fun Late(desk: Desk) =
+    if (desk.app.reach.offline) Blank("You're offline", "This page shows as soon as the connection is back.", Art.PEAK)
+    else Blank("Waiting for YouTube", if (desk.live.guest) "This page shows as soon as YouTube answers." else "This page shows as soon as YouTube says whose it is.", Art.PEAK)
 
 @Composable
 internal fun Bones(page: Place.Page, compact: Boolean) = if (page.path == "/feed/channels" || page.path == NOTICES) LineBones(8, page.shapes) else if (compact) RowBones(7, page.shapes) else CardBones(3, page.shapes)
