@@ -215,6 +215,9 @@ export function threadOf(commentId: string): Element | null {
   return same.length === 1 ? same[0]! : same.includes(all[at]!) ? all[at]! : null;
 }
 
+/** What one of the website's own filters asks for by its own data. Empty when it does not say. */
+const asks = (chip: HTMLElement) => markOf(source(chip.closest('ytm-chip-cloud-chip-renderer')));
+
 /** The filters of the open video in the order of its page. Null unless they are the very ones that page named. Another row of buttons with the same word is never meant. */
 function rail(id: string): HTMLElement[] | null {
   const around = partOf(id)?.closest('ytm-single-column-watch-next-results-renderer, ytm-watch');
@@ -226,8 +229,8 @@ function rail(id: string): HTMLElement[] | null {
   let row = chips[0]?.parentElement;
   while (row && !chips.every(one => row!.contains(one))) row = row.parentElement;
   if (!row || [...row.children].some(part => chips.filter(one => part.contains(one)).length > 1)) return null;
-  // Where the website's own button says what it asks for, that is what this row was told to ask for.
-  return chips.every((one, at) => { const mark = markOf(source(one.closest('ytm-chip-cloud-chip-renderer'))); return !mark || mark === beside!.marks.get(beside!.names[at]!); }) ? chips : null;
+  // Where the website's own button says what it asks for, that is what this row was told to ask for. The one that is pressed has to say it.
+  return chips.every((one, at) => { const mark = asks(one); return !mark || mark === beside!.marks.get(beside!.names[at]!); }) ? chips : null;
 }
 
 /** The names the website shows as selected. */
@@ -373,7 +376,7 @@ export const watchControls = {
       // Only what this video's own page named, in that page's own row, and only when one filter can be meant.
       const button = own.id === id && mark && own.filters.filter(one => one.text === title).length === 1 && own.names.filter(one => one === name).length === 1
         ? rail(id)?.[own.names.indexOf(name)] : null;
-      if (!mark || !button) return reject(key, 'changed');
+      if (!mark || !button || asks(button) !== mark) return reject(key, 'changed');
       own.waits = true;
       own.came = [];
       own.mark = mark;
