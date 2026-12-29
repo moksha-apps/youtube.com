@@ -107,7 +107,7 @@ private fun PlayAll(desk: Desk, page: Place.Page, head: JSONObject, videos: List
         val id = page.playbackList(head.optString("id"))
         // The page can turn into another list with the same first videos, so its name and address count too.
         fun JSONObject.named() = optString("kind") to optString("title")
-        val same = { info.value?.optJSONObject("head")?.let { it.named() == head.named() && page.playbackList(it.optString("id")) == id } == true &&
+        val same = { info.value?.optJSONObject("head")?.let { it.named() == head.named() && it.optString("id") == head.optString("id") && page.playbackList(it.optString("id")) == id } == true &&
             listed.value.map { it.key } == videos.map { it.key } && page.filtered(list.rows, System.currentTimeMillis()).keeps(videos) }
         Action(if (id.isEmpty()) "Play shown" else "Play all", Modifier.weight(1f), Tone.MAIN, icon = Glyph.PLAY) { desk.playAll(videos, id, same) }
         Action("Shuffle", Modifier.weight(1f), icon = Glyph.SHUFFLE) { desk.playAll(videos.shuffled(), "", same) }

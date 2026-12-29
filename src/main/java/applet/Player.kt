@@ -827,11 +827,12 @@ class Player(private val desk: Desk) {
         val place = desk.place
         val main = live.main.now?.turn
         val page = live.playing.now?.turn
+        val proofs = live.playing.turns
         fun window() = listOf(stage, picture, away, live.website, desk.app.foreground)
         val window = window()
         // The page that plays may prove itself for the first time meanwhile, but not once more. While it has proven nothing, the start waits until it has.
         fun proven() = live.guest || desk.proven && main != null && live.main.now?.turn == main &&
-            live.playing.now.let { if (page == null) it == null || it.owner == desk.owner else it?.turn == page }
+            live.playing.now.let { if (page != null) it?.turn == page else if (it == null) live.playing.turns == proofs else it.owner == desk.owner && it.turn == proofs + 1 }
         fun holds() = desk.app.desk === desk && !asleep && id == from && desk.place == place && window() == window && proven() && still()
         var over = false
         var said = false
@@ -862,15 +863,28 @@ class Player(private val desk: Desk) {
     fun captions(id: String) {
         desk.prefs.captions = id.isNotEmpty()
         if (id.isNotEmpty()) desk.prefs.tongue = tongue(id)
-        choices = choices.of(id)
-        tell("captions", "id" to id)
+        caption(id, "", true)
+    }
+    private var captioning: Job? = null
+    /** The video whose captions the person chose. Nothing changes those by itself. */
+    private var captioned = ""
+    /** Asks the page for these captions. What is chosen here changes once the player says that it shows them. */
+    private fun caption(track: String, into: String, said: Boolean) {
+        val video = id
+        if (said) captioned = video else if (captioned == video) return
+        captioning?.cancel()
+        captioning = desk.scope.launch {
+            val answer = desk.around.tell("captions", args("video" to video, "owner" to desk.me, "id" to track, "into" to into))
+            if (id != video) return@launch
+            if (answer?.optBoolean("done") == true) { if (choices.id == video) choices = choices.of(track, into) }
+            else if (said) desk.app.tell(if (into.isEmpty()) "YouTube did not change the captions" else "YouTube did not translate the captions", open = true)
+        }
     }
     /** For this video only, and only while captions are on. An empty [code] shows them as they were written. */
     fun translate(code: String) {
         val track = choices.takeIf { it.id == id }?.track.orEmpty()
         if (track.isEmpty() || code.isNotEmpty() && code !in choices.languages) return
-        choices = choices.of(track, code)
-        tell("captions", "id" to track, "into" to code)
+        caption(track, code, true)
     }
     /** YouTube names captions `.en`, and `a.en` when it made them itself from what is said. */
     private fun tongue(id: String) = id.substringAfter('.').substringBefore('-').lowercase()
@@ -992,7 +1006,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch {
             // YouTube also shows captions by itself, after a start without sound.
             withTimeoutOrNull(6_000) { while (choices.id != video || (if (desk.prefs.captions) choices.tracks.isEmpty() else choices.track.isEmpty())) delay(300) } ?: return@launch
-            if (id == video) tell("captions", "id" to if (desk.prefs.captions) captions.first().id else "")
+            if (id == video) caption(if (desk.prefs.captions) captions.first().id else "", "", false)
         }
     }
 

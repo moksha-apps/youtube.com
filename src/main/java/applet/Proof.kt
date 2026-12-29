@@ -28,7 +28,9 @@ class Proof(private val session: Session, private val context: String, private v
     var now by mutableStateOf<Held?>(null)
         internal set
     private val taking = Mutex()
-    private var turns = 0L
+    /** How often it was proven. It only rises, so a reader can tell the next proof from one that came and went. */
+    var turns = 0L
+        private set
     /** Rises whenever the proof ends. An answer to a question from before that says nothing about now. */
     private var ends = 0L
 
