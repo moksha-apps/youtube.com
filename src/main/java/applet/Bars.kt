@@ -19,7 +19,7 @@ import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
@@ -270,11 +270,13 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
         val press = left?.let { if (it.ran) Act.PAUSE else Act.PLAY } ?: player.control.press
         val control = player.control
         val by = if (press == Act.CANCEL) "Preparing…" else left?.by ?: player.by
-        if (frame.title > 0) Box(Modifier.fillMaxWidth().height(px(frame.title)).clipToBounds()) {
-            Column(Modifier.fillMaxWidth().wrapContentHeight(Alignment.Top, unbounded = true).onSizeChanged { desk.app.stand().titled(it.height) }.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
-                Label(title, size = held(14f), color = colors.title, weight = FontWeight.Bold)
-                Label(left?.by ?: player.by, size = held(12f), color = muted)
-            }
+        // It asks for the room that all of it takes. What a low window can't give ends in dots, and the video's own page has the rest.
+        if (frame.title > 0) Column(Modifier.fillMaxWidth().height(px(frame.title)).layout { inside, room ->
+            desk.app.stand().titled(inside.maxIntrinsicHeight(room.maxWidth))
+            inside.measure(room).let { layout(it.width, it.height) { it.place(0, 0) } }
+        }.padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 6.dp)) {
+            Label(title, Modifier.weight(1f, false), size = held(14f), color = colors.title, weight = FontWeight.Bold)
+            Label(left?.by ?: player.by, size = held(12f), color = muted, lines = 2)
         }
         Row(Modifier.fillMaxWidth().height(px(frame.mini)), verticalAlignment = Alignment.CenterVertically) {
         // The picture itself lies above this.
