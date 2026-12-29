@@ -136,8 +136,15 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         Line(null, title, value = now, chevron = true, enabled = !it.going) { desk.sheet = Sheets.Option(title, all.map { one -> one to one }, now) { next -> it[name] = if (next == all.first()) "" else next } }
     }
     if (place.post) {
+        Row(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 12.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Face(desk.face, size = 38.dp)
+            Column(Modifier.weight(1f)) {
+                Label(desk.face.title, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
+                Label("Visible to everyone", size = 13, color = muted)
+            }
+        }
         words("words", "Post", "What's on your mind?", WORDS_MAX, 12)
-        Asked(desk, it) { name, title, trail -> words(name, title, "Write a choice", CHOICE_MAX, 1, trail) }
+        Asked(desk, it, { desk.finish(place) }) { name, title, trail -> words(name, title, "Write a choice", CHOICE_MAX, 1, trail) }
     } else {
         if (place.short) words("title", "Caption", "Give the Short a caption", TITLE_MAX, 1)
         else {
@@ -147,12 +154,17 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         Spacer(Modifier.height(14.dp))
         Line(null, "Visibility", value = seenAs(it), chevron = true, enabled = !it.going) { desk.sheet = Sheets.Seen(place) }
         choice("comments", "Comments", listOf("On", "Off"))
-        if (place.short) choice("remix", "Remixing", REMIXES)
+        if (place.short) {
+            choice("remix", "Remixing", REMIXES)
+            words("related", "Related video", "A video of yours that it leads to", TITLE_MAX, 1)
+        }
         else {
+            words("playlist", "Playlist", "The playlist it goes into", TITLE_MAX, 1)
+            words("location", "Location", "Where it was filmed", TITLE_MAX, 1)
+            Spacer(Modifier.height(14.dp))
             var more by rememberSaveable { mutableStateOf(false) }
-            Line(null, "More options", if (more) "" else "Location, tags, language and license", value = if (more) "Hide" else "Show") { more = !more }
+            Line(null, "More options", if (more) "" else "Tags, language and license", value = if (more) "Hide" else "Show") { more = !more }
             Column(Modifier.fillMaxWidth().animateContentSize(Motion.quick())) { if (more) {
-                words("location", "Location", "Where it was filmed", TITLE_MAX, 1)
                 words("tags", "Tags", "Separate them with commas", TAGS_MAX, 3) { if (it["tags"].isNotBlank()) IconButton(Glyph.COPY, "Copy the tags", color = muted, size = 18.dp, room = 44.dp) { if (desk.canVisit()) desk.copy("Tags", it["tags"], "Tags copied") } }
                 words("language", "Language", "The language people speak in it", TITLE_MAX, 1)
                 Spacer(Modifier.height(14.dp))
@@ -167,7 +179,7 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
 
 /** A poll or a quiz in a post. YouTube takes every choice in a field of its own, so each can be copied by itself. */
 @Composable
-private fun Asked(desk: Desk, it: Making, field: @Composable (String, String, @Composable RowScope.() -> Unit) -> Unit) {
+private fun Asked(desk: Desk, it: Making, add: () -> Unit, field: @Composable (String, String, @Composable RowScope.() -> Unit) -> Unit) {
     val kind = it["kind"]
     val quiz = kind == "quiz"
     Spacer(Modifier.height(14.dp))
@@ -185,10 +197,11 @@ private fun Asked(desk: Desk, it: Making, field: @Composable (String, String, @C
         }
     } }
     Group("ADD TO POST") {
-        Line(Glyph.LIST, "Poll", "Up to five choices", on = kind == "poll", enabled = !it.going) { it["kind"] = if (kind == "poll") "" else "poll" }
+        Line(Glyph.PICTURE, "Image", "Opens YouTube with your text copied", enabled = !it.going) { add() }
+        Line(Glyph.POLL, "Poll", "Up to five choices", on = kind == "poll", enabled = !it.going) { it["kind"] = if (kind == "poll") "" else "poll" }
         Line(Glyph.CHECK, "Quiz", "Up to four choices, one of them right", on = quiz, enabled = !it.going) { it["kind"] = if (quiz) "" else "quiz" }
+        Line(Glyph.VIDEO, "Video", "Opens YouTube with your text copied", enabled = !it.going) { add() }
     }
-    Label("You add an image or a video on YouTube.", Modifier.padding(start = Gutter, end = Gutter, top = 14.dp), 13, muted)
 }
 
 private fun seenAs(it: Making): String = it["seen"].ifEmpty { "Private" }.let { seen -> if (seen != SCHEDULE) seen else dayOf(it["day"])?.format(DAY) ?: "Pick a date" }

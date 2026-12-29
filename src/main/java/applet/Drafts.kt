@@ -136,4 +136,4 @@ private fun put(to: JsonWriter, value: Any?) {
 }
 
 /** Every field [Making] writes. All of them are text. */
-private val FIELDS = listOf("title", "words", "children", "adults", "altered", "comments", "remix", "location", "tags", "language", "licence", "kind", "right", "choices", "seen", "day") + (1..5).map { "choice$it" }
+private val FIELDS = listOf("title", "words", "children", "adults", "altered", "comments", "remix", "related", "playlist", "location", "tags", "language", "licence", "kind", "right", "choices", "seen", "day") + (1..5).map { "choice$it" }
