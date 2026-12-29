@@ -50,6 +50,12 @@ internal fun Place.Page.filtered(rows: List<Entry>, now: Long = System.currentTi
     return if (order == ACTIVE) shown.byActivity(posted) else shown
 }
 
+/** How many of these channels [byActivity] can put first. */
+internal fun List<Entry>.ranked(posted: List<Who>): Int {
+    val names = posted.flatMapTo(HashSet()) { listOf(it.path, it.id) } - ""
+    return count { it is Channel && (it.who.path in names || it.who.id in names) }
+}
+
 /** Puts the channels of [posted] first, in that order. The others stay as YouTube listed them. */
 private fun List<Entry>.byActivity(posted: List<Who>): List<Entry> {
     val places = HashMap<String, Int>()

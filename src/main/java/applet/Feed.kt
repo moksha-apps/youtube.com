@@ -143,6 +143,15 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
             }
             if (page.path.startsWith("/results?")) item("sift", whole) { SiftChips(desk, page, shorts) }
             else if (page.hasTools && list.known && !page.finding && (list.rows.isNotEmpty() || page.path == FOLLOWING)) item("tools", whole) { CollectionTools(desk, page, info, shorts) }
+            if (page.order == ACTIVE && list.known && rows.isNotEmpty()) item("active", whole) {
+                val news = desk.feeds.list(FOLLOWING)
+                val found = remember(posted, all) { all.ranked(subscriptionAuthors(posted)) }
+                Label(when {
+                    found > 0 -> "The $found of ${all.count { it is Channel }} channels with the newest loaded videos come first. The others are in YouTube's order."
+                    news.loading || !news.known && news.problem.isEmpty() -> "Looking for new activity"
+                    else -> "New activity isn't available now. This is YouTube's order."
+                }, Modifier.padding(horizontal = Gutter, vertical = 10.dp), 13.5f, muted)
+            }
             if (page.part == "playlists") item("sort", whole) { Box(Modifier.padding(horizontal = Gutter, vertical = 6.dp)) { ListSort(desk, page) } }
             if (page.part == "search" && list.known && !list.more && !list.full && rows.isNotEmpty()) item("count", whole) { Heading(if (rows.size == 1) "1 result" else "${rows.size} results") }
             item("signed out", whole) { Notice(signedOut != null, (if (desk.proven && desk.app.people.all.size > 1) "Google signed ${signedOut?.name?.ifEmpty { null } ?: "this account"} out." else "Google signed this account out.") + " You can still watch.", Glyph.WARN) {
@@ -280,10 +289,10 @@ private fun CollectionTools(desk: Desk, page: Place.Page, info: JSONObject?, sho
 }
 
 /** YouTube's own order has no one name. It depends on what the list holds. */
-private fun Place.Page.orderName(order: String) = when { order != ORDERS[0] -> order; isList -> "Manual order"; path == "/feed/playlists" -> "Recently added"; else -> "YouTube's order" }
+private fun Place.Page.orderName(order: String) = when { order != ORDERS[0] -> order; isList -> "Manual order"; else -> "YouTube's order" }
 internal fun Place.Page.sorting(rows: List<Entry> = emptyList()): Sheets.Option {
     val orders = when { isList -> playlistOrders(rows); path == "/feed/playlists" -> ORDERS.take(2); path == "/feed/channels" -> listOf(ORDERS[0], ACTIVE) + ORDERS.drop(1); else -> ORDERS }
-    return Sheets.Option(if (isList) "Sort videos" else "Sort by", orders.map { it to orderName(it) }, order, mapOf(ACTIVE to "Channels with the latest posts first")) { order = it }
+    return Sheets.Option(if (isList) "Sort videos" else "Sort by", orders.map { it to orderName(it) }, order, mapOf(ACTIVE to "By the newest videos this phone has loaded")) { order = it }
 }
 
 /** A page with no rows says why, and what to do next. */
