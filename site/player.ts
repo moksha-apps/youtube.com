@@ -359,6 +359,33 @@ function silence(stop: boolean) {
 }
 
 /**
+ * Keeps everything but the open video silent. What plays elsewhere in the page is paused too. What plays inside the
+ * website's player is left running, because it can be an advertisement. True when it is certain that the open video is
+ * the only thing to hear: nothing else had sound, and no sign of an advertisement is there, whichever way it is shown.
+ */
+function alone(media: HTMLVideoElement) {
+  const player = site();
+  let clear = player?.classList.contains('ad-interrupting') !== true && ask(() => player?.getAdState(), -1) !== 1;
+  for (const other of document.querySelectorAll<HTMLMediaElement>('video,audio')) {
+    if (other === media) continue;
+    const inside = ask(() => player?.contains(other), false) === true;
+    if (!other.muted) {
+      if (!other.paused) clear = false;
+      other.muted = true;
+      quieted.add(other);
+    }
+    if (inside) {
+      // Two loaded pieces in one player. The open video is the one that is as long as the player says.
+      if (!other.paused || other.readyState > 0 && Math.abs(media.duration - ask(() => player?.getDuration(), 0)) > 2) clear = false;
+    } else if (!other.paused) {
+      other.pause();
+      if (other.paused) issued.set(other, (issued.get(other) ?? 0) + 1); else clear = false;
+    }
+  }
+  return clear;
+}
+
+/**
  * Whether the picture really moves on. The player also says that it plays while its first picture stands still. So two
  * looks at the same press, piece and advertisement have to show progress that no jump explains.
  */
@@ -496,9 +523,12 @@ function report(soon = true) {
   }
   if (held && ours()) {
     const media = video();
+    // What cannot be told apart has no sound, and it has to be seen moving again afterwards.
+    const clear = !!media && alone(media);
+    if (!clear) { held.sounds = ''; step = null; }
     if (now.state === 'playing') {
       came = true;
-      if (media && held.sounds !== running(media, now.ad)) {
+      if (clear && held.sounds !== running(media, now.ad)) {
         held.sounds = '';
         if (advances(held, media, now.ad)) held.sounds = running(media, now.ad);
       }
