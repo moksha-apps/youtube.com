@@ -196,8 +196,9 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
 /**
  * Encrypts files with a key of their own, which the phone's keystore keeps sealed. Only a vault that [renews] may take a
  * new key when the old one cannot be read, because everything written before is lost with it. Any other one fails then.
+ * It fails as well when its key is gone while something that it sealed is still there, which [used] knows.
  */
-class Vault(private val file: File, private val renews: Boolean = false) {
+class Vault(private val file: File, private val renews: Boolean = false, private val used: () -> Boolean = { false }) {
     private val random = SecureRandom()
     private val key: SecretKey by lazy {
         // When the keystore just does not answer, this fails and is tried again the next time.
@@ -208,6 +209,7 @@ class Vault(private val file: File, private val renews: Boolean = false) {
             if (!renews || !forGood) throw broken
             null
         }
+        check(kept != null || renews || !used()) { "The key is gone" }
         SecretKeySpec(kept ?: ByteArray(16).also { fresh ->
             random.nextBytes(fresh)
             file.parentFile?.mkdirs()
@@ -234,7 +236,16 @@ class Vault(private val file: File, private val renews: Boolean = false) {
 
     companion object {
         /** For what the applet writes down about its accounts: their names, and what they searched for. */
-        fun notes(context: Context) = Vault(File(context.noBackupFilesDir, "notes.key"))
+        fun notes(context: Context) = Vault(File(context.noBackupFilesDir, "notes.key")) { noted(context) }
+
+        /** Whether one of those notes is there. The first builds wrote the accounts down as they are, so such a list needs no key. */
+        private fun noted(context: Context): Boolean {
+            fun words(name: String) = context.getSharedPreferences(name, Context.MODE_PRIVATE).all.filterValues { it is String && it.isNotEmpty() }
+            if (words("people")["all"].let { it != null && !(it as String).startsWith("[") }) return true
+            // When the folder cannot be read, nobody can say that there is none.
+            val kept = checkNotNull(File(context.dataDir, "shared_prefs").let { if (it.exists()) it.list() else emptyArray() })
+            return kept.filter { it.startsWith("desk-") }.any { file -> words(file.substringBefore(".xml")).keys.any { it == "past" || it.startsWith("comment ") } }
+        }
         private const val MODE = "AES/GCM/NoPadding"
         private const val NAME = "pictures"
         @Synchronized private fun master(): SecretKey {
