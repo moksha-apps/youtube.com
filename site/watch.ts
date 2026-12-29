@@ -203,7 +203,8 @@ function openComments(id: string): { started: boolean } {
     // A second press closes the panel that the first one opened.
     if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
     const entries = [...document.querySelectorAll<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')];
-    const presses = entries.flatMap(entry => entry.closest<HTMLElement>('button, [role=button]') ?? only([...entry.querySelectorAll<HTMLElement>('button')]) ?? (entry.querySelector('button') ? [] : entry));
+    // A button in the entry has to name the comments itself, since the entry can also hold others.
+    const presses = entries.flatMap(entry => entry.closest<HTMLElement>('button, [role=button]') ?? (entry.querySelector('button') ? buttonsIn(entry, /\bcomments?\b/i) : entry));
     const open = only([...new Set(entries.length ? presses : buttonsIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i))]);
     open?.click();
     if (open) asked = id;
@@ -222,13 +223,14 @@ export const watchControls = {
       const before = replies(key);
       const show = () => only(buttonsIn(document, /^show transcript$/i));
       if (!show()) only(buttonsIn(part, /^(more|show more|description)$/i))?.click();
-      for (let turn = 0; turn < 20 && current() === id && !show(); turn++) await wait(100);
+      for (let turn = 0; turn < 20 && current() === id && ownerId() === owner && !show(); turn++) await wait(100);
       if (owner !== ownerId()) return reject(key, 'account');
       if (id !== current() || !partOf(id)) return;
       const button = show();
       if (!button) return reject(key, 'changed');
       button.click();
-      for (let turn = 0; turn < 80 && current() === id && replies(key) === before; turn++) await wait(100);
+      for (let turn = 0; turn < 80 && current() === id && ownerId() === owner && replies(key) === before; turn++) await wait(100);
+      if (ownerId() !== owner) return reject(key, 'account');
       if (current() === id && replies(key) === before) reject(key, 'failed');
     });
   },

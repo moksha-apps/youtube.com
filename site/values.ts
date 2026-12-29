@@ -113,9 +113,9 @@ export const listIn = (address: string | null | undefined) => { try { return new
 
 export const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
 
-/** The one button that can be meant, or null when there are none or several. A button around another one counts as the same. */
+/** The one button in sight that can be meant, or null when there are none or several. One that nobody can see is never meant. A button around another one counts as the same. */
 export function only(found: HTMLElement[]): HTMLElement | null {
-  const inner = found.filter(one => !found.some(other => other !== one && one.contains(other)));
-  const shown = inner.length > 1 ? inner.filter(shownAt) : inner;
+  const seen = found.filter(shownAt);
+  const shown = seen.filter(one => !seen.some(other => other !== one && one.contains(other)));
   return shown.length === 1 ? shown[0]! : null;
 }

@@ -89,6 +89,7 @@ async function more(key: string, path: string) {
     if (document.querySelector('ytm-continuation-item-renderer, .spinner')) {
       end.scrollTop = Math.max(0, end.scrollHeight - innerHeight * 2.5);
       await wait(60);
+      if (here() !== path || ownerId() !== owner) continue;
       end.scrollTop = end.scrollHeight;
     }
     for (let turn = 0; turn < 12 && replies(key) <= before; turn++) await wait(100);
@@ -115,6 +116,7 @@ async function chip(key: string, path: string, { text }: Json) {
   replaced.add(key);
   found.click();
   while (replies(key) <= before && Date.now() < until) await wait(100);
+  if (ownerId() !== owner) { replaced.delete(key); return reject(key, 'account'); }
   if (replies(key) <= before) { replaced.delete(key); return reject(key, 'failed'); }
   filters.set(key, text);
   const known = facts.get(key);
@@ -182,7 +184,8 @@ export const lists = {
   },
   /** Types into the website's own search field, which then asks for suggestions itself. */
   suggest: ({ text }: { text: string }) => {
-    const field = document.querySelector<HTMLInputElement>('input[name=search_query]');
+    const fields = [...document.querySelectorAll<HTMLInputElement>('input[name=search_query]')];
+    const field = fields.length === 1 ? fields[0]! : only(fields) as HTMLInputElement | null;
     if (!field) return { started: false };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(text).slice(0, 200));
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));

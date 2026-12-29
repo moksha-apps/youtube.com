@@ -1,13 +1,14 @@
 import type { Control, PageRuntime } from '@moksha/page';
 import { go } from './browse.ts';
 import { playerResponseNow } from './fresh.ts';
-import { ownerId } from './identity.ts';
+import { account, ownerId } from './identity.ts';
 import { timestamp } from './publication.ts';
 import { info } from './store.ts';
 import { isVideo, listIn, only, shownAt, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
 const WANTED = 'moksha-wanted';
+const STILL = 'moksha-still';
 const PART = 'moksha-part';
 const STYLE = 'moksha-player';
 const STATES: Record<number, string> = { [-1]: 'idle', 0: 'ended', 1: 'playing', 2: 'paused', 3: 'buffering', 5: 'ready' };
@@ -121,7 +122,7 @@ let last = '';
 let lastAt = 0;
 let choices = '';
 /** The video a person asked for. The website may need a moment to start it. Without an `id` any Short will do, and the website picks it. */
-let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number } | null = null;
+let wanted: { id: string; path: string; until: number; from: number; movedAt: number; moves: number; /** Whose page it was asked for on. */ owner: string | null } | null = null;
 
 /** An offline player or a missed start alone cannot establish the end of a broadcast. */
 export function broadcast(id: string, response: Json, now = Date.now()) {
@@ -214,6 +215,8 @@ let closing: ReturnType<typeof setTimeout> | undefined;
 
 function quiet(on: boolean) {
   still = on;
+  // A document that is still on its way must not start what was paused meanwhile.
+  try { if (on) sessionStorage.setItem(STILL, '1'); else sessionStorage.removeItem(STILL); } catch { /* The app pauses it again. */ }
   pressed = false;
   clearTimeout(closing);
   closing = undefined;
@@ -251,13 +254,15 @@ function persist() {
  * is cancelled. In another language the button is not found, and the app decides about the video once the website has moved.
  */
 function hold() {
-  if (dressed) [...document.querySelectorAll<HTMLElement>('player-endscreen button')].find(one => /^cancel$/i.test((one.textContent ?? '').trim()))?.click();
+  if (dressed) only([...document.querySelectorAll<HTMLElement>('player-endscreen button')].filter(one => /^cancel$/i.test((one.textContent ?? '').trim())))?.click();
 }
 
 function report(soon = true) {
   if (!isPlayer()) return;
   dress();
   hold();
+  // Somebody else's page starts nothing that was asked for before.
+  if (wanted?.owner && account() && account() !== wanted.owner) { want(null); quiet(true); }
   if (wanted && !wanted.id && arrived && isShort() && current()) want({ ...wanted, id: current()!, path: `/shorts/${current()}` });
   persist();
   const now = snapshot();
@@ -336,6 +341,7 @@ export function startPlayer(page: PageRuntime) {
   if (!isPlayer()) return;
   try {
     part = Number(sessionStorage.getItem(PART)) || 0;
+    still = sessionStorage.getItem(STILL) === '1';
     const before = JSON.parse(sessionStorage.getItem(WANTED) ?? 'null');
     if (before && before.until > Date.now()) { wanted = before; arrived = true; }
   } catch { /* A new page of the player starts without a video. */ }
@@ -358,14 +364,17 @@ const withPlayer = (work: (player: Json, args: any) => void): Control => args =>
   return done;
 };
 
+/** Counts the choices of captions, so that a later one ends the wait of the one before. */
+let captioned = 0;
+
 const press = (label: string) => {
   want(null);
-  const button = () => document.querySelector<HTMLButtonElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`);
+  const button = () => only([...document.querySelectorAll<HTMLElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`)]) as HTMLButtonElement | null;
   // The website names these buttons in its own language. Which is which is not guessed.
   if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
   if (button()!.disabled) return { done: false };
-  const id = current(), owner = ownerId();
+  const id = current(), owner = ownerId(), player = site();
   // While the comments are open, the website closes them instead of moving on.
   const open = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].filter(shownAt);
   const shut = only(open);
@@ -374,7 +383,7 @@ const press = (label: string) => {
   quiet(false);
   shut?.click();
   // Only from the same Short and for the same person. Anything else has moved on by itself.
-  if (shut) closing = setTimeout(() => { if (isShort() && current() === id && ownerId() === owner) button()?.click(); }, 400);
+  if (shut) closing = setTimeout(() => { if (isShort() && current() === id && ownerId() === owner && site() === player) button()?.click(); }, 400);
   else button()?.click();
   return { done: true };
 };
@@ -446,7 +455,7 @@ export const playerControls = {
     leaving = false;
     const changedList = current() === id && listIn(location.href) !== listIn(path);
     const failed = changedList || opened(path, id ?? '') && (again === true || snapshot().state === 'failed');
-    want({ id: id ?? '', path: to.pathname + to.search, movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
+    want({ id: id ?? '', path: to.pathname + to.search, owner: account(), movedAt: Date.now(), moves: 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     leaving = failed;
     if (failed || !opened(path, id ?? '')) move();
     report();
@@ -465,11 +474,13 @@ export const playerControls = {
   /** An empty name lets YouTube choose again. */
   quality: withPlayer((player, { to }) => player.setPlaybackQualityRange(to || 'auto', to || 'auto')),
   captions: withPlayer((player, { id }) => {
-    const video = current();
+    const video = current(), owner = ownerId();
+    const mine = ++captioned;
     if (id) player.loadModule('captions');
     // The website's caption part needs a moment to load, and has its own list.
     const set = (left: number) => {
-      if (current() !== video) return;
+      // Only for the same person, video and player, and only the last choice.
+      if (mine !== captioned || current() !== video || ownerId() !== owner || site() !== player) return;
       const found = id && (ask(() => player.getOption('captions', 'tracklist', { includeAsr: true }), []) as Json[]).find(one => one.vss_id === id);
       if (found || !id) player.setOption('captions', 'track', found || {});
       else if (left) setTimeout(set, 250, left - 1);
