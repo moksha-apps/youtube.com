@@ -76,6 +76,9 @@ private const val PAUSED = "The video is paused"
 private const val STOPPED = "Stopped before it started"
 private const val MUTE = "This phone's browser did not confirm that it can silence a video. An update of Android System WebView may help"
 internal const val CALL = "You're in a call, so the video waits"
+private const val SOUND = "This phone's browser did not turn the sound on. Press Play to try again"
+/** How old a word of the page may be to give it sound, in milliseconds. */
+private const val NEWS = 3_000
 private const val ROLE = "moksha=player"
 /** How often one start is asked for, each time under a new proof. */
 private const val TIMES = 4
@@ -164,7 +167,7 @@ class Player(private val desk: Desk) {
             visit = desk.scope.launch { while (true) { if (!asleep) desk.around.tell("visit", args("on" to true, "owner" to desk.me)); delay(1_000) } }
             return
         }
-        aloud(false)
+        aloud(null)
         tell("visit", "on" to false, "order" to order())
         if (stage == Stage.HIDDEN) return
         pause()
@@ -175,33 +178,37 @@ class Player(private val desk: Desk) {
     private var turn by mutableIntStateOf(0)
     /** Whether the person wants something to play. Only [begins] says yes. What still starts without it is paused again. */
     private var runs by mutableStateOf(false)
-    /** Where the picture was when the page first said that it plays: for which press, document, proof and piece. */
-    private class Sample(val of: List<Any?>, val clock: Double, val sent: Long)
+    /** What one word of the page is about: the press, the document, the video and the piece of it that runs, and the proof whose it is. */
+    private data class Piece(val turn: Int, val document: String, val request: String, val away: Boolean, val id: String, val media: String, val ad: Boolean, val proof: Any?)
+    /** Where the picture was when the page first said that it plays this piece. */
+    private class Sample(val of: Piece, val clock: Double, val sent: Long)
     private var sample: Sample? = null
-    /** The press and the document whose picture is known to move on. Before that nothing counts as playing and nothing has sound. */
-    private var sure: List<Any?>? = null
+    /** The piece whose picture is known to move on. Before that nothing counts as playing and nothing has sound. */
+    private var sure: Piece? = null
+    /** The piece that may have sound, as the page said last, and when it said so. */
+    private var voice: Piece? = null
+    private var voiceAt = 0L
     /** Whether two words of the page about the same thing show that its picture moves on, and by no more than the time between them. */
-    private fun advances(word: JSONObject, document: String): Boolean {
-        val press = listOf(turn, document, word.optString("request"), away)
-        if (sure == press && !(away && now.state == "paused")) return true
+    private fun advances(word: JSONObject, of: Piece): Boolean {
+        if (sure == of && !(away && now.state == "paused")) return true
         sure = null
         val clock = word.optDouble("clock")
         if (now.state != "playing" || clock.isNaN() || !word.has("media") || !ready) { if (now.state != "buffering") sample = null; return false }
-        val next = Sample(press + listOf(now.id, word.optString("media"), now.ad, proof), clock, word.optLong("sentAt"))
+        val next = Sample(of, clock, word.optLong("sentAt"))
         val before = sample
         val went = next.clock - (before?.clock ?: 0.0)
         val took = (next.sent - (before?.sent ?: 0L)) / 1000.0
         if (before == null || before.of != next.of || took < 0 || went < 0 || went > took * now.rate.coerceAtLeast(1.0) + .5) { sample = next; return false }
         if (went < .04 || !word.optBoolean("heard")) return false
-        sure = press
+        sure = of
         return true
     }
     /** What was asked to start has not run for a moment yet, so the page may still be working on it. */
     private var fresh by mutableStateOf(false)
-    /** The page has shown the first picture of what this press asked for. */
-    private var moving by mutableStateOf(false)
-    /** From the press until that first picture. */
-    val preparing by derivedStateOf { runs && fresh && !moving }
+    /** The browser has confirmed the sound of what this press asked for. A picture that moves is not enough. */
+    private var released by mutableStateOf(false)
+    /** From the press until that. All of it has the time of the one press, whatever else happens on the way. */
+    val preparing by derivedStateOf { runs && !released }
     private var landed = 0L
     /** YouTube's ad has played for the person, so from then on it is theirs to pause and to play, until it is over. */
     private var given by mutableStateOf(false)
@@ -226,10 +233,10 @@ class Player(private val desk: Desk) {
     private fun named(video: String, vararg more: Pair<String, Any?>) =
         args("owner" to desk.me, "id" to video, "request" to request, "order" to order(), "until" to System.currentTimeMillis() + left, *more)
     /** [since] is the press this belongs to, when it is another try for the same one. */
-    private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; moving = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(false); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun begins(since: Long = SystemClock.elapsedRealtime()) { turn++; pressedAt = since; runs = true; fresh = true; released = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
     /** Nothing asks for the last start any more. What plays goes on, and what does not is left to the person. */
     private fun settled() { fresh = false; start = null; starting?.cancel() }
-    private fun ends() { turn++; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(false); counting?.cancel(); countdown = null; proposed = null }
+    private fun ends() { turn++; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
     /** The page has ended the press, by a pause or because its time was up. Nothing but the person's next Play goes on. */
     private fun rests() {
         ends()
@@ -246,7 +253,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch {
             delay(3_000)
             if (turn != mine || !fresh) return@launch
-            if (moving && now.playing && now.request == request) settled() else { ends(); hush() }
+            if (released && now.playing && now.request == request) settled() else { ends(); hush() }
         }
     }
 
@@ -261,24 +268,37 @@ class Player(private val desk: Desk) {
         if (on) sealed = done
         return done
     }
+    /** Whether [of] may have sound at this very moment: everything about it is as it was, and the page said so just now. */
+    private fun lasts(of: Piece?) = of != null && voice == of && of.turn == turn && of.proof != null && of.proof == proof && of.away == away && !asleep && (runs || away) &&
+        desk.app.foreground && SystemClock.elapsedRealtime() - voiceAt < NEWS && (released || away || left > 0)
     /**
      * The browser itself keeps the page that plays silent, except while the page says that it plays what the live press
-     * was for. So a page that does not answer any more has no sound either.
+     * was for. So a page that does not answer any more has no sound either. [of] is what the sound is for. It is compared
+     * once more right before the browser is told, and again when it has answered. A browser that does not say yes ends the start.
      */
-    private fun aloud(on: Boolean) {
+    private fun aloud(of: Piece?) {
+        voice = of
+        val on = of != null
         if (voiced == on) return
         voiced = on
-        val mine = turn
-        val first = preparing
         live.scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val failed = voicing.withLock {
+            var refused = false
+            val unsure = voicing.withLock {
                 if (voiced != on) return@launch
-                // The browser may have been busy with the last request, and meanwhile the press can be over.
-                if (on && (turn != mine || asleep || !runs && !away || first && !away && left <= 0)) { voiced = null; return@withLock false }
-                // The next word of the page tries again for sound.
-                !mute(!on) && voiced == on && run { voiced = null; !on }
+                if (!on) return@withLock !mute(true) && voiced == false && run { voiced = null; true }
+                val meant = voice
+                // The browser may have been busy with the last request. The next word of the page tries again.
+                if (!lasts(meant)) { voiced = null; return@withLock false }
+                val done = mute(false)
+                if (done && lasts(meant)) { released = true; return@withLock false }
+                refused = !done && meant?.turn == turn
+                // It may have sound by now although nothing asks for it any more.
+                val shut = mute(true)
+                if (voiced != false) voiced = if (shut) false else null
+                !shut
             }
-            if (failed) seal()
+            if (refused) halt(SOUND)
+            if (unsure) seal()
         }
         if (on && listening?.isActive != true) listening = desk.scope.launch { listen() }
     }
@@ -316,7 +336,7 @@ class Player(private val desk: Desk) {
             delay(500)
             // What still loads says nothing for a while, and has a time of its own.
             if (attested != last || preparing) { last = attested; missed = 0; continue }
-            if (++missed >= HUSHED && voiced == true) aloud(false)
+            if (++missed >= HUSHED && voiced == true) aloud(null)
             if (missed < HUNG || away) continue
             return halt(FAR)
         }
@@ -732,7 +752,7 @@ class Player(private val desk: Desk) {
                     if (said) { under = proof; wait = 0 } else wait = agreed + times * 1_000L
                 } else if (shown && now.request == request) {
                     if (now.playing) { start?.let { desk.scope.launch { pursue(it) } }; return@launch }
-                    if (now.state == "ended") return@launch settled()
+                    if (now.state == "ended") return@launch ends()
                     if (now.state == "failed") return@launch halt("")
                     // It is there and does not play. That can be YouTube's own wish, and the person has a button.
                     if (clock - agreed > 8_000 && !now.busy) return@launch halt("")
@@ -764,7 +784,7 @@ class Player(private val desk: Desk) {
                 if (said) one.agreed = true else delay(one.times * 1_000L)
             } else delay(200)
             if (turn == one.turn && start === one && left <= 0)
-                return if (moving && now.playing && now.id == id) settled() else halt(if (now.busy || now.playing) LATE else "")
+                return if (released && now.playing && now.id == id) settled() else halt(if (now.busy || now.playing) LATE else "")
         }
     }
 
@@ -868,8 +888,8 @@ class Player(private val desk: Desk) {
      * answer soon is replaced by one without a video. With [waits] the same press is asked for again under a new proof.
      */
     private fun hush(waits: Boolean = false) {
-        aloud(false)
-        moving = false
+        aloud(null)
+        released = false
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         pausing?.cancel()
         if (!mountedState) return
@@ -1109,7 +1129,7 @@ class Player(private val desk: Desk) {
         heardAt = SystemClock.elapsedRealtime()
         val named = it.optString("request")
         // Until the page has taken the new press it speaks about what was there before, also about its end.
-        if (fresh && !away && named != request) return aloud(false)
+        if (fresh && !away && named != request) return aloud(null)
         if (runs && !away && named != request) {
             // Another press than the one that plays is not what is open. It changes nothing.
             if (named.isNotEmpty()) return
@@ -1124,11 +1144,13 @@ class Player(private val desk: Desk) {
             // How old the news is, by the clock both sides share.
             SystemClock.elapsedRealtime() - (System.currentTimeMillis() - it.optLong("sentAt", System.currentTimeMillis())).coerceIn(0, 3_000), it.optBoolean("short"),
             it.optJSONObject("broadcast")?.broadcast(), it.optString("request"), it.optString("strayed"), it.optBoolean("quiet"))
-        val moves = advances(it, document)
-        val sounds = now.playing && moves && it.optBoolean("heard") && !asleep && (away && now.request.isEmpty() || runs && now.id == id && now.request == request && (ready || !fresh))
+        val piece = Piece(turn, document, now.request, away, now.id, it.optString("media"), now.ad, proof)
+        val moves = advances(it, piece)
+        val sounds = now.playing && moves && it.optBoolean("heard") && !asleep && ready && attested == heardAt && (away && now.request.isEmpty() || runs && now.id == id && now.request == request)
         // The time of the press counts up to the moment something is really heard.
         if (now.playing && preparing && !away && left <= 0) return halt(LATE)
-        aloud(sounds)
+        voiceAt = heardAt - (System.currentTimeMillis() - it.optLong("sentAt")).coerceAtLeast(0)
+        aloud(piece.takeIf { sounds })
         // The website moves to another Short by itself. While a start waits, only the page that agreed to it can say where it led.
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true && (!fresh || now.request == request)) {
             id = now.id; path = "/shorts/$id"; seed = null
@@ -1140,7 +1162,6 @@ class Player(private val desk: Desk) {
         }
         val ours = now.id == id && id.isNotEmpty() && now.request == request
         // The moment an ad plays for the person, nothing may start it again behind their back.
-        if (now.playing && moves && ours && (ready || !fresh)) moving = true
         given = now.ad && now.id == id && (given || if (fresh) now.playing && moves && ready && ours else true)
         if (given) settled()
         if (runs && ours && it.optBoolean("rested")) rests()
@@ -1179,7 +1200,7 @@ class Player(private val desk: Desk) {
         // A playlist in a new order goes on in that order. The website only knows its own.
         val spent = shuffled.isNotEmpty() && shuffled == playlistId(path)
         // Only what has really played for this press goes on by itself.
-        val goes = runs && moving && !asleep && !picture && over != id && desk.following
+        val goes = runs && released && !asleep && !picture && over != id && desk.following
         if (goes && queue.isNotEmpty() || goes && spent && desk.prefs.autoplay && next() != null) {
             if (asks) { ends(); problem = OVER }
             return advance()
@@ -1219,7 +1240,8 @@ class Player(private val desk: Desk) {
 
     private fun ended() {
         // This can be news from before the video was paused, or from before the app went out of sight. What never played has no end either.
-        if (asleep || !runs || !moving) return
+        if (asleep || !runs) return
+        if (!released) return ends()
         if (picture) { over = id; return ends() }
         if (sleep == -1L || sleep == -2L && last) { sleep = 0; sleepFor = 0; over = id; return ends() }
         if (stage == Stage.SHORTS) return
@@ -1241,7 +1263,7 @@ class Player(private val desk: Desk) {
             // Whose list this is and what comes next have to stay the same all the way.
             val watch = launch { snapshotFlow { counts && next().same(next) }.first { !it }; count() }
             for (left in COUNT downTo 1) { countdown = left; delay(1_000) }
-            if (id != from || asleep || !runs || !moving || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
+            if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
             if (!next().same(next)) return@launch count()
             watch.cancel()
             countdown = null
@@ -1292,6 +1314,24 @@ class Player(private val desk: Desk) {
                 if (turn == mine && fresh) halt()
             }
         }
+    }
+
+    init {
+        // Whatever plays is silent the moment nobody is proven, and what the page says under the next proof counts from its beginning.
+        // After a while without one the video waits for the next Play.
+        desk.scope.launch { snapshotFlow { proof }.collectLatest { held ->
+            aloud(null)
+            if (held != null || !runs || !released) return@collectLatest
+            val mine = turn
+            delay(10_000)
+            if (turn == mine && runs && stage != Stage.HIDDEN && !away) halt()
+        } }
+        // The time of a press is over although the page says nothing, or shows something else all along.
+        desk.scope.launch { snapshotFlow { if (preparing && !away) turn else -1 }.collectLatest { mine ->
+            if (mine < 0) return@collectLatest
+            delay(left.coerceAtLeast(0) + 100)
+            if (turn == mine && preparing && !away) halt(if (id.isEmpty()) "none" else if (now.id == id && now.state == "failed") "" else LATE)
+        } }
     }
 
     // Count only active viewing. Playback samples also arrive during ads, buffering and background pauses.
@@ -1467,7 +1507,7 @@ class Player(private val desk: Desk) {
     }
 
     /** The app is not on the screen any more. */
-    fun stopped() { desk.prefs.saveTime(); asleep = true; aloud(false); pause() }
+    fun stopped() { desk.prefs.saveTime(); asleep = true; aloud(null); pause() }
     fun woken() { asleep = false }
 
     /** True when Back was for the player. */
