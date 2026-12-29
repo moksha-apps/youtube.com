@@ -363,7 +363,7 @@ const press = (label: string) => {
   // The website names these buttons in its own language. Which is which is not guessed.
   if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
-  if (!button() || button()!.disabled) return { done: false };
+  if (button()!.disabled) return { done: false };
   quiet(false);
   // While the comments are open, the website closes them instead of moving on.
   const shut = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].find(one => one.getBoundingClientRect().width > 0);
