@@ -117,8 +117,8 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
 
     /** One visible preview at a time. Never put the animation into the thumbnail cache. */
     @androidx.annotation.RequiresApi(28)
-    suspend fun preview(url: String): android.graphics.drawable.AnimatedImageDrawable? = withContext(Dispatchers.IO) {
-        val bytes = fetching.withPermit { fetch(url) } ?: return@withContext null
+    suspend fun preview(url: String, may: () -> Boolean): android.graphics.drawable.AnimatedImageDrawable? = withContext(Dispatchers.IO) {
+        val bytes = fetching.withPermit { fetch(url, may) } ?: return@withContext null
         ensureActive()
         decoding.withPermit {
             runCatching {
@@ -130,10 +130,13 @@ class Images(cache: File, owner: String, scope: CoroutineScope, private val memo
         }
     }
 
-    private suspend fun fetch(url: String): ByteArray? {
+    /** [may] is asked before each try. */
+    private suspend fun fetch(url: String, may: () -> Boolean = { true }): ByteArray? {
         val uri = Uri.parse(url)
         if (uri.scheme != "https" || uri.userInfo != null || uri.host !in SERVERS) return null
         repeat(2) { attempt ->
+            currentCoroutineContext().ensureActive()
+            if (!may()) return null
             try {
                 val connection = URL(url).openConnection() as HttpURLConnection
                 connection.connectTimeout = 8_000
@@ -203,9 +206,16 @@ class Vault(private val file: File) {
             random.nextBytes(fresh)
             file.parentFile?.mkdirs()
             val lock = Cipher.getInstance(MODE).apply { init(Cipher.ENCRYPT_MODE, master()) }
-            // What the old key locked is still there, so the old key is too.
-            if (file.length() > 0) File(file.path + ".old").let { old -> if (!old.exists()) file.copyTo(old) }
-            file.writeBytes(lock.iv + lock.doFinal(fresh))
+            // What an old key locked is still there, so every old key is too. Without its copy nothing takes its place.
+            if (file.length() > 0) {
+                val old = file.readBytes()
+                val copy = generateSequence(0) { it + 1 }.map { File(file.path + ".old" + if (it == 0) "" else "$it") }.first { !it.exists() || it.readBytes().contentEquals(old) }
+                if (!copy.exists()) file.copyTo(copy)
+                check(copy.readBytes().contentEquals(old))
+            }
+            val part = File(file.path + ".part")
+            part.writeBytes(lock.iv + lock.doFinal(fresh))
+            check(part.renameTo(file))
         }, "AES")
     }
 

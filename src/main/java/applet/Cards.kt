@@ -57,14 +57,23 @@ internal fun Modifier.pressing(label: String, hold: () -> Unit, tap: () -> Unit)
 internal fun allowPreview(mode: String, unmeteredWifi: Boolean, dataSaver: Boolean, reducedMotion: Boolean): Boolean =
     !reducedMotion && !dataSaver && (mode == "Always" || mode == "Wi-Fi only" && unmeteredWifi)
 
+/** Whether Home is in front and may move its pictures. */
+private fun Desk.previews() = (place as? Place.Page)?.path == "/" && player.stage == Stage.HIDDEN && sheet == null && app.foreground && !live.website &&
+    proven && !live.person.privateViewing && prefs.previews != "Off" && !still
+
+/** The same with the network of this moment. It is asked before every request, since all of it can change while one waits. */
+internal fun Desk.mayPreview(): Boolean {
+    val manager = app.activity.getSystemService(android.net.ConnectivityManager::class.java)
+    val network = manager?.getNetworkCapabilities(manager.activeNetwork)
+    val wifi = network?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
+        network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
+    return previews() && allowPreview(prefs.previews, wifi, prefs.dataSaver && prefs.saverPreviews && !wifi, still)
+}
+
 @Composable
 private fun centered(desk: Desk, video: Video): Boolean {
     val page = desk.place as? Place.Page ?: return false
-    if (page.path != "/" || LocalFrom.current?.path != "/" || desk.player.stage != Stage.HIDDEN ||
-        desk.sheet != null || !desk.app.foreground || desk.live.website || desk.app.checking ||
-        desk.live.person.privateViewing || desk.prefs.previews == "Off" || desk.still) return false
-    val held by desk.live.main.held.collectAsState()
-    if (held?.owner != desk.owner) return false
+    if (LocalFrom.current?.path != "/" || !desk.previews()) return false
     val centered by remember(page, video.key) { derivedStateOf {
         val info = page.list.layoutInfo
         val middle = (info.viewportStartOffset + info.viewportEndOffset) / 2
@@ -77,21 +86,17 @@ private fun centered(desk: Desk, video: Video): Boolean {
     var ready by remember(video.key, mode) { mutableStateOf(false) }
     LaunchedEffect(video.key, mode) {
         kotlinx.coroutines.delay(1_000)
-        val manager = desk.app.activity.getSystemService(android.net.ConnectivityManager::class.java)
-        val network = manager?.getNetworkCapabilities(manager.activeNetwork)
-        val wifi = network?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true &&
-            network.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_NOT_METERED)
-        ready = allowPreview(mode, wifi, desk.prefs.dataSaver && desk.prefs.saverPreviews && !wifi, desk.still)
+        ready = desk.mayPreview()
     }
     return ready
 }
 
 @androidx.annotation.RequiresApi(28)
 @Composable
-private fun AnimatedPreview(url: String, modifier: Modifier) {
+private fun AnimatedPreview(url: String, modifier: Modifier, may: () -> Boolean) {
     val images = LocalImages.current ?: return
     var image by remember(url, images) { mutableStateOf<android.graphics.drawable.AnimatedImageDrawable?>(null) }
-    LaunchedEffect(url, images) { image = images.preview(url) }
+    LaunchedEffect(url, images) { image = images.preview(url, may) }
     val animated = image ?: return
     key(animated) {
         androidx.compose.ui.viewinterop.AndroidView(factory = { context ->
@@ -110,9 +115,9 @@ private fun AnimatedPreview(url: String, modifier: Modifier) {
 
 /** The picture of a video with its length and how much was watched. */
 @Composable
-fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: Boolean = false, spot: Spotting? = null) = Box((if (spot == null) modifier else modifier.then(spot.on(width))).aspectRatio(16f / 9f)) {
+fun Thumb(video: Video, modifier: Modifier, corner: Shape = Corner, width: Int = 480, preview: (() -> Boolean)? = null, spot: Spotting? = null) = Box((if (spot == null) modifier else modifier.then(spot.on(width))).aspectRatio(16f / 9f)) {
     Picture(video.image, width, Modifier.fillMaxSize(), corner)
-    if (preview && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner))
+    if (preview != null && android.os.Build.VERSION.SDK_INT >= 28) AnimatedPreview(video.preview, Modifier.fillMaxSize().clip(corner), preview)
     val badge = when { video.live -> "LIVE"; video.upcoming -> "UPCOMING"; else -> video.length }
     if (badge.isNotEmpty()) Badge(badge, Modifier.align(Alignment.BottomEnd).padding(6.dp))
     if (video.seen > 0 && LocalProven.current) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color(0x99FFFFFF))) { Spacer(Modifier.fillMaxHeight().fillMaxWidth(video.seen / 100f).background(colors.error)) }
@@ -137,7 +142,7 @@ fun VideoCard(desk: Desk, video: Video) {
     Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = 16.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
             !video.upcoming && !video.unavailable && centered(desk, video)
-        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = preview, spot = spot)
+        Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = if (preview) desk::mayPreview else null, spot = spot)
         Row(Modifier.padding(start = Gutter, top = 12.dp)) {
             Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
