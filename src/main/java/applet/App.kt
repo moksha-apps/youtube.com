@@ -90,8 +90,22 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
      * in. They only say later which files a removal has to erase.
      */
     private val traces = activity.getSharedPreferences("traces", Context.MODE_PRIVATE)
-    private fun traced(handle: String): Set<String>? = try { traces.getStringSet(handle, null).orEmpty() } catch (_: ClassCastException) { null }
-    private fun trace(handle: String, owner: String) { traced(handle)?.let { if (owner !in it) traces.edit().putStringSet(handle, it + owner).commit() } }
+    private fun marks(name: String): Set<String>? = try { traces.getStringSet(name, null).orEmpty() } catch (_: ClassCastException) { null }
+    /** Something else in the place of the list is left as it is, and new channels are written down beside it. */
+    private fun place(handle: String) = if (marks(handle) == null) "$handle again" else handle
+    private fun traced(handle: String): Set<String> = marks(handle).orEmpty() + marks("$handle again").orEmpty()
+    /** Lists the phone did not take when they were written last. It shows them as written all the same, so they are written again. */
+    private val doubted = HashSet<String>()
+    /** The same for the list beside the accounts. */
+    private val unsaved = HashSet<String>()
+    /** True once the disk has it. Only then may anything be kept for that channel, because a removal could not find it otherwise. */
+    private fun trace(handle: String, owner: String): Boolean {
+        if (handle !in doubted && owner in traced(handle)) return true
+        val name = place(handle)
+        return traces.edit().putStringSet(name, (marks(name) ?: return false) + owner).commit().also { if (it) doubted -= handle else doubted += handle }
+    }
+    /** Whether every channel that was ever used in this account is written down. Earlier builds did not always do that. */
+    fun counted(person: Person) = marks(person.handle) != null && try { traces.getBoolean(COUNTED + person.handle, false) } catch (_: ClassCastException) { false }
     val reach = Reach(activity)
     private val look = mutableStateOf(Theme.named(store.getString("theme", null)))
     var theme: Theme
@@ -237,6 +251,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         removed += person.handle
         if (before?.handle == person.handle) before = people.chosen
         val pictures = listOfNotNull(desk?.images, albums.remove(person.handle))
+        val counted = counted(person)
         choose("Removing the account")
         scope.launch {
             val closed = withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
@@ -245,12 +260,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             val erased = erase(person.handle) && closed
             val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
             // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
-            val forgotten = gone && traces.edit().remove(person.handle).commit() && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
+            val forgotten = gone && traces.edit().remove(person.handle).remove("${person.handle} again").remove(COUNTED + person.handle).commit() && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
             val text = when {
-                gone && !forgotten -> "The account and its saved data are gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
-                gone -> "The account is gone from this phone"
+                gone && !forgotten -> "The account is gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
+                gone && !counted -> "The account is gone from this phone. An older version did not write down every channel, so drafts and settings of a channel you used only then may still be here. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
+                gone -> "The account is gone from this phone, with everything this applet kept for it"
                 erased -> "Its lists, drafts and settings are erased. Its browser sign-in is still on this phone, but it does not open here again. You can end it in your Google Account under Your devices"
-                else -> "Some of its saved data could not be erased. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
+                else -> "Some of its saved data could not be erased, and Manage accounts keeps saying so. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
             }
             if (state is State.Choosing) state = State.Choosing(text) else tell(text, open = true)
         }
@@ -258,14 +274,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     /** Erases what the applet itself kept for an account. The list of owners stays until the browser's part is gone too, so a stopped clean-up starts again. False when something is left. */
     private suspend fun erase(handle: String): Boolean {
-        for (owner in owners(handle) + traced(handle).orEmpty()) drafts.remove(settings(owner, handle))?.end()
+        for (owner in owners(handle) + traced(handle)) drafts.remove(settings(owner, handle))?.end()
         return withContext(Dispatchers.IO) { files(handle) }
     }
     private fun files(handle: String): Boolean {
-        // When nobody can say which channels there were, something may be left.
-        val owners = scopes(handle)?.plus(traced(handle) ?: return false) ?: return false
-        val kept = owners.flatMap { listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
-        return Images.erase(activity.cacheDir, face(handle)) && kept.all { it }
+        // When nobody can say which channels there were, something may be left. What is known goes all the same.
+        val known = scopes(handle) != null && marks(handle) != null && marks("$handle again") != null
+        val kept = (owners(handle) + traced(handle)).flatMap { listOf(Images.erase(activity.cacheDir, it), activity.deleteSharedPreferences(settings(it, handle))) }
+        return Images.erase(activity.cacheDir, face(handle)) && kept.all { it } && known
     }
 
     /** The scopes that were ever used in a profile: one for each channel. */
@@ -583,10 +599,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         // While something can't be explained nothing is written down, not even a guest. A channel that nobody wrote down stays closed then.
         if (people.frozen) { if (!now.guest && owner !in scopes) return choose(FROZEN) }
         // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
-        else if (now.deliberate && owner !in written(person.handle).orEmpty() && !store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) return broken(now, unkept = true)
+        else if (now.deliberate && (person.handle in unsaved || owner !in written(person.handle).orEmpty())) {
+            // From its first channel on, every one of this account is written down.
+            if (scopes.isEmpty() && !person.guest && !known(person) && traced(person.handle).isEmpty()) traces.edit().putBoolean(COUNTED + person.handle, true).commit()
+            if (!store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) { unsaved += person.handle; return broken(now, unkept = true) }
+            unsaved -= person.handle
+        }
         // A start that nobody asked anything of writes nothing about the accounts. The channel is remembered for a removal.
+        if (!person.guest && (person.handle in unsaved || owner !in written(person.handle).orEmpty()) && !trace(person.handle, owner)) return broken(now, unkept = true)
         loose[person.handle] = loose[person.handle].orEmpty() + owner
-        if (!person.guest && owner !in written(person.handle).orEmpty()) trace(person.handle, owner)
         if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); if (now.deliberate) people.choose(person) }
         attempt = Attempt(person, false)
         now.admitted = true
@@ -711,6 +732,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest for this session. You will be asked again after the next start"
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
+        const val COUNTED = "all "
         const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
     }
 }
