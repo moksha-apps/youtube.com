@@ -371,14 +371,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     private var exiting: Job? = null
     /** The link outside YouTube that is not in front yet. */
     private var linking: Job? = null
-    /** Something newer was asked for, so a window or a link that still waits does not open any more. */
+    /** Something newer was asked for, or the person goes back or away. A window or a link that still waits does not open any more. */
     internal fun stays() { exiting?.cancel(); exiting = null; linking?.cancel(); linking = null }
     /** The page that plays is confirmed silent, and so is one that is on its way out. */
     private fun hushed(player: Player?) = sounding == null && player?.audio?.quiet != false
     /**
      * The only way to a window of Android or a page of the browser, which cover the button that stops the sound. With nothing to hear [open]
      * runs in this very call. Otherwise it waits until the browser confirms the silence, for five seconds in all, and only
-     * runs when nothing else was asked for meanwhile, the page and its proof are the same and [still] agrees.
+     * runs when nothing else was asked for meanwhile, the page and its proof are the same and [still] agrees. When only
+     * the proof is another one, the person still looks at what they pressed, so they hear that it did not open.
      */
     internal fun leaves(still: () -> Boolean = { true }, open: () -> Unit) {
         stays()
@@ -390,14 +391,15 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         val video = player?.id
         val shown = desk?.showing
         val covered = checking
-        fun same() = this.desk === desk && desk?.place === place && desk?.live?.main?.now == proof && player?.id == video &&
-            desk?.showing === shown && checking == covered && foreground && still()
+        fun here() = this.desk === desk && desk?.place === place && player?.id == video && desk?.showing === shown && checking == covered && foreground
         val own = scope.launch(start = CoroutineStart.LAZY) {
             val silent = withTimeoutOrNull(5_000) {
                 player?.settle()
                 snapshotFlow { hushed(player) }.first { it }
             } == true
-            if (!same()) return@launch
+            if (!here()) return@launch
+            if (desk?.live?.main?.now != proof) return@launch tell(UNOPENED, open = true)
+            if (!still()) return@launch
             if (silent) open() else tell("The video could not be stopped yet. Try again in a moment.", open = true)
         }
         exiting = own
@@ -761,6 +763,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
 
     fun visible(shown: Boolean) {
         foreground = shown
+        if (!shown) stays()
         if (shown && state is State.Broken) return retry()
         val now = live ?: return
         for (proof in listOf(now.main, now.playing)) {
@@ -768,7 +771,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             if (shown && !proof.resting && (desk != null || now.waiting && proof === now.main) && (proof === now.main || stand().playerHeld)) proof.lost()
         }
         if (shown) desk?.player?.woken()
-        else { desk?.drafts?.flush(); desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
+        else { recall(now); desk?.drafts?.flush(); desk?.player?.stopped(); now.scope.launch { if (!now.guest) runCatching { now.session.flushProfile() } } }
     }
 
     /**
@@ -778,13 +781,17 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun uncover(): Boolean {
         val now = live ?: return false
         if (!checking || desk == null) return false
-        if (now.coming != null && !now.website) {
-            now.coming = null
-            now.visits++
-            now.main.resting = !foreground
-            now.scope.launch { again(now) }
-        }
+        recall(now)
         return true
+    }
+
+    /** Ends a visit that is not in front yet. The account is asked for again, at once or as soon as the applet is back. */
+    private fun recall(now: Live) {
+        if (now.coming == null || now.website) return
+        now.coming = null
+        now.visits++
+        now.main.resting = !foreground
+        now.scope.launch { again(now) }
     }
 
     /** Cover the previous account before navigation can replace its document. The [context] shows the page. */
@@ -839,20 +846,27 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         leaves({ live === now && !now.over && !now.website }) { link(source, url) }
     }
 
-    /** Anything newer cancels this one, and the browser then drops the link that it has not shown yet. */
+    /** Anything newer cancels this one, and the browser then drops the link that it has not shown yet. It opens over the page it was pressed on, or not at all. */
     private fun link(source: Desk, url: String) {
         val now = source.live
+        val place = source.place
+        val shown = source.showing
+        val proof = now.main.now
+        fun here() = desk === source && source.place === place && source.showing === shown && !checking && !now.over && foreground && hushed(source.player)
         linking = now.scope.launch {
             var silent = true
+            var same = true
             val opened = try {
                 silent = silent(now)
-                silent && desk === source && !checking && !now.over && foreground && hushed(source.player) && now.session.openLink(MAIN, url)
+                same = now.main.now == proof
+                silent && same && here() && now.session.openLink(MAIN, url)
             } catch (failure: ClientFailure) {
                 if (failure.code == FailureCode.contextReplaced) broken(now)
                 false
             }
-            if (!opened && desk === source && !checking && hushed(source.player)) {
+            if (!opened && here()) {
                 if (!silent) tell(LOUD, open = true)
+                else if (!same) tell(UNOPENED, open = true)
                 else if (MokshaSettings.engine(activity).supportsOutsideLinks) tell("This link did not open", open = true)
                 else tell("Outside links need WebView and a separate sign-in", "Settings", open = true) { mokshaSettings(source) }
             }
@@ -880,6 +894,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         /** What a slow phone or a slow network causes, and time cures. */
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
+        const val UNOPENED = "This did not open. Try again in a moment."
         const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest for this session. You will be asked again after the next start"
         const val LOUD = "This phone's browser did not confirm that YouTube's pages stay silent, so none was opened. Try again, or update Android System WebView"
         private const val TRIES = 5

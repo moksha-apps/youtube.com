@@ -144,6 +144,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun back(): Boolean {
+        // A gesture need not begin with a touch here. What was about to open belongs to the page it was pressed on.
+        app.stays()
         val desk = app.desk ?: return false
         if (app.uncover()) return true
         // Its own window hears Back as soon as it is in front. Until it has been seen Back says nothing about it, unless it never comes.
