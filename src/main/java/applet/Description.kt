@@ -12,6 +12,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import org.json.JSONObject
 
@@ -96,14 +97,16 @@ internal fun ChaptersSheet(desk: Desk) {
     val player = desk.player
     val all = player.about.value?.optJSONArray("chapters").objects()
     val now by remember(all) { derivedStateOf { all.indexOfLast { it.optDouble("at") <= player.now.time() } } }
-    val state = rememberLazyListState((now - 1).coerceAtLeast(0))
+    // The first rows show the chapter that plays when it is among them. Further down half a row above it says that there are more.
+    val half = with(LocalDensity.current) { 38.dp.roundToPx() }
+    val state = rememberLazyListState(if (now < 4) 0 else now - 2, if (now < 4) 0 else half)
     SheetTitle("Chapters")
     LazyColumn(Modifier.fillMaxWidth().heightIn(max = 480.dp), state) {
         itemsIndexed(all) { at, one ->
             val title = one.optString("title")
             Row(Modifier.fillMaxWidth().background(if (at == now) surface else Color.Transparent).clickable(enabled = !player.now.ad, onClickLabel = "Play from here", role = Role.Button) { desk.sheet = null; player.playFrom(one.optDouble("at")) }
                 .semantics { selected = at == now }.padding(start = Gutter, top = 9.dp, bottom = 9.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Picture(one.optString("image"), 256, Modifier.width(92.dp).aspectRatio(16f / 9f), Corner)
+                Picture(one.optString("image"), 256, Modifier.width(96.dp).aspectRatio(16f / 9f), Corner)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Label(title, size = 15, color = colors.title, weight = FontWeight.Medium, lines = roomy(2))
                     Label(one.optString("time"), size = 13, color = muted)

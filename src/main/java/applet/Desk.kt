@@ -164,8 +164,9 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var previews by word("previews", if (lost || store.all.isEmpty()) "Off".also { note("previews" to it) } else "Wi-Fi only")
     var reducedMotion by flag("reducedMotion", false)
     var captionSize by word("captionSize", "Default")
-    var captionColour by word("captionColour", "Default")
-    var captionBack by word("captionBack", if (store.getBoolean("contrast", false)) "Black" else "Default")
+    // "Default" is what YouTube draws by itself. Somebody who chose that keeps it.
+    var captionColour by word("captionColour", CAPTION_COLOUR)
+    var captionBack by word("captionBack", if (store.getBoolean("contrast", false)) "Black" else CAPTION_BACK)
     var captionFont by word("captionFont", "Default")
     var captionEdge by word("captionEdge", "Default")
     var captions by flag("captions", false)
