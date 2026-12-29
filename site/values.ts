@@ -111,7 +111,28 @@ export const source = (element: Element | null | undefined): Json => (element as
 /** The list an address of the website is about. */
 export const listIn = (address: string | null | undefined) => { try { return new URL(address!, location.origin).searchParams.get('list'); } catch { return null; } };
 
-export const shownAt = (element: Element) => { const box = element.getBoundingClientRect(); return box.width > 0 && box.height > 0; };
+/** Whether scrolling could bring it into the window. What the website parks beside or above the page, or beside a list, is there for nobody. */
+function reachable(element: Element): boolean {
+  let box = element.getBoundingClientRect();
+  for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) {
+    if (around.scrollWidth <= around.clientWidth && around.scrollHeight <= around.clientHeight || !/auto|scroll/.test(getComputedStyle(around).overflow)) continue;
+    const frame = around.getBoundingClientRect();
+    if (box.right + around.scrollLeft <= frame.left || box.bottom + around.scrollTop <= frame.top) return false;
+    box = frame;
+  }
+  return box.right > 0 && box.left < innerWidth && box.bottom + scrollY > 0;
+}
+
+export const shownAt = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility === 'visible' && reachable(element);
+};
+
+/** Whether some of it is in the window now, for what the website keeps ready just outside. */
+export const inWindow = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return shownAt(element) && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+};
 
 /** The one button in sight that can be meant, or null when there are none or several. One that nobody can see is never meant. A button around another one counts as the same. */
 export function only(found: HTMLElement[]): HTMLElement | null {

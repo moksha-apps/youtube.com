@@ -4,7 +4,7 @@ import { playerResponseNow } from './fresh.ts';
 import { account, ownerId } from './identity.ts';
 import { timestamp } from './publication.ts';
 import { info } from './store.ts';
-import { isVideo, listIn, only, shownAt, text, type Json } from './values.ts';
+import { inWindow, isVideo, listIn, only, text, type Json } from './values.ts';
 
 const ROLE = 'moksha-role';
 const MOVED = 'moksha-moved';
@@ -388,14 +388,14 @@ type Asked = { id?: string; owner?: string; request?: string };
 const press = (label: string, { id, owner: asker, request }: Asked) => {
   if (!mine(asker) || !isShort() || !id || current() !== id) return { done: false };
   want(null);
-  const button = () => only([...document.querySelectorAll<HTMLElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`)]) as HTMLButtonElement | null;
+  const button = () => only([...document.querySelectorAll<HTMLElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`)].filter(inWindow)) as HTMLButtonElement | null;
   // The website names these buttons in its own language. Which is which is not guessed.
   if (!button()) return { done: false, missing: true };
   // At the first and the last Short the button is there but does nothing.
   if (button()!.disabled) return { done: false };
   const owner = ownerId(), player = site();
   // While the comments are open, the website closes them instead of moving on.
-  const open = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].filter(shownAt);
+  const open = [...document.querySelectorAll<HTMLElement>('ytm-engagement-panel button[aria-label="Close"]')].filter(inWindow);
   const shut = only(open);
   if (!owner) return { done: false };
   if (open.length && !shut) return { done: false, missing: true };

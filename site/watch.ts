@@ -203,8 +203,10 @@ function openComments(id: string): { started: boolean } {
     // A second press closes the panel that the first one opened.
     if (threads.video !== id && asked === id && document.querySelector('.engagement-panel-comments-section, ytm-comments-header-renderer')) return true;
     const entries = [...document.querySelectorAll<HTMLElement>('yt-video-metadata-carousel-view-model[aria-label^=Comment], comments-entry-point-teaser-view-model, comments-entry-point-header-renderer, ytm-comments-entry-point-header-renderer')];
-    // A button in the entry has to name the comments itself, since the entry can also hold others.
-    const presses = entries.flatMap(entry => entry.closest<HTMLElement>('button, [role=button]') ?? (entry.querySelector('button') ? buttonsIn(entry, /\bcomments?\b/i) : entry));
+    // A button in the entry has to name the comments itself, since the entry can also hold others. So does one around the entry, which can be there for something else.
+    const around = (button: HTMLElement) => /^(?:(?:view|show|open)\s+)?(?:[\d.,]+\s?[KMB]?\s+)?comments?\b/i.test((button.getAttribute('aria-label') || button.textContent || '').trim()) ? button : [];
+    const enclosing = (entry: HTMLElement) => entry.closest<HTMLElement>('button, [role=button]');
+    const presses = entries.flatMap(entry => enclosing(entry) ? around(enclosing(entry)!) : (entry.querySelector('button') ? buttonsIn(entry, /\bcomments?\b/i) : entry));
     const open = only([...new Set(entries.length ? presses : buttonsIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i))]);
     open?.click();
     if (open) asked = id;

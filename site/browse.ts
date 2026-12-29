@@ -184,8 +184,7 @@ export const lists = {
   },
   /** Types into the website's own search field, which then asks for suggestions itself. */
   suggest: ({ text }: { text: string }) => {
-    const fields = [...document.querySelectorAll<HTMLInputElement>('input[name=search_query]')];
-    const field = fields.length === 1 ? fields[0]! : only(fields) as HTMLInputElement | null;
+    const field = only([...document.querySelectorAll<HTMLInputElement>('input[name=search_query]')]) as HTMLInputElement | null;
     if (!field) return { started: false };
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(text).slice(0, 200));
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
