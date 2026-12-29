@@ -45,6 +45,10 @@ class Listing(val key: String) {
     val ready get() = known && more && !loading && problem.isEmpty()
     /** What was asked for last adds to the rows. */
     internal var adding = false
+    /** What was asked for last, until it comes. Trying again asks for that very thing. */
+    internal var last: Pair<String, JSONObject>? = null
+    /** What did not come would have taken the place of these rows, not added to them. */
+    val renewing get() = last.let { it != null && !it.first.startsWith("more") }
     /** How many answers in a row promised more and brought nothing new. */
     internal var barren = 0
     internal var run = ""
@@ -95,11 +99,15 @@ class Feeds(private val session: Session, private val context: String, private v
     /** Gives up what was asked before, for something that matters more. */
     fun drop(list: Listing) { list.waiting?.cancel(); list.loading = false }
 
+    /** Asks once more for what did not come. When nothing says what that was, it is [control]. */
+    fun again(list: Listing, control: String, arguments: JSONObject) = (list.last ?: (control to arguments)).let { (what, with) -> ask(list, what, with) }
+
     /** Asks the page for something that comes back through this list. */
     fun ask(list: Listing, control: String, arguments: JSONObject) {
         if (list.loading) return
         list.loading = true
         list.adding = control.startsWith("more")
+        list.last = control to arguments
         list.problem = ""
         list.waiting = scope.launch {
             val started = tell(control, arguments)
@@ -109,8 +117,8 @@ class Feeds(private val session: Session, private val context: String, private v
             }
             delay(20_000)
             list.loading = false
-            // Out of sight nothing is said. The page asks anew when it is opened again.
-            if ((!list.known || list.more) && seen(list.key)) list.problem = "failed"
+            // Also when nobody looks. The page then says so when it is opened again, or asks anew when it has nothing yet.
+            list.problem = "failed"
         }
     }
 
@@ -162,6 +170,7 @@ class Feeds(private val session: Session, private val context: String, private v
         if (list.barren >= BARREN_MAX) { list.barren = 0; list.problem = "failed" }
         list.waiting?.cancel()
         list.loading = false
+        if (list.problem.isEmpty()) list.last = null
         list.answers++
         return true
     }

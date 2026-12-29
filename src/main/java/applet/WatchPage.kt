@@ -94,7 +94,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
                 if (channelOnly && rows.isEmpty()) item("none") { Label("Nothing more from this channel in these suggestions.", Modifier.padding(Gutter), 14, muted) }
                 items(rows, { it.key }, { it::class }) { CompositionLocalProvider(LocalFrom provides from) { Box(Modifier.graphicsLayer { alpha = dim.value }) { Row(desk, it, true) } } }
                 if (!related.known && related.problem.isEmpty()) item("bones") { RowBones(5) }
-                else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { desk.around.ask(related, "moreRelated", args("id" to player.id)) } }
+                else if (related.problem.isNotEmpty()) item("problem") { Problem(desk, null, related.problem, false) { desk.around.again(related, "moreRelated", args("id" to player.id)) } }
                 else if (related.more && channelOnly && !related.loading) item("load") {
                     Action("Load more suggestions", Modifier.padding(Gutter), Tone.PLAIN) { desk.around.ask(related, "moreRelated", args("id" to player.id)) }
                 }

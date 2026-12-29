@@ -470,6 +470,12 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** The person asks once more for what did not come: the page itself, its newer version, or its next rows. */
+    fun retry(page: Place.Page) {
+        val list = feeds.list(page.path)
+        if (list.rows.isEmpty()) load(page, true) else feeds.again(list, "more", args("key" to page.path, "path" to page.path))
+    }
+
     fun load(page: Place.Page, again: Boolean = false) {
         val list = feeds.list(page.path)
         feeds.info("page:${page.path}")
@@ -519,7 +525,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         feeds.ask(list, "chip", args("key" to page.path, "path" to page.path, "text" to text))
         scope.launch {
             snapshotFlow { list.loading }.first { !it }
-            if (list.problem.isNotEmpty()) { list.problem = ""; app.tell("YouTube did not show \"$text\"", "Open page") { app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
+            if (list.problem.isNotEmpty()) { list.problem = ""; list.last = null; app.tell("YouTube did not show \"$text\"", "Open page") { app.website(page.path, page.title.ifEmpty { "YouTube" }) } }
             else withTimeoutOrNull(1_500) { snapshotFlow { feeds.info("page:${page.path}").value }.first { info -> info?.optJSONArray("chips").objects().any { it.optString("text") == text && it.optBoolean("on") } } }
             list.wanted = ""
         }
@@ -543,7 +549,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
                 snapshotFlow { list.loading }.first { !it }
                 if (player.id != id) return@launch
                 val shown = list.problem.isEmpty() && withTimeoutOrNull(1_500) { snapshotFlow { around.info("watch:$id").value }.first { info -> info?.optString("rail") == rail && info.optJSONArray("filters").objects().any { it.optString("text") == text && it.optBoolean("on") } } } != null
-                if (!shown) { list.problem = ""; app.tell("YouTube did not show \"$text\"", "Open page") { app.website("/watch?v=$id", "Video") } }
+                if (!shown) { list.problem = ""; list.last = null; app.tell("YouTube did not show \"$text\"", "Open page") { app.website("/watch?v=$id", "Video") } }
             } finally { list.wanted = "" }
         }
     }

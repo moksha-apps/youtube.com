@@ -190,6 +190,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 Action("Sign in", tone = Tone.PLAIN, small = true) { signedOut?.let(desk.app::renew) }
             } }
             item("offline", whole) { Notice(desk.app.reach.offline && list.known, "You're offline. This is what was here last.", Glyph.OFFLINE) }
+            // What was asked for at the top is missed there, however long the list is.
+            if (list.problem.isNotEmpty() && rows.isNotEmpty() && list.renewing) item("not renewed", whole) { Note("This is what was here last. It didn't load again.", icon = Glyph.WARN) { Action("Try again", tone = Tone.PLAIN, small = true) { desk.retry(page) } } }
             val bare = tabs.size <= 1 && chips.size <= 1 && signedOut == null && head?.optString("kind") != "channel" && !page.path.startsWith("/results?") && page.path != FOLLOWING && page.path != "/feed/library"
             val alone = if (bare) Modifier.heightIn(min = middle) else Modifier
             itemsIndexed(rows, { _, row -> row.key }, { _, row -> GridItemSpan(when (row) { is Video -> if (compact && columns == 1) maxLineSpan else 6; is ShortVideo -> if (columns == 1) 3 else 2; is Playlist, is Channel, is Post -> if (columns > 1) 6 else maxLineSpan; else -> maxLineSpan }) }, { _, row -> row::class }) { at, row ->
@@ -221,7 +223,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 }
             }
             if (waits) item("bones", whole) { Bones(page, compact) }
-            else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { if (rows.isEmpty()) desk.load(page, true) else { list.problem = ""; desk.more(page) } } } }
+            else if (list.problem.isNotEmpty()) item("problem", whole) { Box(if (rows.isEmpty()) alone else Modifier, Alignment.CenterStart) { Problem(desk, page, list.problem, rows.isEmpty()) { desk.retry(page) } } }
             else if (rows.isEmpty() && page.path != "/feed/library") item("empty", whole) { Box(alone, Alignment.CenterStart) { Nothing(desk, page, list) } }
             else if (list.more && page.filtering) item("next", whole) {
                 Line(Glyph.ADD, if (list.loading) "Loading more" else "Load more", enabled = !list.loading) { desk.more(page) }
