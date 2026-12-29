@@ -377,6 +377,7 @@ function silence(stop: boolean) {
 function alone(media: HTMLVideoElement) {
   const player = site();
   let clear = player?.classList.contains('ad-interrupting') !== true && ask(() => player?.getAdState(), -1) !== 1;
+  const long = ask(() => player?.getDuration(), 0);
   for (const other of document.querySelectorAll<HTMLMediaElement>('video,audio')) {
     if (other === media) continue;
     const inside = ask(() => player?.contains(other), false) === true;
@@ -386,8 +387,9 @@ function alone(media: HTMLVideoElement) {
       quieted.add(other);
     }
     if (inside) {
-      // Two loaded pieces in one player. The open video is the one that is as long as the player says.
-      if (!other.paused || other.readyState > 0 && Math.abs(media.duration - ask(() => player?.getDuration(), 0)) > 2) clear = false;
+      // Two loaded pieces in one player, and the website does not name the one it shows. Only its length can tell them apart: this
+      // one has to be as long as the player says, and the other one must not be. A length that is not known yet tells nothing.
+      if (!other.paused || other.readyState > 0 && !(Math.abs(media.duration - long) <= 2 && Math.abs(other.duration - long) > 2)) clear = false;
     } else if (!other.paused) {
       other.pause();
       if (other.paused) issued.set(other, (issued.get(other) ?? 0) + 1); else clear = false;
