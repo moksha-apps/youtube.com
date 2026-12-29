@@ -166,15 +166,15 @@ internal fun AudioSheet(desk: Desk) {
     }
 }
 
-private val AUDIO_KINDS = listOf("original" to "Original", "dubbed" to "Dubbed", "descriptive" to "Audio description")
+private val AUDIO_KINDS = mapOf("original" to "Original", "dubbed" to "Dubbed", "descriptive" to "Audio description")
+/** The kind stands behind the language as a word of its own, in brackets, after a dash or comma, or after a space. */
+private val AUDIO_LABEL = AUDIO_KINDS.keys.joinToString("|").let { Regex("(\\S.*?)(?:\\s*\\(($it)\\)|\\s*,\\s*($it)|\\s+[-–]\\s+($it)|\\s+($it))", RegexOption.IGNORE_CASE) }
 
 /** The language, and what kind of track YouTube's own name says it is. A name that says nothing stays as it is. */
 internal fun audioName(label: String): Pair<String, String> {
-    for ((word, kind) in AUDIO_KINDS) {
-        val name = label.removeSuffix(")").let { if (it.endsWith(word, true)) it.dropLast(word.length).trimEnd(' ', '(', '-', ',') else "" }
-        if (name.isNotEmpty()) return name to kind
-    }
-    return label to ""
+    val found = AUDIO_LABEL.matchEntire(label.trim()) ?: return label to ""
+    val word = found.groupValues.drop(2).first(String::isNotEmpty)
+    return found.groupValues[1] to AUDIO_KINDS.getValue(word.lowercase())
 }
 
 @Composable
