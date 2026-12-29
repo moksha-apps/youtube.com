@@ -191,7 +191,6 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                         head?.optString("kind") == "channel" && row is Strip && columns == 1 && row.items.all { it is Video } -> Shelf(desk, row) { page.filtered(list.rows, System.currentTimeMillis()).under(row) }
                         row is Title && (page.path == "/feed/history" || page.path == NOTICES) -> Heading(row.title)
                         row is Playlist && page.path == "/" -> PlaylistCard(desk, row)
-                        row is Video && page.path.startsWith("/feed/history") -> VideoRow(desk, row, end = remember(row) { row.acts.any { it.first == "forget" } }.takeIf { it }?.let { { IconButton(Glyph.CLOSE, "Remove ${row.title} from history", color = muted, size = 18.dp) { desk.actions.row(row, From(MAIN, page.path), "forget") } } })
                         else -> Row(desk, row, compact)
                     } }
                 }

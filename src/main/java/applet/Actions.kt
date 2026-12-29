@@ -67,19 +67,7 @@ class Actions(private val desk: Desk) {
     fun keep(list: String, name: String, now: Boolean, to: Boolean) = press(Change("kept", list, "$now", "$to", if (to) "Save “$name”" else "Remove “$name”",
         "YouTube opens at this playlist. Its own button ${if (to) "saves it" else "takes it out of your library"}.", "/playlist?list=$list", name, listOf("/feed/library", "/feed/playlists")))
 
-    /** What YouTube's menu of a video in a list offers. */
-    fun row(video: Video, from: From, act: String) {
-        // YouTube has no address for one row, so the page with the list is as near as it gets.
-        val list = if (from.context == PLAYER) "/watch?v=${from.path.substringAfter(':')}" else from.path
-        val where = "“${video.title}”"
-        press(when (act) {
-            "later" -> Change("later", video.id, "", "", "Save to Watch later", "YouTube opens at $where. Press Save there and choose Watch later.", video.path, video.title, SAVED)
-            "take" -> Change("take", video.key, "", "", "Remove from this playlist", "YouTube opens this playlist. Open the menu of $where there and remove it.", list, "Playlist", listOf(from.path, "/feed/library", "/feed/playlists"))
-            "forget" -> Change("forget", video.key, "", "", "Remove from history", "YouTube opens your history. Open the menu of $where there and remove it.", list, "History", listOf(from.path, "/feed/library"))
-            "block" -> Change("block", video.id, "", "", "Don't recommend ${video.by.name.ifEmpty { "this channel" }}", "$SUGGESTS Open the menu of $where there, if it is shown.", list, "YouTube")
-            else -> Change("hide", video.id, "", "", "Not interested", "$SUGGESTS Open the menu of $where there, if it is shown.", list, "YouTube")
-        })
-    }
+    fun later(video: Video) = press(Change("later", video.id, "", "", "Save to Watch later", "YouTube opens at “${video.title}”. Press Save there and choose Watch later.", video.path, video.title, SAVED))
 
     private fun press(change: Change) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
@@ -201,6 +189,5 @@ class Actions(private val desk: Desk) {
         val READ = setOf("like", "subscribed", "kept")
         val SAVED = listOf("/playlist?list=WL", "/feed/library", "/feed/playlists")
         val FOLLOWED = listOf("/feed/subscriptions", "/feed/channels")
-        const val SUGGESTS = "YouTube chooses its suggestions anew each time."
     }
 }

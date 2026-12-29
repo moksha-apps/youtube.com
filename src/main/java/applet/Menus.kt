@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 
+/** YouTube has no address for one row of a list. Its list may look different when it opens, so nobody is sent there to find the row again. */
+private const val NO_LINK = "Not available here. YouTube has no link to this item in its list."
+
 /** What can be done with a video in a list. Only what YouTube offers for that row can change its suggestions. */
 @Composable
 internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
@@ -17,16 +20,16 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     SheetTitle(video.title, video.by.name)
     Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
     Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
-    if ("later" in acts) Line(Glyph.CLOCK, "Save to Watch later", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "later") }
+    if ("later" in acts) Line(Glyph.CLOCK, "Save to Watch later", "On YouTube's own page") { desk.actions.later(video) }
     if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
     Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
-    if ("hide" in acts) Line(Glyph.HIDE, "Not interested", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "hide") }
-    if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "block") }
-    if ("take" in acts) Line(Glyph.DELETE, "Remove from this playlist", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "take") }
-    if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", "On YouTube's own page") { desk.actions.row(video, sheet.from!!, "forget") }
+    if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
+    if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }
+    if ("take" in acts) Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+    if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
 }
@@ -164,13 +167,13 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     if (mine) Line(Glyph.DELETE, "Delete playlist", "Opens the original page", tint = colors.error) { leave(); desk.app.website(path, "Delete playlist") }
 }
 
-/** Hiding a notification, and turning off those of a channel, happen under the bell of YouTube's own page. */
+/** Only YouTube's own list can hide one notification. Which kinds arrive is a setting of the account. */
 @Composable
 internal fun AlertMenu(desk: Desk, alert: Alert) {
     fun leave() { desk.sheet = null }
     SheetTitle(alert.text)
     if (alert.path.isNotEmpty()) Line(Glyph.OPEN, "Open") { leave(); desk.follow(alert.path) }
-    Line(Glyph.HIDE, "Hide, or turn off this kind", "Opens YouTube. Open the bell there, then the menu of this notification.") { leave(); desk.visit(Destination.NOTIFICATIONS) }
+    Line(Glyph.HIDE, "Hide, or turn off this kind", NO_LINK, enabled = false) { }
     Line(Glyph.SETTINGS, "Notification settings", "Opens YouTube's settings") { leave(); desk.visit(Destination.SETTINGS, "Notification settings") }
 }
 

@@ -171,12 +171,12 @@ internal fun Beside(modifier: Modifier, picture: @Composable () -> Unit, end: @C
 
 /** A video beside its picture. [end] replaces the dots, such as the cross of a history row. */
 @Composable
-fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? = null, end: (@Composable () -> Unit)? = null) {
+fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? = null) {
     val spot = remember { Spotting() }
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
     Beside(Modifier.fillMaxWidth().background(if (on) surface else Color.Transparent).pressing("Play", menu, tap ?: { desk.play(video, from, spot.now()) }).padding(start = Gutter, top = 8.dp, bottom = 8.dp),
-        { Thumb(video, Modifier.width(150.dp), width = 384, spot = spot) }, { if (end != null) end() else More(video.title, menu) }) {
+        { Thumb(video, Modifier.width(150.dp), width = 384, spot = spot) }, { More(video.title, menu) }) {
             Label(video.title.ifEmpty { "Unavailable video" }, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
             if (video.by.name.isNotEmpty()) Label(video.by.name, Modifier.padding(top = 3.dp), 12.5f, muted, lines = roomy(1))
             if (video.facts.isNotEmpty()) Label(video.facts, size = 12.5f, color = muted, lines = roomy(1))
