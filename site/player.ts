@@ -135,6 +135,21 @@ let moved: { request: string; at: number; moves: number } | null = null;
 const mine = (owner: unknown): owner is string => typeof owner === 'string' && owner !== '' && account() === owner;
 const named = (request: unknown) => typeof request === 'string' ? request : '';
 
+/** The latest name this document has heard. The app counts up, so an earlier name is a command that was overtaken on its way. */
+let latest = '';
+/** The parts of a name: which player of the app gave it, and the number it gave. */
+const parts = (name: string) => {
+  const found = /^(\d{1,20})-(\d{1,9})$/.exec(name);
+  return found ? [found[1]!.padStart(20, '0'), found[2]!.padStart(9, '0')].join('-') : '';
+};
+/** Whether [request] is a real name that no later one has overtaken. From here on it is the latest. */
+function due(request: unknown): request is string {
+  const next = parts(named(request));
+  if (!next || next < parts(latest)) return false;
+  latest = request as string;
+  return true;
+}
+
 /** An offline player or a missed start alone cannot establish the end of a broadcast. */
 export function broadcast(id: string, response: Json, now = Date.now()) {
   const details = response?.videoDetails;
@@ -221,11 +236,19 @@ let leaving = false;
 let still = true;
 let pressed = false;
 
+/** The video that has played since the last word of the app. */
+let ran = '';
+/** It was paused after that, and not by the app. That can be the person's own choice, so nothing here or in the app starts it again by itself. */
+let rested = false;
+/** When the sound was last put on. A browser can answer that with a pause, which is nobody's choice. */
+let sounded = 0;
+
 /** The move to another Short that waits until the comments are closed. */
 let closing: ReturnType<typeof setTimeout> | undefined;
 
 function quiet(on: boolean) {
   still = on;
+  if (!on) { ran = ''; rested = false; }
   try { sessionStorage.removeItem(TOUCHED); } catch { /* The next document waits for the app. */ }
   pressed = false;
   clearTimeout(closing);
@@ -283,9 +306,14 @@ function report(soon = true) {
   if (now.state === 'playing') warm = true;
   // Without a tap in its own page YouTube starts a video without sound. The tap was in the app, however long ago.
   if (now.id && now.id !== heard) {
-    if (now.muted) ask(() => site()?.unMute(), null);
+    if (now.muted) { ask(() => site()?.unMute(), null); sounded = Date.now(); }
     else if (now.state === 'playing' && !now.ad) heard = now.id;
   }
+  if (!still && now.id && now.state === 'playing') { ran = now.id; rested = false; }
+  else if (!still && now.state === 'paused' && ran === now.id && Date.now() - sounded > 1_500) rested = true;
+  if (rested) now.rested = true;
+  // An ad that plays is the person's to pause, and so is a video that ran. What was wanted has come.
+  if (wanted && now.id === wanted.id && (rested || now.ad && now.state === 'playing')) want(null);
   if (wanted) {
     // The website may pause a video again in its first moment, so it counts as started once it has moved on.
     if (now.id === wanted.id && now.state === 'playing' && !now.ad && (video()?.currentTime ?? 0) > wanted.from + 1 || Date.now() > wanted.until) want(null);
@@ -386,7 +414,7 @@ type Asked = { id?: string; owner?: string; request?: string };
 
 /** Moves on from the Short [id], and only from that one. */
 const press = (label: string, { id, owner: asker, request }: Asked) => {
-  if (!mine(asker) || !isShort() || !id || current() !== id) return { done: false };
+  if (!mine(asker) || !isShort() || !id || current() !== id || !due(request)) return { done: false };
   want(null);
   const button = () => only([...document.querySelectorAll<HTMLElement>(`button.ytShortsCarouselShortsA11yNavButton[aria-label="${label}"]`)].filter(inWindow)) as HTMLButtonElement | null;
   // The website names these buttons in its own language. Which is which is not guessed.
@@ -415,8 +443,8 @@ let cancelPreview: (() => void) | undefined;
 
 function preview({ id, start, end, ...asked }: { id: string; start: number; end: number; owner?: string; request?: string }) {
   const player = site(), media = video();
-  // The app always says whose page it means.
-  if ('owner' in asked && !mine(asked.owner)) return { done: false };
+  // The app always says whose page it means and which start this is.
+  if (('owner' in asked || 'request' in asked) && !(mine(asked.owner) && due(asked.request))) return { done: false };
   if (!isPlayer() || !player || !media || !isVideo(id) || current() !== id || isShort() ||
       !Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end <= start ||
       end - start > 60 || !Number.isFinite(media.duration) || end > media.duration) return { done: false };
@@ -466,13 +494,17 @@ export const playerControls = {
   /** Opens a video in the page that plays. `path` is an address of YouTube, so a playlist or a time stays with it. `/shorts/` alone opens a Short of YouTube's choice.
    *  With `again` the page is loaded anew, for a video that did not come. The app asks once more under the same `request` when
    *  a new document, or a page that was nobody's for a moment, has proven whose it is. That goes on where the first one led. */
-  open: ({ path, again, owner, request }: { path: string; again?: boolean; owner?: string; request?: string }) => {
-    if (!isPlayer() || !mine(owner) || !named(request) || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
+  open: ({ path, again, id: asked, owner, request }: Asked & { path: string; again?: boolean }) => {
+    if (!isPlayer() || !mine(owner) || !/^\/(watch\?|shorts\/)/.test(String(path))) return { done: false };
     const before = moved?.request === request ? moved : null;
     let to = new URL(path, location.origin);
     if (to.pathname === '/shorts/' && before && arrived === request && isShort() && current()) to = new URL(`/shorts/${current()}`, location.origin);
     const id = to.pathname === '/watch' ? to.searchParams.get('v') : to.pathname.split('/')[2];
     if (!isVideo(id) && to.pathname !== '/shorts/') return { done: false };
+    // The app names the video and its address. A Short of YouTube's choice has no name yet, or by now the one it led to.
+    if (asked !== (id ?? '') && !(asked === '' && /^\/shorts\/$/.test(path)) || !due(request)) return { done: false };
+    // It ran under this very name and somebody paused it.
+    if (rested && granted === request) return { done: false, rested: true };
     const target = to.pathname + to.search;
     cancelPreview?.();
     quiet(false);
@@ -485,7 +517,7 @@ export const playerControls = {
     want({ id: id ?? '', path: target, owner, request: granted, movedAt: before?.at ?? Date.now(), moves: before?.moves ?? 0, until: Date.now() + 60_000, from: !failed && current() === id ? video()?.currentTime ?? 0 : Number(to.searchParams.get('t')?.replace(/s$/, '')) || 0 });
     leaving = failed;
     if (failed || !there && !before) move();
-    // An ad that was stopped meanwhile does not go on by itself.
+    // An ad that the app itself stopped meanwhile does not go on by itself.
     else if (there && video()?.paused) ask(() => site()?.playVideo(), null);
     report();
     return done;
@@ -493,7 +525,8 @@ export const playerControls = {
   /** Plays the video that is open, and no other. `from` starts it at a time. */
   play: ({ id, owner, request, from }: Asked & { from?: number }) => {
     const player = site();
-    if (!isPlayer() || !mine(owner) || !player || !id || current() !== id || ask(() => player.getVideoData()?.video_id, '') !== id) return { done: false };
+    if (!isPlayer() || !mine(owner) || !player || !id || current() !== id || ask(() => player.getVideoData()?.video_id, '') !== id || !due(request)) return { done: false };
+    if (rested && granted === request) return { done: false, rested: true };
     cancelPreview?.();
     quiet(false);
     granted = named(request);
@@ -502,7 +535,8 @@ export const playerControls = {
     setTimeout(report, 0);
     return done;
   },
-  pause: args => { cancelPreview?.(); want(null); quiet(true); return withPlayer(player => player.pauseVideo())(args, document); },
+  /** With a name it counts only while no later start was heard, and no earlier start counts after it. */
+  pause: args => { if (named(args?.request) && !due(args.request)) return done; cancelPreview?.(); want(null); quiet(true); return withPlayer(player => player.pauseVideo())(args, document); },
   /** From its end a video goes on by itself, so that takes a `play` with a time. */
   seek: ({ to, id }: { to: number; id?: string }) => {
     const player = site();
@@ -554,7 +588,8 @@ export const playerControls = {
   nextShort: (asked: Asked) => press('Next video', asked ?? {}),
   previousShort: (asked: Asked) => press('Previous video', asked ?? {}),
   /** Leaves the video, so that nothing of it goes on in a page nobody sees. */
-  leave: () => {
+  leave: args => {
+    if (named(args?.request) && !due(args.request)) return done;
     cancelPreview?.();
     want(null);
     quiet(true);
