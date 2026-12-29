@@ -40,23 +40,10 @@ export function go(path: string) {
 
 export const allowed = (path: unknown): path is string => typeof path === 'string' && /^\/(?!\/)/.test(path) && new URL(path, ORIGIN).origin === ORIGIN;
 
-/** Lists that YouTube calls too old, and those it is reading again. */
-const old = new Set<string>(), renewed = new Set<string>();
-
+/** Reads a list with a request of its own. No button of the website is pressed for that. */
 async function load(key: string, path: string) {
   const owner = ownerId();
   if (!owner) return reject(key, 'account');
-  const renew = here() === path && old.has(key) && document.querySelector<HTMLElement>('ytm-background-promo-renderer button');
-  if (renew) {
-    // The website has to read it again itself, or it would have no next rows for the new ones.
-    const before = replies(key);
-    old.delete(key);
-    renewed.add(key);
-    renew.click();
-    for (let turn = 0; turn < 120 && replies(key) <= before; turn++) await wait(100);
-    if (renewed.delete(key)) reject(key, 'failed');
-    return;
-  }
   let reply: Response;
   try { reply = await fetch(path, { credentials: 'same-origin' }); }
   catch { return reject(key, 'failed'); }
@@ -135,8 +122,6 @@ export function took(answer: Answer) {
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body, key);
-  if (answer.body.contents && renewed.delete(key)) return publish(key, page);
-  if (page.rows.some(row => row.data.again)) old.add(key);
   // The comments of a post follow the post, though the website puts them in the place of its spinner.
   if (reloaded && key.startsWith('/post/')) return accept(key, page.rows, page.more, true);
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded);

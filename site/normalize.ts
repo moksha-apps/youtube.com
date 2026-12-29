@@ -252,7 +252,7 @@ class Reader {
       // YouTube also uses this name for reading the same rows again.
       case 'continuations': this.more ||= Array.isArray(it) && it.some(one => !one?.reloadContinuationData); return;
       case 'messageRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.text), text: text(it.subtext?.messageSubtextRenderer?.text) }) });
-      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText), again: renews(it.ctaButton?.buttonRenderer) }) });
+      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText), unclear: unclear(it.ctaButton?.buttonRenderer) }) });
       case 'feedNudgeRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.subtitle) }) });
     }
     if (SHELVES.has(name)) return this.shelf(name, it, inside);
@@ -280,8 +280,11 @@ class Reader {
   }
 }
 
-/** A list that has grown too old ends with a button that leads nowhere but reads the list again. */
-const renews = (button: Json) => {
+/**
+ * A button that names no destination. YouTube uses one to read a list again that has grown too old, but it may do
+ * anything, so it is never pressed. The app only says that there is one.
+ */
+const unclear = (button: Json) => {
   const to = button?.navigationEndpoint ?? button?.command ?? button?.serviceEndpoint;
   return !!button && !to?.signInEndpoint && !target(to);
 };

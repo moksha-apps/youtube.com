@@ -147,8 +147,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                 // Rows make room and close up, but a page of new ones does not perform its arrival.
                 Box(if (still) Modifier else Modifier.animateItem(null, Motion.quick(), Motion.quickOut())) {
                     val dim by animateFloatAsState(if (list.wanted.isEmpty()) 1f else .4f, Motion.quick(), label = "waiting rows")
-                    if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.again && rows.size == 1) Box(alone, Alignment.CenterStart) { StartSearch(desk) }
-                    else if (row is Remark && row.again) Box(if (rows.size == 1) alone else Modifier, Alignment.CenterStart) { Blank(row.title, row.text, Art.PEAK) { Action(if (list.loading) "Loading…" else "Refresh", tone = Tone.MAIN, icon = Glyph.REFRESH, enabled = !list.loading) { reload() } } }
+                    if (page.path == "/" && desk.live.guest && row is Remark && row.title.contains("search", true) && !row.unclear && rows.size == 1) Box(alone, Alignment.CenterStart) { StartSearch(desk) }
+                    else if (row is Remark && row.unclear) Box(if (rows.size == 1) alone else Modifier, Alignment.CenterStart) { Blank(row.title, row.text, Art.PEAK) { Action(if (list.loading) "Loading…" else "Refresh", tone = Tone.MAIN, icon = Glyph.REFRESH, enabled = !list.loading) { reload() }; Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) } } }
                     else if (page.path == "/" && row is Remark && row.title.contains("history", true)) Box(if (rows.size == 1) alone else Modifier, Alignment.CenterStart) { Blank("Your watch history is off", "YouTube needs it to suggest videos. Turn it on, or search for something.", Art.STILL) {
                         Action("History settings", tone = Tone.MAIN) { desk.visit(Destination.HISTORY) }
                         Action("Search") { desk.open(Place.Search()) }
@@ -328,7 +328,10 @@ internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Bool
         "account" -> "The account changed" to "It changed while this was loading. Try again."
         else -> (when { page?.path == "/" -> "Home"; page == null || page.title.isEmpty() -> "This"; else -> page.title } + " didn't load") to "YouTube didn't answer. Check your connection and try again."
     }
-    if (!alone) return Note(title, icon = Glyph.WARN) { Action("Try again", tone = Tone.PLAIN, small = true, action = again) }
+    if (!alone) return Note(title, icon = Glyph.WARN) {
+        Action("Try again", tone = Tone.PLAIN, small = true, action = again)
+        if (page != null) Action("Open original page", tone = Tone.PLAIN, small = true) { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
+    }
     Blank(title, detail, Art.PEAK) {
         Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH, action = again)
         if (page != null) Action("Open original page") { desk.app.website(page.path, page.title.ifEmpty { "YouTube" }) }
