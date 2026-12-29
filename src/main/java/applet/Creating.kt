@@ -15,6 +15,8 @@ import org.json.JSONObject
 
 private const val TITLE_MAX = 100
 private const val WORDS_MAX = 5_000
+/** More than this is no text that somebody means for YouTube, and every change of it would be written anew. */
+private const val HELD_MAX = 50_000
 private val SEEN = listOf("Public" to "Anyone can search for and watch it", "Unlisted" to "Anyone with the link", "Private" to "Only people you choose")
 
 /** What the person prepares for YouTube. It is one draft of this account, encrypted like the drafts of comments. Nothing here sends it. */
@@ -23,6 +25,8 @@ internal class Making(private val draft: Drafts.Draft) {
     private val fields by derivedStateOf { if (draft.text.isEmpty()) JSONObject() else runCatching { JSONObject(draft.text) }.getOrNull() }
     /** The draft is there but does not open. It is left as it is until the person discards it. */
     val shut get() = draft.shut || fields == null
+    val ready get() = draft.ready
+    val going get() = draft.going
     val failed get() = draft.failed
     val unkept get() = draft.unkept
     val any get() = shut || draft.text.isNotEmpty()
@@ -34,7 +38,9 @@ internal class Making(private val draft: Drafts.Draft) {
         if (value.isEmpty()) next.remove(name) else next.put(name, value)
         draft.write(if (next.length() == 0) "" else next.toString())
     }
-    fun again() { if (draft.shut) draft.again() else draft.save() }
+    fun save() = draft.save()
+    /** Reads it once more. What is on the disk stays as it is, whether it opens now or not. */
+    suspend fun again(): Boolean { draft.read(); return !shut }
     suspend fun store() = !shut && draft.store()
     suspend fun discard() = draft.discard()
 }
@@ -55,7 +61,8 @@ private fun Desk.finish(place: Place.Make) {
     if (!canVisit()) return
     scope.launch {
         if (!it.store()) { app.tell("This phone could not save the draft. Try again.", open = true); return@launch }
-        if (this@finish.place !== place || !proven || sheet != null) return@launch
+        // Saving takes a moment, in which the person or the account may have gone.
+        if (this@finish.place !== place || !proven || sheet != null || !canVisit()) return@launch
         val words = listOf(it["title"], it["words"]).filter(String::isNotBlank).joinToString("\n\n")
         if (words.isNotEmpty() && !copy(if (place.post) "Post" else "Video details", words, "")) return@launch
         visit(if (place.post) Destination.POST else Destination.UPLOAD)
@@ -64,7 +71,7 @@ private fun Desk.finish(place: Place.Make) {
 
 @Composable
 internal fun RowScope.MakeActions(desk: Desk, place: Place.Make) {
-    if (!desk.proven || desk.making(place).shut) return
+    if (!desk.proven || desk.making(place).let { it.shut || !it.ready || it.going }) return
     val further = !place.post && !place.audience
     Action(if (further) "Next" else "Open YouTube", Modifier.padding(horizontal = 8.dp), Tone.MAIN, small = true) { if (further) place.audience = true else desk.finish(place) }
 }
@@ -73,8 +80,9 @@ internal fun RowScope.MakeActions(desk: Desk, place: Place.Make) {
 internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = key(place.audience) { Paper(room) {
     val it = remember(desk, place) { desk.making(place) }
     val scope = rememberCoroutineScope()
+    if (!it.ready) return@Paper Slow { Box(Modifier.fillMaxWidth().padding(top = 60.dp), Alignment.Center) { Spinner() } }
     if (it.shut) return@Paper Blank("This draft could not be opened", if (it.failed) "It is still on this phone. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.", Art.STILL) {
-        Action("Try again", tone = Tone.MAIN) { it.again() }
+        Action("Try again", tone = Tone.MAIN) { scope.launch { if (!it.again()) desk.app.tell("The draft still does not open. It stays on this phone as it is.", open = true) } }
         Action("Discard draft", tone = Tone.DANGER) { desk.sheet = Sheets.Keep(place) }
     }
     val kept = if (it.failed) "This phone could not save the last change. It stays here until it is saved." else if (it.unkept) "Saving…" else "Kept on this phone."
@@ -100,8 +108,10 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
             Label("%,d/%,d".format(text.length, most), size = 13, color = if (text.length > most) colors.error else muted)
         }
         // More than YouTube takes stays visible, so that nothing somebody pasted is cut off unseen.
-        Field(text, { next -> it[name] = next.take(WORDS_MAX * 2) }, hint, Modifier.fillMaxWidth(), title, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences))
-        if (text.length > most) Label("YouTube takes up to %,d characters.".format(most), Modifier.padding(top = 4.dp), 13, colors.error)
+        Field(text, { next ->
+            if (next.length > HELD_MAX) desk.app.tell("That is too long to keep here, so nothing was added. A draft holds up to %,d characters.".format(HELD_MAX), open = true) else it[name] = next
+        }, hint, Modifier.fillMaxWidth(), title, enabled = !it.going, lines = lines, high = if (lines > 1) 104.dp else 46.dp, keys = KeyboardOptions(KeyboardCapitalization.Sentences))
+        if (text.length > most) Label("This is too long. YouTube takes up to %,d characters.".format(most), Modifier.padding(top = 4.dp), 13, colors.error)
     }
     if (place.post) words("words", "Post", "What's on your mind?", WORDS_MAX, 12)
     else {
@@ -112,7 +122,7 @@ internal fun MakeScreen(desk: Desk, place: Place.Make, room: PaddingValues) = ke
         Line(null, "Visibility", value = seen, chevron = true) { desk.sheet = Sheets.Option("Visibility", SEEN.map { one -> one.first to one.first }, seen, SEEN.toMap()) { next -> it["seen"] = next } }
     }
     Label(kept + if (place.post) " Open YouTube copies the text. You paste and post it there, and a post is visible to everyone." else " You choose the video itself on YouTube.", Modifier.padding(Gutter, 14.dp), 13, if (it.failed) colors.error else muted)
-    if (it.failed) Action("Try to save again", Modifier.padding(horizontal = Gutter)) { it.again() }
+    if (it.failed) Action("Try to save again", Modifier.padding(horizontal = Gutter)) { it.save() }
 } }
 
 /** The way out of a draft. It is kept already, so closing the question loses nothing. */

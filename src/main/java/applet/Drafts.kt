@@ -22,9 +22,15 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
     @Stable
     inner class Draft internal constructor(private val key: String) {
         /** What the disk has, as far as is known. Null when a draft is there that does not open. */
-        private var kept by mutableStateOf(prefs.draft(key))
+        private var kept by mutableStateOf<String?>("")
+        /** The phone's key store has opened it, which takes a moment. Until then nothing is known and nothing can be written. */
+        var ready by mutableStateOf(false)
+            private set
         val shut get() = kept == null
-        var text by mutableStateOf(kept.orEmpty())
+        var text by mutableStateOf("")
+            private set
+        /** The person gives it up at this moment, so nothing more is written in it. */
+        var going by mutableStateOf(false)
             private set
         /** The disk did not take the last change. The text stays here until it does, or until the person discards it. */
         var failed by mutableStateOf(false)
@@ -33,9 +39,18 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
         private val writing = Mutex()
         private var waiting: Job? = null
 
-        fun again() { if (shut) { kept = prefs.draft(key); text = kept.orEmpty(); failed = false } }
+        init { scope.launch { read() } }
+
+        /** Reads what is on the disk, and leaves it as it is. A change that is not saved yet stays. */
+        suspend fun read() = writing.withLock {
+            if (over || ready && !shut && unkept) return@withLock
+            kept = withContext(Dispatchers.IO) { prefs.draft(key) }
+            text = kept.orEmpty()
+            failed = false
+            ready = true
+        }
         fun write(next: String) {
-            if (shut) return
+            if (!ready || shut || going) return
             text = next
             waiting?.cancel()
             waiting = scope.launch { delay(350); scope.launch { store() } }
@@ -55,11 +70,12 @@ class Drafts(private val prefs: Prefs, private val scope: CoroutineScope) {
 
         /** The person gives it up. False when the phone could not delete it, and then the text stays in sight. */
         suspend fun discard(): Boolean {
+            if (going) return false
+            going = true
             waiting?.cancel()
-            return writing.withLock {
-                val given = text
-                (!over && prefs.saveDraft(key, "")).also { if (it) { kept = ""; if (text == given) text = "" }; failed = !it }
-            }
+            return try {
+                writing.withLock { (!over && prefs.saveDraft(key, "")).also { if (it) { kept = ""; text = "" }; failed = !it } }
+            } finally { going = false }
         }
     }
 }

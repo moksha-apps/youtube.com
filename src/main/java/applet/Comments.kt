@@ -204,11 +204,12 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     val scope = rememberCoroutineScope()
     val it = remember(draft.video, draft.parent) { desk.drafts.of(draft.video, draft.parent) }
     var discard by remember(it) { mutableStateOf(false) }
+    if (!it.ready) return Slow { Box(Modifier.fillMaxWidth().padding(vertical = 40.dp), Alignment.Center) { Spinner() } }
     if (it.shut) {
         if (discard) SheetTitle("Discard this draft?", "Nobody has read what it says. Discarding it can't be undone.")
         else SheetTitle("This draft could not be opened", if (it.failed) "It could not be discarded either. Try again in a moment." else "It is still on this phone. Try again, or discard it to start a new one.")
         return Row(Modifier.padding(Gutter, 10.dp), Arrangement.spacedBy(8.dp)) {
-            Action(if (discard) "Keep it" else "Try again", tone = Tone.MAIN) { if (discard) discard = false else it.again() }
+            Action(if (discard) "Keep it" else "Try again", tone = Tone.MAIN) { if (discard) discard = false else scope.launch { it.read() } }
             Action("Discard draft", tone = Tone.DANGER) { if (discard) { discard = false; scope.launch { it.discard() } } else discard = true }
         }
     }
@@ -218,7 +219,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     var long by remember(it) { mutableStateOf(false) }
     fun write(next: String) { long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }
     fun mine() = desk.live.main.held.value?.owner == desk.owner && desk.live.playing.held.value?.owner == desk.owner &&
-        desk.player.id == draft.video && desk.app.desk === desk && !desk.app.checking && desk.sheet == draft
+        desk.player.id == draft.video && desk.app.desk === desk && !desk.app.checking && desk.app.foreground && !desk.live.website && desk.sheet == draft
     // The copy goes out only once the text is safe here, and only if everything still is as it was at the press.
     fun post() { scope.launch {
         if (!mine() || !it.store() || !mine() || !desk.copy("Draft", it.text, "")) return@launch
@@ -234,7 +235,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
-            Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", lines = 9, high = 88.dp)
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).focusRequester(focus), if (reply) "Reply draft" else "Comment draft", enabled = !it.going, lines = 9, high = 88.dp)
         Label(if (failed) "This phone could not save the draft. It stays here until it is saved or you discard it." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
             Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
         if (discard) {
@@ -245,10 +246,10 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             }
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }
-            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
+            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live && !it.going) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
             IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty() || failed) { discard = true }
             Spacer(Modifier.weight(1f))
-            Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank(), action = ::post)
+            Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank() && !it.going, action = ::post)
         }
     }
 }

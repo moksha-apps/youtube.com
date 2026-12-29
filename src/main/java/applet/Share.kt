@@ -155,7 +155,9 @@ private fun ShareField(label: String, value: String, limit: Int, counter: String
         Label(label, Modifier.weight(1f), 13, ink, FontWeight.Bold)
         if (counter != null) Label(counter, size = 12, color = muted)
     }
-    Field(value, { if (it.length <= limit && it.none(Char::isISOControl)) change(it) }, "", Modifier.fillMaxWidth(), name = label, keys = keyboard)
+    var refused by remember { mutableStateOf(false) }
+    Field(value, { refused = it.length > limit; if (!refused && it.none(Char::isISOControl)) change(it) }, "", Modifier.fillMaxWidth(), name = label, keys = keyboard)
+    if (refused) Label("That did not fit, so nothing was added. This takes up to $limit characters.", Modifier.padding(top = 4.dp), 13, colors.error)
 }
 
 /** Offers the address of a video to other apps. */
