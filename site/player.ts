@@ -369,33 +369,43 @@ function silence(stop: boolean) {
   return all.every(media => media.paused);
 }
 
+/** How many pieces the website's player held at the last look. */
+let loaded = 0;
+const known = (long: number) => Number.isFinite(long) && long > 0;
+
 /**
  * Keeps everything but the open video silent. What plays elsewhere in the page is paused too. What plays inside the
- * website's player is left running, because it can be an advertisement. True when it is certain that the open video is
+ * website's player is left running, because it can be an advertisement. Empty when it is certain that the open video is
  * the only thing to hear: nothing else had sound, and no sign of an advertisement is there, whichever way it is shown.
+ * Otherwise it says in a word why not, and `loaded` is how many pieces the player holds. Neither says anything of the video.
  */
 function alone(media: HTMLVideoElement) {
   const player = site();
-  let clear = player?.classList.contains('ad-interrupting') !== true && ask(() => player?.getAdState(), -1) !== 1;
+  let why = player?.classList.contains('ad-interrupting') === true || ask(() => player?.getAdState(), -1) === 1 ? 'ad' : '';
+  loaded = media.readyState > 0 ? 1 : 0;
   const long = ask(() => player?.getDuration(), 0);
   for (const other of document.querySelectorAll<HTMLMediaElement>('video,audio')) {
     if (other === media) continue;
     const inside = ask(() => player?.contains(other), false) === true;
     if (!other.muted) {
-      if (!other.paused) clear = false;
+      if (!other.paused) why ||= 'other';
       other.muted = true;
       quieted.add(other);
     }
     if (inside) {
       // Two loaded pieces in one player, and the website does not name the one it shows. Only its length can tell them apart: this
-      // one has to be as long as the player says, and the other one must not be. A length that is not known yet tells nothing.
-      if (!other.paused || other.readyState > 0 && !(Math.abs(media.duration - long) <= 2 && Math.abs(other.duration - long) > 2)) clear = false;
+      // one has to be as long as the player says, and the other one must not be. A length that is not known tells nothing, and
+      // one without an end is such a length too.
+      if (other.readyState > 0) loaded++;
+      if (!other.paused) why ||= 'other';
+      else if (other.readyState > 0 && ![media.duration, other.duration, long].every(known)) why ||= 'unknown';
+      else if (other.readyState > 0 && !(Math.abs(media.duration - long) <= 2 && Math.abs(other.duration - long) > 2)) why ||= 'alike';
     } else if (!other.paused) {
       other.pause();
-      if (other.paused) issued.set(other, (issued.get(other) ?? 0) + 1); else clear = false;
+      if (other.paused) issued.set(other, (issued.get(other) ?? 0) + 1); else why ||= 'other';
     }
   }
-  return clear;
+  return why;
 }
 
 /**
@@ -537,7 +547,10 @@ function report(soon = true) {
   if (held && ours()) {
     const media = video();
     // What cannot be told apart has no sound, and it has to be seen moving again afterwards.
-    const clear = !!media && alone(media);
+    const why = media ? alone(media) : 'none';
+    const clear = !why;
+    now.loaded = media ? loaded : 0;
+    now.unsure = why;
     if (!clear) { held.sounds = ''; step = null; }
     if (now.state === 'playing') {
       came = true;

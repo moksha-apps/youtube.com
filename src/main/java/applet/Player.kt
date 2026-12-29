@@ -1,6 +1,7 @@
 package applet
 
 import android.os.SystemClock
+import android.util.Log
 import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.*
 import computer.nirvana.moksha.client.ClientFailure
@@ -91,6 +92,9 @@ private const val HUNG = 20
 enum class Act { PLAY, PAUSE, CANCEL }
 /** That button as it was shown: the press it belongs to, by its time, and the video. */
 @Immutable data class Control(val press: Act, val since: Long, val video: String)
+
+/** Why the page keeps a video silent, in its own words. */
+private val DOUBTS = setOf("ad", "other", "unknown", "alike", "none")
 
 /**
  * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
@@ -865,6 +869,13 @@ class Player(private val desk: Desk) {
             said != null
         }
     }
+    private var doubt = ""
+    /** Leaves a word in the phone's log when the page could not tell its pieces apart, so that somebody can see why there is no sound. It names no video. */
+    private fun unsure(loaded: Int, why: String) {
+        val next = if (why in DOUBTS || loaded > 1) "sound: ${loaded.coerceIn(0, 99)} loaded, ${why.takeIf { it in DOUBTS } ?: "certain"}" else ""
+        if (next != doubt && next.isNotEmpty()) Log.i("applet", next)
+        doubt = next
+    }
     /** Gives a start up, here and in the page, and says [why] if there is something to say. The person can try again. */
     private fun halt(why: String = UNPROVEN) { ends(); if (why.isNotEmpty()) problem = why; hush() }
 
@@ -1149,6 +1160,7 @@ class Player(private val desk: Desk) {
             // The page forgot the press, as a page does that loaded again.
             ends()
         }
+        unsure(it.optInt("loaded"), it.optString("unsure"))
         // A word that waited for long says nothing about this moment.
         if (System.currentTimeMillis() - it.optLong("sentAt") in -3_000..3_000) attested = heardAt
         now = Now(it.optString("id").takeIf { _ -> !it.isNull("id") }.orEmpty(), it.optString("state"), it.optDouble("time", 0.0), it.optDouble("duration", 0.0), it.optDouble("buffered", 0.0), it.optBoolean("live"),
