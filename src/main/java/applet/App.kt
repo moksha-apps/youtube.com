@@ -904,7 +904,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private val slow = setOf(FailureCode.deadline, FailureCode.overload)
         fun settings(owner: String, handle: String) = "desk-${digest(owner + handle)}"
         const val UNOPENED = "This did not open. Try again in a moment."
-        const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest for this session. You will be asked again after the next start"
+        const val STALE = "The account that was open last doesn't fit what is saved about it, so it stays closed. Its data was left as it is. Pick another account or watch as a guest. The choice lasts until the app is closed, and then you will be asked again"
         const val LOUD = "This phone's browser did not confirm that YouTube's pages stay silent, so none was opened. Try again, or update Android System WebView"
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
@@ -912,7 +912,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
-        const val FIXED = "Part of what is saved about the accounts on this phone is damaged. All of it was left as it is. Nothing opens before you choose, and the choice counts for this session only. None can be added, changed or removed, and Incognito is off"
-        const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open, for this session only. None can be added, changed or removed, and Incognito is off"
+        const val FIXED = "Part of what is saved about the accounts on this phone is damaged. All of it was left as it is. Nothing opens before you choose. The choice lasts until the app is closed, and then you will be asked again. None can be added, changed or removed, and Incognito is off"
+        const val FROZEN = "Something saved about an account on this phone doesn't fit together. It was left as it is. Accounts that aren't part of it still open. A choice made now lasts until the app is closed. After that the app starts with the account that was saved before, or asks again. None can be added, changed or removed, and Incognito is off"
     }
 }
