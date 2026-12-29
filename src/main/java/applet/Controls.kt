@@ -47,6 +47,77 @@ fun Controls(app: App) {
         Stage.SHORTS -> ShortsControls(desk, frame)
     }
         if (desk.sheet == null && covering(player, frame) && !player.picture) Said(app, desk)
+        StopHere(desk, frame)
+    }
+}
+
+/**
+ * The button that stops the sound, wherever the open screen has none of its own at that moment. A sheet or a question
+ * has it in its own window. The small window has Android's.
+ */
+@Composable
+private fun BoxScope.StopHere(desk: Desk, frame: Frame) {
+    val player = desk.player
+    if (player.picture) return
+    Stand.beside(player, frame)?.let { BesideAd(player, it) }
+    if (!player.sounding || desk.sheet.let { it != null && desk.shows(it) }) return
+    val low = frame.bottom + frame.tabs
+    val own = !player.hushing && when (player.stage) {
+        Stage.HIDDEN -> false
+        Stage.MINI -> player.docked && frame.keyboard <= low
+        // The large button in the middle of the picture, or the one beside an ad.
+        Stage.WATCH -> player.spread && (player.advert || player.raised || player.preparing)
+        Stage.SHORTS -> true
+    }
+    if (own) return
+    // Most of the time silence is confirmed within a few frames, and then this has hardly begun to show.
+    val seen = remember { androidx.compose.animation.core.Animatable(if (player.hushing) 0f else 1f) }
+    LaunchedEffect(Unit) { seen.animateTo(1f, Motion.quick()) }
+    val fade = Modifier.graphicsLayer { alpha = seen.value }
+    val over = player.stage == Stage.WATCH || player.stage == Stage.SHORTS || player.stage == Stage.MINI && !player.docked
+    if (over && player.spread && !player.hushing) {
+        val rest = Stand.place(player, frame)
+        val edge = if (Stand.filling(player, frame)) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
+        Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.width(px(rest.width)).then(edge)) {
+            Box(Modifier.align(Alignment.TopEnd).then(fade).size(48.dp).clickable(role = Role.Button) { player.stop() }.semantics { contentDescription = "Pause" }, Alignment.Center) {
+                Box(Modifier.size(36.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PAUSE, color = Night.ink, size = 20.dp) }
+            }
+        }
+    } else if (over) StopChip(player, Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 6.dp).then(fade))
+    else {
+        val room = maxOf(frame.keyboard, low + if (player.stage == Stage.MINI) frame.bar else 0)
+        StopChip(player, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + if (desk.app.told != null) 76.dp else 12.dp).then(fade))
+    }
+}
+
+/** Says what still has sound, or may have it in a moment, and ends that. */
+@Composable
+internal fun StopChip(player: Player, modifier: Modifier = Modifier) {
+    val press = if (player.preparing) Act.CANCEL else Act.PAUSE
+    val said = if (player.hushing) "Stopping the sound" else if (press == Act.CANCEL) "Cancel" else "Pause"
+    Box(modifier.heightIn(min = 48.dp).clickable(role = Role.Button) { player.stop() }.semantics(true) { contentDescription = if (player.hushing) said else "$said the video" }, Alignment.Center) {
+        Row(Modifier.background(Night.page, Corner).border(1.dp, Night.ink.copy(alpha = .4f), Corner).heightIn(min = 40.dp).padding(start = 8.dp, end = 14.dp).clearAndSetSemantics { }, verticalAlignment = Alignment.CenterVertically) {
+            PressMark(if (player.hushing) Act.CANCEL else press, Night.ink, 18.dp)
+            Label(said, Modifier.padding(start = 8.dp), 13.5f, Night.ink, FontWeight.Bold, 1)
+        }
+    }
+}
+
+/** The app's own button for an ad lies outside of its picture, since every place in that may be one of YouTube's. */
+@Composable
+private fun BesideAd(player: Player, at: Box4) {
+    val shown = player.control
+    val word = when { player.hushing -> "Stopping"; shown.press == Act.PLAY -> "Play"; else -> shown.press.said() }
+    val button = @Composable { modifier: Modifier ->
+        Box(modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { if (player.hushing) player.stop() else player.act(shown) }.semantics { contentDescription = if (shown.press == Act.PLAY) "Play the ad" else word }, Alignment.Center) {
+            PressMark(if (player.hushing) Act.CANCEL else shown.press, Night.ink, 22.dp)
+        }
+    }
+    val place = Modifier.offset { IntOffset(at.x.roundToInt(), at.y.roundToInt()) }.size(px(at.width), px(at.height)).background(Night.page).pointerInput(Unit) { detectTapGestures { } }
+    if (at.height > at.width) Column(place, Arrangement.Bottom, Alignment.CenterHorizontally) { button(Modifier.padding(bottom = 12.dp)) }
+    else Row(place.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Label(if (player.now.state == "paused") "YouTube ad · paused" else "YouTube ad · no sound", Modifier.weight(1f), 14, Night.ink, FontWeight.Medium, 2)
+        button(Modifier)
     }
 }
 
@@ -117,8 +188,8 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             .pointerInput(player, full, skip, hold) {
                 detectTapGestures(
                     onTap = { if (player.spread) open = !open; touched = SystemClock.elapsedRealtime() },
-                    onDoubleTap = { at -> val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) skip else -skip); jump = ahead to SystemClock.elapsedRealtime() } },
-                    onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) } })
+                    onDoubleTap = { at -> if (!player.spread) return@detectTapGestures; val ahead = at.x > size.width / 2; if (!player.now.live || player.now.end > player.now.start) { player.step(if (ahead) skip else -skip); jump = ahead to SystemClock.elapsedRealtime() } },
+                    onLongPress = { if (player.spread && hold > 0 && player.now.playing && !player.now.live) { fast = true; player.rate(hold, keep = false) } })
             }
             .pointerInput(player) {
                 awaitEachGesture {
@@ -218,33 +289,28 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             if (finished) Finished(desk, Modifier.then(fade))
             player.countdown?.let { left -> Countdown(desk, player, left) }
             if (waits) Trouble(desk, Modifier.then(fade))
-            else if (ad) StoppedAd(player, Modifier.align(Alignment.Center).then(fade))
             if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
                 .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
         }
     }
 }
 
-/** While an ad plays its page has every touch. Once it is paused only this Play goes on, since the page starts nothing by itself. */
-@Composable
-internal fun StoppedAd(player: Player, modifier: Modifier) { if (player.preparing || player.now.state == "paused") Middle(player, modifier, play = "Play the ad") }
-
 /**
  * The button in the middle of the picture. A touch does what the button shows at that moment, also when the video has
  * just moved on. From the press until the first picture it says that it prepares, and a touch ends that.
  */
 @Composable
-internal fun Middle(player: Player, modifier: Modifier = Modifier, play: String = "Play", used: () -> Unit = {}) {
+internal fun Middle(player: Player, modifier: Modifier = Modifier, used: () -> Unit = {}) {
     val shown = player.control
     Box(modifier.size(56.dp), Alignment.Center) {
         Box(Modifier.fillMaxSize().clip(Corner).background(Shade).border(1.dp, Night.ink.copy(alpha = .4f), Corner)
-            .clickable(role = Role.Button) { used(); player.act(shown) }.semantics { contentDescription = shown.press.said(play); if (shown.press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) {
+            .clickable(role = Role.Button) { used(); player.act(shown) }.semantics { contentDescription = shown.press.said(); if (shown.press == Act.CANCEL) stateDescription = "Preparing" }, Alignment.Center) {
             AnimatedContent(shown.press, transitionSpec = { fadeIn(Motion.press()) togetherWith fadeOut(Motion.press()) }, label = "play") { PressMark(it, Night.ink, 26.dp) }
         }
         if (shown.press == Act.CANCEL) Label("Preparing", Modifier.wrapContentSize(unbounded = true).offset(y = 46.dp).background(Shade, Corner).padding(horizontal = 8.dp, vertical = 2.dp).clearAndSetSemantics { }, 13, Night.ink, FontWeight.Medium, 1)
     }
 }
-internal fun Act.said(play: String = "Play") = when (this) { Act.PLAY -> play; Act.PAUSE -> "Pause"; Act.CANCEL -> "Cancel" }
+internal fun Act.said() = when (this) { Act.PLAY -> "Play"; Act.PAUSE -> "Pause"; Act.CANCEL -> "Cancel" }
 /** A turning ring with a square in it is something that prepares and can be stopped. */
 @Composable
 internal fun PressMark(press: Act, color: Color, size: Dp) = Box(Modifier.size(size * 1.4f), Alignment.Center) {

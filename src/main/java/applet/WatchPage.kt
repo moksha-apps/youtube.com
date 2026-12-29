@@ -51,6 +51,7 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
     Column(modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(px(frame.top)).background(Night.page))
         Spacer(Modifier.fillMaxWidth().height(px(rest.height)).background(Color.Black))
+        if (player.advert) Spacer(Modifier.height(px(frame.beside)))
         PlayerStuck(desk)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
             if (lost) Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {

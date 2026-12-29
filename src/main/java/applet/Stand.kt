@@ -31,6 +31,8 @@ import kotlinx.coroutines.launch
     val phone get() = min(width, height) < 600 * density
     val wide get() = width > height
     val tabs get() = (56 * density).roundToInt()
+    /** The room for the app's own button beside an ad. */
+    val beside get() = (56 * density).roundToInt()
     /** The picture of the small bar. */
     val mini get() = (60 * density).roundToInt()
     /** Large text has no room beside that picture, so the title stands above it. */
@@ -87,7 +89,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
         // Mounting moves this view. What it shows must survive that.
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.still ?: app.still), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, content = content) } }
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.still ?: app.still), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, LocalStop provides app.desk?.player, content = content) } }
     }
 
     /** New views for a new session. Those of the last one are gone by now. */
@@ -242,11 +244,20 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
         /** Where the picture rests when it is not the small one. */
         fun place(player: Player?, frame: Frame): Box4 {
-            if (player != null && filling(player, frame)) return Box4(0f, 0f, frame.width, frame.height)
-            if (player?.stage == Stage.SHORTS) return Box4(0f, 0f, frame.width, frame.height - frame.bottom - frame.tabs)
+            // An ad has buttons of its own anywhere in its picture, so the app's own lie beside it.
+            val beside = if (player?.advert == true) frame.beside else 0
+            if (player != null && filling(player, frame)) return if (frame.wide) Box4(0f, 0f, frame.width - beside, frame.height) else Box4(0f, 0f, frame.width, frame.height - beside - if (beside > 0) frame.bottom else 0)
+            if (player?.stage == Stage.SHORTS) return Box4(0f, 0f, frame.width, frame.height - frame.bottom - frame.tabs - beside)
             val width = if (frame.phone) min(frame.width, frame.height) else frame.width
             val height = if (player?.tall == true) min(width * 1.25f, frame.height * .6f) else min(width * 9f / 16f, frame.height * .5f)
             return Box4(0f, frame.top.toFloat(), width, height.roundToInt().coerceAtLeast(1))
+        }
+
+        /** Where the button beside an ad is, outside of its picture. Null while the picture is not in its place. */
+        fun beside(player: Player, frame: Frame): Box4? {
+            if (!player.advert || player.stage != Stage.SHORTS && !player.spread) return null
+            val rest = place(player, frame)
+            return if (filling(player, frame) && frame.wide) Box4(rest.width.toFloat(), 0f, frame.beside, frame.height) else Box4(0f, rest.y + rest.height, frame.width, frame.beside)
         }
 
         /**

@@ -88,6 +88,7 @@ internal fun CreatorOptions(desk: Desk, create: Boolean) {
 
 internal fun App.showAppInfo() {
     val details = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", activity.packageName, null))
+    desk?.player?.yields()
     try {
         activity.startActivity(details)
     } catch (_: android.content.ActivityNotFoundException) {
@@ -100,5 +101,6 @@ internal fun App.showAppInfo() {
 /** Where Android lets apps use the microphone. The speech app does the listening, so its permission counts and not the applet's. */
 internal fun App.showMicrophone() {
     val places = listOf("android.settings.PRIVACY_SETTINGS", Settings.ACTION_MANAGE_APPLICATIONS_SETTINGS, Settings.ACTION_SETTINGS)
+    desk?.player?.yields()
     if (places.none { runCatching { activity.startActivity(Intent(it)) }.isSuccess }) tell("This device could not open its settings", open = true)
 }

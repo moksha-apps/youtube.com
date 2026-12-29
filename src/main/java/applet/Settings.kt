@@ -150,6 +150,8 @@ private fun TimeSettings(desk: Desk) {
     Line(null, "Remind me when it's bedtime", if (start == null) "" else if (end == null) "From ${start.shown()}" else "${start.shown()} to ${end.shown()}", start != null) { if (start != null) prefs.bedtime = "" else { if (end == null || prefs.bedtimeEnd == "23:00") prefs.bedtimeEnd = "06:00"; prefs.bedtime = "23:00" } }
     fun ask(from: LocalTime, set: (String) -> Unit) {
         clock.value?.dismiss()
+        // Android's own window has no button that stops a video.
+        if (desk.proven) desk.player.yields()
         if (desk.proven) clock.value = android.app.TimePickerDialog(desk.app.activity, { _, hour, minute ->
             if (desk.proven) set(LocalTime.of(hour, minute).toString())
         }, from.hour, from.minute, DateFormat.is24HourFormat(desk.app.activity)).also { it.show() }

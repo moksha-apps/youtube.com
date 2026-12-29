@@ -49,7 +49,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
                 if (!waits) { if (player.pictured && player.id.isNotEmpty() && player.gone != player.id) Picture("https://i.ytimg.com/vi/${player.id}/oardefault.jpg", 720, Modifier.fillMaxSize(), bed = Night.page); if (!blank && !player.preparing) Slow { Spinner(color = Night.ink, size = 44.dp) } }
             }
         }
-        if (ad) { if (!waits) StoppedAd(player, Modifier.align(Alignment.Center)); return@Box }
+        if (ad && !waits) return@Box
         val plain = player.id.isEmpty() || player.gone == player.id
         var fast by remember(player.id) { mutableStateOf(false) }
         if (!plain) {
@@ -79,6 +79,8 @@ private fun ShortsBar(desk: Desk, frame: Frame, menu: Boolean) =
     Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Night.page.copy(alpha = .6f), Color.Transparent))).padding(top = px(frame.top)).heightIn(min = TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         Label("Shorts", Modifier.weight(1f).semantics { heading() }, 24, Night.ink, FontWeight.Bold, 1)
         IconButton(Glyph.SEARCH, "Search", color = Night.ink) { desk.open(Place.Search()) }
+        val player = desk.player
+        if (player.sounding) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { player.stop() }.semantics { contentDescription = if (player.preparing) "Cancel" else "Pause" }, Alignment.Center) { PressMark(if (player.preparing) Act.CANCEL else Act.PAUSE, Night.ink, 22.dp) }
         if (menu) IconButton(Glyph.MORE, "Short options", color = Night.ink) { desk.sheet = Sheets.ShortMenu }
     }
 

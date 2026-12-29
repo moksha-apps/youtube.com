@@ -267,11 +267,24 @@ class Player(private val desk: Desk) {
     private var voiced: Boolean? = false
     /** The browser has confirmed that it keeps the page silent, and has not been asked for sound since. */
     private var sealed = false
+    /** The browser was asked for sound, and has not confirmed since that the page is silent again. */
+    private var loud by mutableStateOf(false)
     private suspend fun mute(on: Boolean): Boolean {
-        if (!on) sealed = false
+        if (!on) { sealed = false; loud = true }
         val done = try { live.session.setAudioMuted(PLAYER, on) } catch (_: ClientFailure) { false }
-        if (on) sealed = done
+        if (on) { sealed = done; if (done) loud = false }
         return done
+    }
+    /** From a press until the browser confirms silence. All that time a button that stops it is on the screen. */
+    val sounding by derivedStateOf { loud || preparing || runs && !(now.id == id && now.state == "ended") }
+    /** Nothing asks for sound any more, and the browser has not confirmed yet that there is none. */
+    val hushing by derivedStateOf { loud && !runs }
+    /** YouTube's ad has the picture, with buttons of its own in it. */
+    val advert by derivedStateOf { now.ad && now.id == id && id.isNotEmpty() && !picture }
+    /** What the button does that is there while [sounding]. */
+    fun stop() {
+        if (runs) return pause()
+        if (loud) live.scope.launch { if (!silenced() && voiced != true) drop() }
     }
     /** Whether [of] may have sound at this very moment: everything about it is as it was, and the page said so just now. */
     private fun lasts(of: Piece?) = of != null && voice == of && of.turn == turn && of.proof != null && of.proof == proof && of.away == away && !asleep && (runs || away) &&
@@ -633,7 +646,7 @@ class Player(private val desk: Desk) {
         if (!gone) return false
         mountedState = false
         following?.cancel()
-        sealed = false; voiced = null; established = false
+        sealed = false; loud = false; voiced = null; established = false
         desk.app.stand().dropPlayer()
         now = Now()
         return true

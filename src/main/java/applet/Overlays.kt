@@ -89,6 +89,18 @@ private fun <T : Any> opening(value: T?, enter: AnimationSpec<Float>, leave: Ani
     return state
 }
 
+internal val LocalStop = staticCompositionLocalOf<Player?> { null }
+
+/** The room above a sheet or a question. Once the button that stops the sound was there its place is kept, so nothing jumps. */
+@Composable
+private fun above(): androidx.compose.ui.unit.Dp {
+    val player = LocalStop.current
+    var kept by remember { mutableStateOf(false) }
+    val needed = player?.sounding == true
+    SideEffect { if (needed) kept = true }
+    return if (needed || kept) 60.dp else 24.dp
+}
+
 /** A window of its own, without a dim or a movement from Android. */
 @Composable
 private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxScope.() -> Unit) =
@@ -100,7 +112,11 @@ private fun Over(ending: Boolean, leave: () -> Unit, content: @Composable BoxSco
             val away = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
             window?.setFlags(if (ending) away else 0, away)
         }
-        Box(Modifier.fillMaxSize().inert(ending), content = content)
+        Box(Modifier.fillMaxSize().inert(ending)) {
+            content()
+            // The page below cannot be reached from here, so what stops its sound is here too.
+            LocalStop.current?.let { player -> if (player.sounding) StopChip(player, Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 6.dp)) }
+        }
     }
 
 @Composable
@@ -184,7 +200,7 @@ fun <T : Any> Sheet(value: T?, close: () -> Unit, back: () -> Unit = close, over
         } }
         Scrim({ open.value }) { dismiss() }
         val shape = RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp)
-        Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = 24.dp).widthIn(max = 560.dp).fillMaxWidth()
+        Column(Modifier.align(Alignment.BottomCenter).statusBarsPadding().padding(top = above()).widthIn(max = 560.dp).fillMaxWidth()
             .onSizeChanged { height = it.height }
             .graphicsLayer { translationY = (1f - open.value) * size.height }
             .clip(shape).background(colors.edge).padding(top = 1.dp).clip(shape).background(card)
@@ -216,7 +232,7 @@ fun <T : Any> Ask(value: T?, close: () -> Unit, content: @Composable ColumnScope
     val dismiss by rememberUpdatedState(close)
     Over(value == null, { dismiss() }) {
         Scrim({ state.part.value }) { dismiss() }
-        Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(24.dp).widthIn(max = 420.dp).fillMaxWidth()
+        Column(Modifier.align(Alignment.Center).systemBarsPadding().imePadding().padding(horizontal = 24.dp, vertical = above()).widthIn(max = 420.dp).fillMaxWidth()
             .graphicsLayer { val part = state.part.value; alpha = part; scaleX = .96f + part * .04f; scaleY = scaleX }
             .shadow(12.dp, RoundedCornerShape(4.dp)).background(card, RoundedCornerShape(4.dp)).border(1.dp, colors.edge, RoundedCornerShape(4.dp))
             .pointerInput(Unit) { detectTapGestures { } }.verticalScroll(rememberScrollState())
