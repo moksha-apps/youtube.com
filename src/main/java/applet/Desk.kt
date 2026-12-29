@@ -245,9 +245,15 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     /** Until when the videos of a followed channel count as seen. The first look at the feed starts the count. */
     private val since = store.getLong("following", 0L).let { if (it > 0) it else System.currentTimeMillis().also { now -> note("following" to now) } }
     private val visits = mutableStateMapOf<String, Long>()
-    /** What the phone kept, so that a tile on its way in does not hash the channel and look it up on every pass. */
-    private val seen = HashMap<String, Long>()
-    fun visited(channel: String) = visits[channel] ?: seen.getOrPut(channel) { store.getLong("seen ${digest(channel)}", since) }
+    /** When the channel was last looked at. Null until [recall] has read it, so that a tile on its way in never waits for that. */
+    fun visited(channel: String): Long? = visits[channel]
+    /** Reads away from the screen when these channels were last looked at. */
+    suspend fun recall(channels: List<String>) {
+        val fresh = channels.filter { it !in visits }
+        if (fresh.isEmpty()) return
+        val found = withContext(Dispatchers.Default) { fresh.map { it to store.getLong("seen ${digest(it)}", since) } }
+        for ((channel, at) in found) if (channel !in visits) visits[channel] = at
+    }
     fun visit(channel: String) { System.currentTimeMillis().let { visits[channel] = it; note("seen ${digest(channel)}" to it) } }
     /** Empty when there is none. Null when there is one that does not open, which must not be written over. */
     fun draft(key: String): String? = sealed(key)

@@ -120,7 +120,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         val asked = remember(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, neutral, posted, columns, makers) {
             Sought(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral)
         }
-        val laid = laid(page, list, asked)
+        val laid = laid(page, list, asked, desk.prefs::recall)
         // The list itself waits too, because one without rows would forget how far it was scrolled.
         if (laid == null) return@BoxWithConstraints Column(Modifier.padding(room)) { Bones(page, compact) }
         val rows = laid.rows
@@ -252,11 +252,12 @@ internal val Place.Page.isPost get() = path.startsWith("/post/")
 @Composable
 private fun Following(desk: Desk, makers: List<Pair<Who, Long>>) {
     if (makers.isEmpty()) return
+    LaunchedEffect(makers) { desk.prefs.recall(makers.map { (who) -> who.path }) }
     Column {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             LazyRow(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)) {
                 items(makers, { it.first.path }) { (who, newest) ->
-                    val fresh = newest > desk.prefs.visited(who.path)
+                    val fresh = desk.prefs.visited(who.path)?.let { newest > it } == true
                     ChannelTile(who, fresh) { desk.open(Place.Page(FOLLOWING, who.name).apply { channel = who.path; note = if (fresh) "New since your last visit" else "Latest videos" }); desk.prefs.visit(who.path) }
                 }
             }

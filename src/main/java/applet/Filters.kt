@@ -187,13 +187,13 @@ private fun lay(list: Listing, asked: Sought): Laid {
  * Null while there is nothing from before. [Sought.plain] rows never wait, because those before them may tell about the account.
  */
 @Composable
-internal fun laid(page: Place.Page, list: Listing, asked: Sought): Laid? {
+internal fun laid(page: Place.Page, list: Listing, asked: Sought, recall: suspend (List<String>) -> Unit): Laid? {
     var done by remember(page, list) { mutableStateOf(page.laid?.takeIf { it.list === list }) }
     val ready = done?.takeIf { it.asked.same(asked) }
     val direct = remember(list, asked) { if (ready != null) null else if (asked.simple) Laid(list, asked, asked.rows) else if (asked.plain) lay(list, asked) else null }
     LaunchedEffect(page, list, asked) {
         // Only rows that were waited for are news to the screen.
-        val now = ready ?: direct ?: withContext(Dispatchers.Default) { lay(list, asked) }.also { done = it }
+        val now = ready ?: direct ?: withContext(Dispatchers.Default) { lay(list, asked) }.also { recall(it.makers.map { (who) -> who.path }); done = it }
         page.laid = now
     }
     val before = page.laid?.takeIf { it.list === list }
