@@ -753,7 +753,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             // The name and picture of a new account or another channel are on this page. The first rows are not kept waiting for it.
             if (person.guest || next.face.owner == owner) return@launch
             withTimeoutOrNull(20_000) { snapshotFlow { next.feeds.list("/").known }.first { it } }
-            delay(1_500)
+            // This is the one page that loads for a tab nobody opened, so it waits until the account is in front, proven, and stays so.
+            fun there() = desk === next && next.inSight && next.proven
+            do { snapshotFlow { there() }.first { it }; delay(1_500) } while (!there())
             next.load(Place.Page("/feed/library"))
         }
     }
