@@ -28,6 +28,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.sheet?.takeIf { !desk.asks(it) }, desk::dis
         is Sheets.Subscription -> SubscriptionMenu(desk, sheet)
         is Sheets.ListMenu -> ListMenu(desk, sheet)
         is Sheets.PlaylistMenu -> PlaylistMenu(desk, sheet)
+        is Sheets.AlertMenu -> AlertMenu(desk, sheet.alert)
         Sheets.History -> HistoryMenu(desk)
         Sheets.About -> AboutSheet(desk)
         Sheets.Chapters -> ChaptersSheet(desk)

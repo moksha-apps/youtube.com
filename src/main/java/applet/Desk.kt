@@ -600,6 +600,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean?) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
+    data class AlertMenu(val alert: Alert) : Sheets
     data class Forget(val person: Person) : Sheets
     /** Asked before the page of a draft closes. */
     data class Keep(val place: Place.Make) : Sheets

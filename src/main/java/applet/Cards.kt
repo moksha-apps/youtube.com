@@ -285,13 +285,14 @@ internal fun ChannelTile(who: Who, fresh: Boolean = false, press: () -> Unit) = 
 @Composable
 private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().background(if (alert.fresh) surface else paper)) {
     Row(Modifier.fillMaxWidth().clickable(enabled = alert.path.isNotEmpty(), role = Role.Button) { desk.follow(alert.path) }
-        .semantics { if (alert.fresh) stateDescription = "New" }.padding(horizontal = Gutter, vertical = 12.dp), Arrangement.spacedBy(12.dp)) {
+        .semantics { if (alert.fresh) stateDescription = "New" }.padding(start = Gutter, top = 12.dp, bottom = 12.dp), Arrangement.spacedBy(12.dp)) {
         Avatar(alert.avatar, alert.text, 40.dp)
         Column(Modifier.weight(1f)) {
             Label(alert.text, size = 15, color = colors.title, weight = if (alert.fresh) FontWeight.Bold else FontWeight.Normal, lines = 4)
             if (alert.age.isNotEmpty()) Label(alert.age, Modifier.padding(top = 3.dp), 13, if (alert.fresh) colors.error else muted, lines = 1)
         }
         if (alert.image.isNotEmpty()) Picture(alert.image, 256, Modifier.size(86.dp, 48.dp), Corner)
+        IconButton(Glyph.MORE, "Options for ${alert.text}", color = muted, size = 20.dp) { desk.sheet = Sheets.AlertMenu(alert) }
     }
     Divider()
 }

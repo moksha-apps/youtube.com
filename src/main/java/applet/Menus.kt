@@ -133,11 +133,13 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     val id = head.optString("id")
     val name = head.optString("title")
     val videos = remember(sheet) { desk.feeds.list(path).rows.filterIsInstance<Video>().filter { !it.unavailable } }
+    // Only a whole list can be counted, and only for the account that watched.
+    val begun = remember(sheet, desk.proven) { desk.feeds.list(path).takeIf { desk.proven && it.known && !it.more && !it.full }?.rows?.count { it is Video && it.seen > 0 } }
     fun leave() { desk.sheet = null }
     SheetTitle(name)
     if (mine) Line(Glyph.EDIT, "Edit name and description", "Opens the original page") { leave(); desk.app.website(path, "Edit playlist") }
     if (mine) Line(Glyph.PEOPLE, "Collaborate", "Opens the original page") { leave(); desk.app.website(path, "Edit playlist") }
-    if (sheet.page.path == "/playlist?list=WL") Line(Glyph.CHECK, "Remove watched videos", "Opens the original page") { leave(); desk.app.website(path, name) }
+    if (sheet.page.path == "/playlist?list=WL") Line(Glyph.CHECK, "Remove watched videos", if (begun == null) "Opens the original page" else "$begun ${if (begun == 1) "video loaded here shows" else "videos loaded here show"} progress. YouTube decides what counts as watched. Opens the original page.") { leave(); desk.app.website(path, name) }
     if (mine || sheet.page.path == "/playlist?list=WL") Line(Glyph.ADD, "Add videos") { leave(); desk.open(Place.Search()) }
     if (sheet.page.kept) Line(Glyph.HIDE, "Hide unavailable videos", on = sheet.page.tidy) { sheet.page.tidy = !sheet.page.tidy }
     if (canSharePlaylist(id, head.optString("privacy"), head.optBoolean("keepable"))) Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/playlist?list=$id", name) }
@@ -155,6 +157,16 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(path, name) }
     if (mine) Line(Glyph.DELETE, "Delete playlist", "Opens the original page", tint = colors.error) { leave(); desk.app.website(path, "Delete playlist") }
+}
+
+/** Hiding a notification, and turning off those of a channel, happen under the bell of YouTube's own page. */
+@Composable
+internal fun AlertMenu(desk: Desk, alert: Alert) {
+    fun leave() { desk.sheet = null }
+    SheetTitle(alert.text)
+    if (alert.path.isNotEmpty()) Line(Glyph.OPEN, "Open") { leave(); desk.follow(alert.path) }
+    Line(Glyph.HIDE, "Hide, or turn off this kind", "Opens YouTube. Open the bell there, then the menu of this notification.") { leave(); desk.visit(Destination.NOTIFICATIONS) }
+    Line(Glyph.SETTINGS, "Notification settings", "Opens YouTube's settings") { leave(); desk.visit(Destination.SETTINGS, "Notification settings") }
 }
 
 /** Everything that changes the history itself happens on YouTube's page, which asks before it does. */
