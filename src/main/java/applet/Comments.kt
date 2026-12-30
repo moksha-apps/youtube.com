@@ -145,12 +145,24 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
         var all by remember { mutableStateOf(whole) }
         Linked(desk, it.body, Modifier.fillMaxWidth().clickable(enabled = !all, onClickLabel = "Read all") { all = true }.animateContentSize(Motion.quick()).padding(top = 3.dp), 15, if (all) Int.MAX_VALUE else 5)
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
-            val liked = it.vote == "like" && LocalProven.current
-            Row(Modifier.widthIn(min = 62.dp).semantics(mergeDescendants = true) { contentDescription = "${it.likes.ifEmpty { "0" }} likes" }, verticalAlignment = Alignment.CenterVertically) {
-                Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
-                Label(it.likes, Modifier.padding(start = 6.dp), 13, muted)
+            val key = "commentVote $video/${comment.key}"
+            val initial = it.vote.lowercase().ifEmpty { "none" }
+            val vote = if (LocalProven.current) desk.actions.now(key, initial, it.voteAt) else "none"
+            val liked = vote == "like"
+            val voting = desk.actions.pending(key)
+            val active = reachable && !desk.live.person.privateViewing && !desk.actions.busy && video == desk.player.id
+            fun choose(choice: String) {
+                if (desk.live.guest) desk.app.add() else desk.actions.rateComment(video, comment.key, vote, choice)
             }
-            if (reachable && !desk.live.guest && !desk.live.person.privateViewing) IconButton(Glyph.DISLIKE, "Dislike on YouTube", color = muted, size = 17.dp, room = 44.dp) { if (video == desk.player.id) commentPath(video, comment.key)?.let { path -> desk.app.website(path, "Comment") } }
+            Row(Modifier.widthIn(min = 62.dp).heightIn(min = 44.dp).clip(Corner)
+                .clickable(enabled = active, role = Role.Button) { choose("like") }
+                .semantics(mergeDescendants = true) { contentDescription = if (voting) "Saving rating" else if (liked) "Remove comment like" else "Like comment" }, verticalAlignment = Alignment.CenterVertically) {
+                Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
+                Label(if (voting) "…" else if (vote == initial) it.likes else "", Modifier.padding(start = 6.dp), 13, muted)
+            }
+            if (reachable && !desk.live.person.privateViewing) IconButton(Glyph.DISLIKE,
+                if (vote == "dislike") "Remove comment dislike" else "Dislike comment",
+                color = if (vote == "dislike") onSurfaceAccent else muted, size = 17.dp, room = 44.dp, enabled = active) { choose("dislike") }
             if (reachable && !desk.live.person.privateViewing) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) {
                 if (desk.live.guest) desk.app.add() else if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }

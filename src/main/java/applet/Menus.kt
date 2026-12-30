@@ -135,7 +135,7 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
     if (sheet.now == null) Line(Glyph.PERSON, "Check your subscription", "YouTube did not say here whether you follow this channel") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    if (sheet.now == true) Line(Glyph.PERSON_OFF, "Unsubscribe", "On YouTube's own page", tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
+    if (sheet.now == true) Line(Glyph.PERSON_OFF, if (desk.actions.pending("subscribed ${sheet.channel}")) "Unsubscribing…" else "Unsubscribe", enabled = !desk.actions.busy, tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
 }
 
 /** What can be done with a playlist before it is opened. */

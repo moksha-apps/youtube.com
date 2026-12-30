@@ -184,7 +184,24 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         item("votes") { Votes(desk, value) }
         item("share") { Pill(Glyph.SHARE, "Share") { if (player.id == id) desk.shareHere() } }
-        item("save") { Pill(Glyph.SAVE, "Save", value != null && desk.following) {
+        desk.watchSource?.takeIf { it.first.id == id && !desk.live.guest && desk.provenHere }?.let { (video, source) ->
+            item("later") {
+                val remove = source.path == Actions.WATCH_LATER
+                val change = remember(video, remove) { desk.actions.laterChange(video, remove) }
+                val pending = desk.actions.pending(change.key)
+                val done = desk.actions.now(change.key, "", 0) == change.to
+                val label = when {
+                    pending -> if (remove) "Removing…" else "Saving…"
+                    done -> if (remove) "Removed" else "Saved to Watch later"
+                    desk.actions.unsettled(change).isNotEmpty() -> "Check Watch later"
+                    else -> change.title
+                }
+                Pill(if (done) Glyph.CHECK else Glyph.CLOCK, label, !desk.actions.busy && !done) {
+                    if (player.id == id && desk.watchSource?.first === video) desk.actions.later(change, source)
+                }
+            }
+        }
+        item("save") { Pill(Glyph.SAVE, "Save to playlist", value != null && desk.following) {
             desk.actions.save(id, player.title)
         } }
         if (!desk.live.guest) item("report") { Pill(Glyph.FLAG, "Report on YouTube") { desk.app.website(player.path, "Report") } }

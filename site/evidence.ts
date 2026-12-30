@@ -26,7 +26,7 @@ export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checkin
       if (active === pending && pending.accepted === null && pending.check && !pending.checking) void confirm(pending, pending.check);
     }, 600);
   }
-  if (attempt.mentions.some(([key]) => key === 'commentText')) {
+  if (attempt.mentions.some(([key]) => key === 'commentText' || key === 'actions')) {
     // Drop the form key and text when the observation window closes, even when the site never responds.
     const pending = active;
     setTimeout(() => {
@@ -60,6 +60,11 @@ function outcome({ kind, status, body, asked }: Answer): boolean | null {
     const created = all(body.actions, action);
     const ids = created.length === 1 ? all(created[0], 'commentId') : [];
     return ids.length > 0 && typeof ids[0] === 'string' && ids[0] && ids.every(id => id === ids[0]) ? true : null;
+  }
+  if (kind === 'comment/perform_comment_action') {
+    const results = body.actionResults;
+    return asked.actions?.length === 1 && results?.length === 1 && typeof results[0]?.succeeded === 'boolean'
+      ? results[0].succeeded : null;
   }
   if (kind === 'feedback') {
     const said: Json[] = body.feedbackResponses ?? [];

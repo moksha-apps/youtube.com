@@ -53,6 +53,14 @@ class Actions(private val desk: Desk) {
             "YouTube opens at this $kind. Press ${if (to == "dislike" || to == "none" && now == "dislike") "Dislike" else "Like"} there.", if (short) "/shorts/$id" else "/watch?v=$id", desk.player.title, listOf("/playlist?list=LL")))
     }
 
+    fun rateComment(video: String, id: String, now: String, choice: String) {
+        if (video != desk.player.id || !desk.provenHere || busy) return
+        val path = commentPath(video, id) ?: return
+        val to = if (choice == now) "none" else choice
+        press(Change("commentVote", "$video/$id", now, to, "Rate this comment",
+            "Check the rating on the original comment.", path, "Comment"))
+    }
+
     fun save(id: String, title: String, short: Boolean = false) = press(Change("saved", id, "", "", "Save to a playlist",
         "YouTube opens at this ${if (short) "Short" else "video"}. Press Save there and choose your playlists.", if (short) "/shorts/$id" else "/watch?v=$id", title, SAVED))
 
@@ -81,7 +89,8 @@ class Actions(private val desk: Desk) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         val command = when {
             change.effect == "like" -> "setLike"
-            change.effect == "subscribed" && change.to == "true" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
+            change.effect == "commentVote" -> "setCommentVote"
+            change.effect == "subscribed" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
             change.effect == "later" -> if (context == PLAYER) "setRelated" else "setRow"
             else -> null
         }
@@ -128,6 +137,7 @@ class Actions(private val desk: Desk) {
         // An earlier version named a playlist after the video, and what a menu did after its row.
         val (effect, id) = when (write.command) {
             "postComment" -> "comment" to write.target
+            "setCommentVote" -> "commentVote" to write.target
             "setLike" -> "like" to write.target
             "setSubscribed", "setFollowing" -> "subscribed" to write.target
             "setSaved" -> "saved" to write.target.substringBefore('.')
@@ -157,12 +167,13 @@ class Actions(private val desk: Desk) {
         if (busy) return tell("Finishing your last change…")
         if (unsettled(change).isNotEmpty()) { desk.sheet = Sheets.There(change); return }
         val video = desk.player.id
+        val fromWatch = change.effect == "later" && change.id == video && desk.sheet == null
         val spot = desk.spot
         val sheet = desk.showing
         val visit = desk.live.visits
         val owner = desk.me
         fun current() = desk.proven && desk.inSight && desk.live.visits == visit && desk.me == owner &&
-            desk.spot == spot && desk.showing === sheet && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
+            desk.spot == spot && desk.showing === sheet && (!fromWatch || desk.provenHere && !desk.player.away && desk.player.id == video) && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
         if (!current()) return tell("Wait for YouTube to finish loading")
         val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
             "owner" to owner, "video" to video, "page" to page, "entry" to change.entry)
@@ -173,8 +184,12 @@ class Actions(private val desk: Desk) {
             when (result) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
+                    if (change.effect == "subscribed" && change.to == "false") {
+                        if (current()) desk.sheet = null
+                        tell("Unsubscribed")
+                    }
                     if (change.effect == "later") {
-                        if (desk.showing === sheet) desk.sheet = null
+                        if (!fromWatch && current()) desk.sheet = null
                         tell(if (change.to == "true") "Saved to Watch later" else "Removed from Watch later")
                     }
                 }

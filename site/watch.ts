@@ -9,7 +9,7 @@ import { all, endsOf, even, find, markOf, only, shownAt, source, text, trim, typ
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
 /** The comments of the open video in the website's own order, to find one of them on its page. */
-let threads: { video: string; rows: Row[]; form?: string } = { video: '', rows: [] };
+let threads: { video: string; rows: Row[]; children?: Set<string>; form?: string } = { video: '', rows: [] };
 
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
@@ -146,14 +146,14 @@ export function watched(answer: Answer) {
   if (answer.kind !== 'next' && answer.kind !== 'browse') return;
   if (answer.body.contents?.singleColumnWatchNextResults) return opened(id, answer.body);
   if (current() !== id) return;
-  for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action, even(answer.mark));
+  for (const action of [...answer.body.onResponseReceivedEndpoints ?? [], ...answer.body.onResponseReceivedActions ?? []]) added(id, action, even(answer.mark), answer.sentAt);
 }
 
 /** What YouTube calls the list next to a video. */
 const BESIDE = ['watch-next-feed', 'related-items'];
 
 /** YouTube names the part of the page that new rows belong to. */
-function added(id: string, action: Json, mark: string) {
+function added(id: string, action: Json, mark: string, sentAt: number) {
   const first = action.reloadContinuationItemsCommand;
   const part = first ?? action.appendContinuationItemsAction;
   if (!part) return;
@@ -167,10 +167,17 @@ function added(id: string, action: Json, mark: string) {
     sorts: (find(head.sortMenu, 'subMenuItems') ?? []).map((one: Json) => ({ title: text(one.title), on: one.selected === true })),
   }));
   const page = readPage({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: items } }] });
+  for (const row of page.rows) if (row.kind === "comment") row.data.voteAt = sentAt;
   const parent = /^comment-replies-item-(.+)$/.exec(target)?.[1];
   if (parent) {
     const key = `replies:${id}:${parent}`;
-    if (threads.video === id && read.includes(key)) accept(key, page.rows, page.more, holds(key) && !first, endsOf(items));
+    if (threads.video === id && read.includes(key)) {
+      if (threads.rows.some(row => row.key === parent)) {
+        const ids = threads.children ??= new Set<string>();
+        for (const row of page.rows) if (row.kind === 'comment' && ids.size < 2000) ids.add(row.key);
+      }
+      accept(key, page.rows, page.more, holds(key) && !first, endsOf(items));
+    }
     return;
   }
   if (/comment/.test(target) || page.rows.some(row => row.kind === 'comment')) {
@@ -201,6 +208,10 @@ function added(id: string, action: Json, mark: string) {
   ends.forEach(end => own?.ends.add(end));
   if (!first) own?.used.add(mark);
   accept(`related:${id}`, page.rows, page.more, !first, ends);
+}
+
+export function voteTarget(video: string, id: string) {
+  return commentsFor(video, id) || (threads.video === video && current() === video && threads.children?.has(id));
 }
 
 export function commentsFor(video: string, parent: string, form?: string | null) {

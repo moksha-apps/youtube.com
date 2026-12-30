@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 93 partial, 64 blocked and 21 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 94 partial, 64 blocked and 20 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -60,6 +60,7 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 93 
 - [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. On Samsung, opening the menu marked the underlying rows aria-hidden. The app now requires one attached row with both IDs and a nonempty layout, plus a visible removal button.
 - [ ] Check the unconfirmed menu state and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
 - [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
+- [ ] Verify comment thumbs in both directions, Unsubscribe, and Watch later from the player after changing videos. Check the destination and result before repeating an uncertain action.
 - [ ] Verify successful and rejected ratings, rating removal, subscribing and rejected Watch later changes with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
 - Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
@@ -117,7 +118,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
 | 3.1 Channel | Select a creator, page through matching uploads and reset. |
 | 3.2 Filter | Check Shorts, live, posts, progress and recent uploads across the time boundary. |
-| 3.3 Manage subscriptions | Compare loaded activity with coverage. Change alerts and unsubscribe on YouTube. |
+| 3.3 Manage subscriptions | Compare loaded activity with coverage. Change alerts on YouTube. Check unsubscribe against the exact channel. |
 | 4.1 Control | Check scrub, double tap, hold, release, rotation, drag and Back. |
 | 4.2 Subscribe | Check the player and channel header. Require the exact channel ID and confirmation. |
 | 4.3 Chapters | Open details and seek to the selected chapter. |
@@ -251,8 +252,8 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Video page `Watch` | Partial | Rate or subscribe in the player. Pick playlists on YouTube. No download. |
-| Subscribed `Subscribed` | Partial | Wait for confirmation before switching to Subscribed. Unsubscribe on YouTube. |
+| Video page `Watch` | Partial | A supported card brings Watch later into the player. Rate or subscribe in the player. Pick playlists on YouTube. No download. |
+| Subscribed `Subscribed` | Partial | Wait for confirmation before switching to Subscribed. Verify the channel before unsubscribing. |
 | Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
 | Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download. |
@@ -324,7 +325,7 @@ See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/a
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Comments `Comments` | Partial | Read comments and post through a verified form. Rate on YouTube. |
+| Comments `Comments` | Partial | Read comments and post through a verified form. Rate a matched comment here. Check the fallback for a missing vote control. |
 | Replies `Thread` | Partial | Read replies and respond to a known parent through its own form. |
 | Sort comments `Csort` | Partial | Offer supplied orders. Timed needs a live example. |
 | No comments `Cempty` | Partial | Explain empty discussions. Check whether the first comment has a matching form. |
@@ -385,7 +386,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Podcasts `Chpods` | Partial | Open podcast collections where supplied. |
 | Playlists `Chlists` | Partial | Browse channel playlists. |
 | Notification level `Bellsheet` | Blocked | No confirmed alert levels or changes for this signed-in channel. |
-| Unsubscribe `Unsub` | Handoff | Open the channel on YouTube to unsubscribe. |
+| Unsubscribe `Unsub` | Partial | Unsubscribe on a matched channel. Verify the confirmation on device. |
 | About `Chabout` | ✅ Done | Read supplied details and links. Explain a failed request for more. |
 | Search in channel `Chsearch` | ✅ Done | Search within the channel. Wait for completion before reporting a count. |
 | Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |

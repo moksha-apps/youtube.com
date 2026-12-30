@@ -1,4 +1,4 @@
-import type { Command, Control } from '@moksha/page';
+import { dialogAction, type Command, type Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
 import { headNow, videoNow, watchLaterNow } from './fresh.ts';
 import { allowed, go, here } from './browse.ts';
@@ -7,7 +7,7 @@ import { drawnControl, oneControl, underVideo } from './player.ts';
 import { posting, preparePost } from './post.ts';
 import { openVideoMenu, rowIsCurrent } from './rows.ts';
 import { all, isVideo, source } from './values.ts';
-import { partOf } from './watch.ts';
+import { partOf, voteTarget } from './watch.ts';
 
 /** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
 interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string; entry: string }
@@ -54,7 +54,8 @@ const SUBSCRIBE = 'yt-subscribe-button-view-model';
 
 /** A handle or a display name is never enough to identify a channel. */
 function subscription(call: Call) {
-  if (!CHANNEL.test(call.id) || call.now !== 'false' || call.to !== 'true') return null;
+  const leaving = call.now === 'true' && call.to === 'false';
+  if (!CHANNEL.test(call.id) || !leaving && (call.now !== 'false' || call.to !== 'true')) return null;
   const root = call.page ? location.pathname + location.search === call.page && oneControl([...document.querySelectorAll<HTMLElement>(HEADER)])
     : isVideo(call.video) && partOf(call.video);
   if (!root) return null;
@@ -62,6 +63,12 @@ function subscription(call: Call) {
   const button = model && oneControl([...model.querySelectorAll<HTMLElement>('button')]);
   if (!button || !available(button)) return null;
   const data = source(model);
+  if (leaving) {
+    const endpoints = all(data, 'unsubscribeEndpoint');
+    if (!endpoints.length || endpoints.some(e => e.channelIds?.length !== 1 || e.channelIds[0] !== call.id)) return null;
+    const title = button.getAttribute('aria-label') || button.textContent || '';
+    return /^(subscribed|unsubscribe)\b/i.test(title.trim()) && data.subscribed !== false ? button : null;
+  }
   const joins = all(data, 'subscribeEndpoint');
   if (joins.some(one => one?.channelIds?.length !== 1 || one.channelIds[0] !== call.id)) return null;
   if (data.disableSubscribeButton === true || data.subscribed === true || pressed(button) === 'true') return null;
@@ -99,6 +106,28 @@ function watchLater(call: Call) {
   return oneControl(buttons);
 }
 
+// Only use the active thread's own toggle and the operation supplied for its current direction.
+function commentRating(call: Call) {
+  const [video, id, extra] = call.id.split('/');
+  if (extra !== undefined || video !== call.video || !id || !partOf(video) || !voteTarget(video, id)) return null;
+  const row = oneControl([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')].filter(r => source(r)?.commentId === id));
+  if (!row) return null;
+  const pair = [...row.querySelectorAll<HTMLElement>('ytm-comment-action-buttons-renderer button[aria-pressed]')]
+    .filter(b => b.closest('ytm-comment-renderer') === row && drawnControl(b) && available(b));
+  const half = (re: RegExp) => oneControl(pair.filter(b => re.test(b.ariaLabel?.trim() ?? '')));
+  const up = half(/^(like|unlike|remove like)\b/i);
+  const down = half(/^(dislike|remove dislike)\b/i);
+  if (!up || !down || ![up, down].every(b => /^(true|false)$/.test(pressed(b) ?? ''))) return null;
+  const state = pressed(up) === 'true' ? 'like' : pressed(down) === 'true' ? 'dislike' : 'none';
+  if (pressed(up) === 'true' && pressed(down) === 'true' || !['like','dislike','none'].includes(call.to)) return null;
+  const kind = call.to === 'none' ? call.now : call.to;
+  const button = kind === 'like' ? up : down;
+  const toggle = source(row)?.actionButtons?.commentActionButtonsRenderer?.[kind+'Button']?.toggleButtonRenderer;
+  const endpoint = pressed(button) === 'true' ? toggle?.toggledServiceEndpoint : toggle?.defaultServiceEndpoint;
+  const action = endpoint?.performCommentActionEndpoint?.action;
+  return typeof action === 'string' && action && toggle.isToggled === (pressed(button) === 'true') ? { button, state, action } : null;
+}
+
 const RULES: Record<string, Rule> = {
   like: {
     control: call => underVideo(() => rating(call)?.button ?? null),
@@ -106,8 +135,14 @@ const RULES: Record<string, Rule> = {
     kinds: call => call.to === 'like' ? /^like\/like$/ : call.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/,
     mentions: call => [['videoId', call.id]], check: reread,
   },
+  commentVote: {
+    control: call => underVideo(() => commentRating(call)?.button ?? null),
+    state: (_, call) => underVideo(() => commentRating(call)?.state ?? null),
+    kinds: () => /^comment\/perform_comment_action$/,
+    mentions: call => [['actions', underVideo(() => commentRating(call)!.action)]],
+  },
   subscribed: {
-    control: call => underVideo(() => subscription(call)), state: () => 'false', kinds: () => /^subscription\/subscribe$/,
+    control: call => underVideo(() => subscription(call)), state: (_, call) => call.now, kinds: call => call.to === 'true' ? /^subscription\/subscribe$/ : /^subscription\/unsubscribe$/,
     mentions: call => [['channelIds', call.id]], check: reread,
   },
   later: {
@@ -136,10 +171,18 @@ const gate: Command<any> = (_, call: Call) => {
   if (!found || state === null) throw new Error('The page does not say what this would change');
   if (state === call.to) return already(call);
   if (state !== call.now) throw new Error('It is not as the app showed it');
+  const leaving = call.effect === 'subscribed' && call.to === 'false';
+  const confirm = leaving ? dialogAction(document, 'Unsubscribe', dialog => {
+    const ids = [dialog, ...dialog.querySelectorAll('ytm-confirm-dialog-renderer,ytm-button-renderer,button-view-model')]
+      .flatMap(node => all(source(node), 'unsubscribeEndpoint'));
+    return ids.length > 0 && ids.every(e => e.channelIds?.length === 1 && e.channelIds[0] === call.id);
+  }) : null;
   return {
     // The hidden page is covered, so a press does not wait for the element to be in view.
-    steps: [{ op: 'click' as const, target: locate(found), force: true, timeoutMs: 0 }],
-    guard: (at: Element | null) => {
+    steps: [{ op: 'click' as const, target: locate(found), force: true, timeoutMs: 0 }, ...(confirm ? [{ ...confirm.step, force: true }] : [])],
+    guard: (at: Element | null, completed: number) => {
+      if (completed === 1 && confirm) return account() === call.owner &&
+        (call.page ? here() === call.page : !!partOf(call.video)) && underVideo(() => confirm.accepts(at));
       if (at !== found || account() !== call.owner || rule.control(call) !== found || rule.state(found, call) !== call.now) return false;
       begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds(call), mentions: rule.mentions(call), check: rule.check?.(call) });
       return true;
@@ -151,7 +194,7 @@ const gate: Command<any> = (_, call: Call) => {
 
 export const commands: Record<string, Command<any>> = {
   postComment: posting(locate),
-  setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
+  setCommentVote: gate, setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
 
 /** A channel by its id. A handle can move to another channel, so nothing is read again by it. */

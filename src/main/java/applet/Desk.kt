@@ -636,12 +636,20 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     /** A video chosen in a playlist plays as part of it. */
+    // Retain at most one source card. A different video must never borrow its menu.
+    var watchSource by mutableStateOf<Pair<Video, From>?>(null)
+        private set
+
     fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
         if (video.unavailable) app.tell("This video is not available", open = true)
         // A card belongs to the account, so its Play does not wait for the account to be proven again.
         else if (!live.guest && !proven) app.tell("Wait for YouTube to verify this page and try again", open = true)
-        else player.consent(video.id) { player.play(if (list == null) video else video.copy(set = list), tapped); player.panel = Panel.NONE }
+        else player.consent(video.id) {
+            watchSource = if (from?.context == MAIN && (from.path == Actions.WATCH_LATER || video.acts.any { it.first == "later" })) video to from else null
+            player.play(if (list == null) video else video.copy(set = list), tapped)
+            player.panel = Panel.NONE
+        }
     }
 
     /** Plays these in order. A list of the website is named, so that YouTube knows it too. */
