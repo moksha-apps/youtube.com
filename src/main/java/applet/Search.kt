@@ -94,7 +94,8 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     }
                 } }
             }
-            val channel = told.value?.takeIf { place.channel.isEmpty() && typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONObject("channel")
+            // Only the answer for exactly these words names a channel.
+            val channel = told.value?.takeIf { place.channel.isEmpty() && typed.isNotEmpty() && typed == it.optString("text") }?.optJSONObject("channel")
             if (channel != null) item("channel") {
                 val name = channel.optString("name")
                 Veil(!desk.proven) { Column {
