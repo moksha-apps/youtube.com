@@ -8,6 +8,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.runtime.*
@@ -69,7 +70,10 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx
     // A retained tab can return with its last row already visible. Read the restored
     // layout on each visit, even if it never emits another scroll event.
     LaunchedEffect(page, list, idle.value) {
-        if (idle.value) return@LaunchedEffect
+        if (idle.value) {
+            if (page.list.isScrollInProgress) page.list.stopScroll()
+            return@LaunchedEffect
+        }
         withFrameNanos { }
         snapshotFlow {
             val layout = page.list.layoutInfo

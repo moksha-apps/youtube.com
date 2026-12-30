@@ -98,7 +98,7 @@ private fun Desk.keeps(place: Place) = place is Place.Page && place.path != "/sh
 
 /**
  * The open page, and the way from one to the next. A deeper page comes in from the end edge and Back returns it there.
- * Between tabs the new page is there at once and only shifts a little, in the order of the bar. While a finger holds the Back gesture, [Desk.leaving]
+ * Between tabs the indicator moves and the page appears in place. While a finger holds the Back gesture, [Desk.leaving]
  * moves the page part of the way.
  */
 @Composable
@@ -111,9 +111,10 @@ private fun Travel(desk: Desk, low: Int) {
             when {
                 still -> seek.snapTo(now)
                 part != null && beneath != null -> seek.seekTo(part * .6f, beneath)
+                // Keep the retained page still. Moving every thumbnail for a tab change
+                // costs several frames on a phone with an active browser.
+                seek.currentState.tab != now.tab || seek.targetState.tab != now.tab -> seek.snapTo(now)
                 seek.currentState.place !== now.place -> seek.animateTo(now)
-                // Another tab was on its way and shows already, while presses belong to this page again.
-                seek.targetState.tab != now.tab -> seek.snapTo(now)
                 seek.fraction > 0f -> {
                     // The gesture was given up, so the page goes back to where it rests.
                     coroutineScope { animate(seek.fraction, 0f, animationSpec = Motion.quick()) { at, _ -> launch { seek.seekTo(at) } } }
@@ -182,7 +183,7 @@ private fun fading(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float>
     else -> Motion.quickOut()
 }
 
-/** Between tabs only the page that comes moves. */
+/** A predictive Back gesture can still reveal another tab. */
 private fun sliding(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
     mine.place === to.place -> if (from.tab == to.tab) Motion.page() else Motion.quick()
     mine.place === from.place && from.tab == to.tab -> if (to.depth < from.depth) Motion.pageOut() else Motion.page()
