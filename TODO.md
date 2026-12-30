@@ -66,6 +66,7 @@ Removing an account and Finish removing were never exercised on a phone. The ref
 | `974a720` | Live suggestions appeared. Speed changes and captions on and off worked. Automatic next stalled and landscape could persist on a flat phone. |
 | `7115582` | First display after installation took 2,534 ms. Two searches, audible playback after a press, full screen by button, return to portrait and the mini player worked. Android Home and return were silent. The run avoided removal and rapid reversal. It did not cover automatic next, Shorts, captions or the offline list. |
 | `694da60` | On Samsung, Home opened Play on. Link with TV code expanded the steps. Back returned to Home. Add to queue on a Home video and then View showed one waiting item with Repeat disabled. The run stopped before opening the external YouTube app. |
+| `2c77783` | On Samsung, using the arrow beside a suggested search filled in the longer query. The field stayed focused and suggestions followed the new text. |
 
 The first four tab changes on Samsung Dev went to You, Home, You and Home. At `694da60`, Android counted 52 janky frames out of 80 with a 90th percentile of 93 ms. At `2c77783`, moving only the marker and stopping hidden feeds gave 56 out of 68 and 150 ms. The applet keeps the previous transition. Repeat both cold and warm runs before attributing a cause.
 
@@ -336,7 +337,7 @@ See [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Search `Search` | ✅ Done | Enter a query or reuse a recent search. |
-| Suggestions `Typing` | Partial | The current request supplies words and a possible channel. Verify a live channel suggestion and reopening the keyboard. |
+| Suggestions `Typing` | Partial | The current request supplies words and a possible channel. Verify a live channel suggestion and reopening a dismissed keyboard. |
 | Voice search `Voice` | Blocked | Android handles speech. No in-app recorder or microphone permission. |
 | Microphone off `Voicedeny` | Partial | No result can mean several things. Offer Android settings without claiming refusal. |
 | Clear recent `Searchclr` | Partial | Confirm local clearing. YouTube keeps its own history. |
@@ -452,7 +453,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | Connected apps `Setconn` | Blocked | Review and unlink connections on the provider page. |
 | Billing page `Billing` | Handoff | Open purchases and memberships on YouTube. |
 | Family Center page `Family` | Blocked | Only the help destination is known. |
-| Playback `Setplay` | Partial | No background audio setting, stable volume, cards, annotations, ambient colour or preferred languages. |
+| Playback `Setplay` | Partial | Ambient colour uses a thumbnail already in memory. Check all themes, a missing poster, account loss and Reduce motion. No background audio setting, stable volume, cards, annotations or preferred languages. |
 | Skip length `Skipset` | ✅ Done | Choose a skip interval and network quality preferences. |
 | Video quality `Setquality` | ✅ Done | Choose a skip interval and network quality preferences. |
 | Preferred languages `Langpref` | Blocked | YouTube manages preferred languages. |

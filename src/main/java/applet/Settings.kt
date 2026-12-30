@@ -228,6 +228,11 @@ private fun PlaybackSettings(desk: Desk) {
     Line(null, "Mini player when I leave a video", on = prefs.mini) { prefs.mini = !prefs.mini }
     Line(null, "Picture in picture", "If YouTube allows it for your account", prefs.picture) { prefs.picture = !prefs.picture }
     Line(null, "Show Shorts", "Off takes away the Shorts tab and every row of Shorts", prefs.shorts) { prefs.shorts = !prefs.shorts }
+    Group("In the video") {
+        Line(null, "Ambient colour behind the player", "Use a soft tint from the video thumbnail when available", prefs.ambient) {
+            prefs.ambient = !prefs.ambient
+        }
+    }
 }
 
 internal val QUALITIES = listOf("" to "Automatic", "hd2160" to "2160p", "hd1440" to "1440p", "hd1080" to "1080p", "hd720" to "720p", "large" to "480p", "medium" to "360p", "small" to "240p", "tiny" to "144p")

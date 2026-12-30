@@ -190,6 +190,7 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     var skip by word("skip", "10")
     var holdSpeed by word("holdSpeed", "2")
     var timeout by word("timeout", "3")
+    var ambient by flag("ambient", false)
     var mini by flag("mini", true)
     var chatView by word("chatView", "top")
     var chatTimes by flag("chatTimes", false)

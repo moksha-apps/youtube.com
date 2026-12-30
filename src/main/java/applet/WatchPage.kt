@@ -10,13 +10,16 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** The page of the open video. It leaves room for the picture, which another view draws. */
@@ -60,6 +63,11 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
         if (player.advert) Spacer(Modifier.height(px(frame.beside)))
         PlayerStuck(desk)
         Box(Modifier.weight(1f).fillMaxWidth(), Alignment.TopCenter) {
+            if (!hidden && desk.prefs.ambient && player.spread && !player.fills && player.panel == Panel.NONE) {
+                player.seed?.takeIf { it.id == player.id && it.image.isNotEmpty() }?.let { video ->
+                    key(desk, video.id, video.image) { Ambient(desk.images, video.image) }
+                }
+            }
             Veil(hidden, lines = true) { Box(Modifier.fillMaxSize().inert(player.panel != Panel.NONE), Alignment.TopCenter) { LazyColumn(Modifier.widthIn(max = 840.dp).fillMaxSize(), state, PaddingValues(bottom = px(frame.bottom) + 16.dp)) {
                 item("title") { Head(desk, value) }
                 item("owner") { Owner(desk, value) }
@@ -108,6 +116,32 @@ fun WatchPage(desk: Desk, modifier: Modifier) {
             }
         }
     }
+}
+
+/** Sample the poster once, without reading video frames or asking for a new image. */
+@Composable
+private fun Ambient(images: Images, url: String) {
+    val tint by produceState(Color.Transparent) {
+        val poster = images.ready(url, 720) ?: images.ready(url, 384) ?: images.ready(url, 480)
+            ?: images.ready(url, 256) ?: return@produceState
+        // A hardware image may need a software copy. Skip unusually tall posters.
+        if (poster.height > 1024) return@produceState
+        value = withContext(Dispatchers.Default) {
+            val row = IntArray(poster.width)
+            try {
+                poster.readPixels(row, startY = poster.height / 2, height = 1)
+            } catch (_: IllegalStateException) {
+                return@withContext Color.Transparent
+            }
+            fun mean(shift: Int) = row.sumOf { (it ushr shift) and 255 } / row.size
+            Color(mean(16), mean(8), mean(0))
+        }
+    }
+    val strength = if (colors.dark) .14f else .09f
+    val opacity = animateFloatAsState(if (tint == Color.Transparent) 0f else strength,
+        if (LocalReducedMotion.current) androidx.compose.animation.core.snap() else Motion.quick(), label = "poster tint")
+    Spacer(Modifier.fillMaxWidth().height(108.dp).graphicsLayer { alpha = opacity.value }
+        .background(Brush.verticalGradient(listOf(tint, tint.copy(alpha = 0f)))))
 }
 
 /** The title and what is known at a glance. The rest is in the description. */
