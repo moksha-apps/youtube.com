@@ -184,7 +184,7 @@ private fun spoken(seconds: Int): String {
     return if (all >= 60) "${all / 60} h ${all % 60} min" else "$all min"
 }
 
-/** What was watched here in the last seven days. Other phones and computers are not in it, and it says so. */
+/** What was watched here in the seven days that end today, against the seven before them. Other phones and computers are not in it, and it says so. */
 @Composable
 private fun Week(prefs: Prefs) {
     val today = LocalDate.now()
@@ -195,13 +195,13 @@ private fun Week(prefs: Prefs) {
     val change = (total - before.sum()) / 7f / 60
     val most = week.maxOf { days[it] ?: 0 }.coerceAtLeast(1)
     Column(Modifier.padding(Gutter).fillMaxWidth().background(card, Corner).border(1.dp, line, Corner).padding(Gutter)) {
-        Label("LAST 7 DAYS", size = 11, color = colors.error, weight = FontWeight.Medium, family = Mono, spacing = 1.sp)
+        Label("THIS WEEK", size = 11, color = colors.error, weight = FontWeight.Medium, family = Mono, spacing = 1.sp)
         Label(spoken(total), Modifier.padding(top = 4.dp), 24, colors.title, FontWeight.Bold)
         fun minutes(all: Float) = if (all < 1) "less than a minute" else all.roundToInt().let { if (it == 1) "1 minute" else "$it minutes" }
-        Label((if (total == 0) "Nothing watched in this applet yet." else "On average ${minutes(total / 7f / 60)} a day in this applet.") + when {
+        Label((if (total == 0) "Nothing watched in this applet yet." else "${minutes(total / 7f / 60).replaceFirstChar(Char::uppercase)} a day in this applet.") + when {
             before.isEmpty() || total == 0 -> ""
-            abs(change) < 1 -> " About the same as in the 7 days before."
-            else -> " ${minutes(abs(change))} a day ${if (change < 0) "less" else "more"} than in the 7 days before."
+            abs(change) < 1 -> " About the same as last week."
+            else -> " ${minutes(abs(change))} ${if (change < 0) "less" else "more"} than last week."
         }, Modifier.padding(top = 2.dp), 13.5f, muted)
         if (prefs.shortsSeconds >= 60) Label("${spoken(prefs.shortsSeconds)} of Shorts today.", size = 13.5f, color = muted)
         Row(Modifier.fillMaxWidth().padding(top = 14.dp).clearAndSetSemantics {
