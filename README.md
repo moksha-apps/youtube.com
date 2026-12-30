@@ -30,7 +30,7 @@ Sharing a passage doesn't publish a public clip. To create one, sign in and choo
 
 ## Choose how to watch
 
-Open **You**, then **Settings**. Under **Appearance**, switch between the default Moksha theme, Classic Light and Classic Dark. Under **Time management**, set a break reminder or a daily Shorts limit. Under **Playback**, turn off **Show Shorts** to hide the Shorts tab and shelves.
+Open **You**, then **Settings**. Under **Appearance**, switch between the default Moksha theme, Classic Light and Classic Dark. Under **Time management**, set a break reminder or a daily Shorts limit. Under **Playback**, turn off **Show Shorts** to hide the Shorts tab and shelves. Turn on **Ambient colour behind the player** for a soft tint from a thumbnail the applet already has.
 
 Autoplay starts on. Turn it off in Playback to stop suggested videos playing automatically. Muted feed previews start off for new profiles. The browser must confirm that it can mute the page. If it cannot, the applet can refuse to open YouTube. Retry checks the page and account. Press Play again if playback paused or the previous start was interrupted.
 

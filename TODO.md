@@ -68,7 +68,17 @@ Removing an account and Finish removing were never exercised on a phone. The ref
 | `694da60` | On Samsung, Home opened Play on. Link with TV code expanded the steps. Back returned to Home. Add to queue on a Home video and then View showed one waiting item with Repeat disabled. The run stopped before opening the external YouTube app. |
 | `2c77783` | On Samsung, using the arrow beside a suggested search filled in the longer query. The field stayed focused and suggestions followed the new text. |
 
-The first four tab changes on Samsung Dev went to You, Home, You and Home. At `694da60`, Android counted 52 janky frames out of 80 with a 90th percentile of 93 ms. At `2c77783`, moving only the marker and stopping hidden feeds gave 56 out of 68 and 150 ms. The applet keeps the previous transition. Repeat both cold and warm runs before attributing a cause.
+### Switching tabs on Samsung
+
+Each signed-in Dev run switched to You, Home, You and Home. The table shows Android's janky frames out of all frames, followed by the 90th percentile frame time. The first run and the next two runs on the same installation are separate.
+
+| Build and transition | First run | Warm run 1 | Warm run 2 |
+| --- | --- | --- | --- |
+| `694da60`, baseline | 52/80, 93 ms | No sample | No sample |
+| `2c77783`, move only the marker and stop hidden feeds | 56/68, 150 ms | 43/50, 69 ms | 41/48, 57 ms |
+| `384a5a2`, restored transition | 58/58, 250 ms | 34/48, 65 ms | 48/51, 53 ms |
+
+The samples vary too much to establish a speedup. The applet keeps the original transition. These figures do not measure startup or time to live content.
 
 ## Flow checklist
 
