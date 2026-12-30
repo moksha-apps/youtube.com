@@ -109,7 +109,11 @@ private fun Modifier.shortTouch(desk: Desk, rest: Box4, fast: (Boolean) -> Unit)
                 }
             },
             onLongPress = { if (hold > 0 && player.now.playing && !player.now.live) { held = true; fast(true); player.rate(hold, keep = false) } },
-            onDoubleTap = { val told = desk.vote(player.told); if (told != null && told != "like") desk.actions.like(player.id, told, "like", short = true) },
+            onDoubleTap = {
+                val value = player.told
+                val vote = desk.vote(value)?.let { desk.actions.now("like ${player.id}", it, value?.optLong("at") ?: 0) }
+                if (vote != null && vote != "like" && !desk.actions.busy) desk.actions.like(player.id, vote, "like", short = true)
+            },
             onTap = { player.act(shown) })
     }.pointerInput(player, rest) {
         val speed = VelocityTracker()
@@ -162,9 +166,9 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
             val was = desk.follows(owner, desk.provenHere)
             val on = desk.actions.follows(who.id, was, value.optLong("at"))
             if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
-                if (on == false) desk.actions.subscribe(who.id, who.name, was, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, was)
+                if (on == false) desk.actions.subscribe(who.id, who.name, on, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, on)
             }.padding(horizontal = 6.dp), Alignment.Center) {
-                Label(when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, Modifier.clip(Corner).background(if (on == false) Night.ink else Night.ink.copy(alpha = .2f)).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on == false) Night.page else Night.ink, FontWeight.Bold, 1)
+                Label(if (desk.actions.pending("subscribed ${who.id}")) "Subscribing…" else when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, Modifier.clip(Corner).background(if (on == false) Night.ink else Night.ink.copy(alpha = .2f)).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on == false) Night.page else Night.ink, FontWeight.Bold, 1)
             }
         }
     }
@@ -192,9 +196,10 @@ private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment
     val value = player.told
     val told = desk.vote(value)
     val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told, value?.optLong("at") ?: 0)
-    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, told, if (vote == to) "none" else to, short = true)
-    Side(Glyph.LIKE, value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null) { turn("like") }
-    Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null) { turn("dislike") }
+    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, vote, if (vote == to) "none" else to, short = true)
+    val pending = desk.actions.pending("like ${player.id}")
+    Side(Glyph.LIKE, if (pending) "Saving…" else value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null && !pending) { turn("like") }
+    Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null && !pending) { turn("dislike") }
     Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
     Side(Glyph.SAVE, "Save", "Save") { desk.actions.save(player.id, player.title, short = true) }
     Side(Glyph.SHARE, "Share", "Share") { if (desk.following) desk.share(player.id, player.title) }

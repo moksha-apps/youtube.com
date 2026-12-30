@@ -202,7 +202,7 @@ internal fun SleepSheet(desk: Desk) {
 @Composable
 internal fun There(desk: Desk, change: Change) {
     val open = desk.actions.unsettled(change)
-    SheetTitle(change.title, change.how)
+    SheetTitle(change.title, if (open.isEmpty()) change.how else "Check the original page before trying again. This app won’t repeat the change.")
     val noted = open.filterNot(desk.prefs::hidden)
     if (noted.isNotEmpty()) Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
     else if (open.isNotEmpty()) Note("An earlier try is not confirmed.")

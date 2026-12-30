@@ -42,7 +42,7 @@ When **Who is watching?** appears, choose a profile or guest access. If the save
 
 If the applet reports a failed account-list change, free space and use **Force stop** in Android settings before reopening. **Go back to the last saved settings** can lose the newest change. The applet can preserve up to three damaged copies per file. Removal can erase damaged copies of shared lists. **Finish removing** retries all eligible pending removals, including that shared cleanup. Older channel data and browser sign-ins can remain. Clearing app storage would remove every local profile and session.
 
-The applet saves encrypted drafts locally, including one post draft and separate video and Short details. Continuing to YouTube can copy text to the Android clipboard. Check the account in Studio or Google because those pages open separately. You finish posting, rating, subscribing and saving on the website. Searches and playback can still affect YouTube history. See the [product guide](SPEC.md) for recovery and privacy details.
+The applet saves encrypted drafts locally, including one post draft and separate video and Short details. Continuing to YouTube can copy text to the Android clipboard. Check the account in Studio or Google because those pages open separately. Rate a video, subscribe or save to Watch later here when YouTube identifies the action. Playlist selection and unsubscribe use the original page. Searches and playback can still affect YouTube history. See the [product guide](SPEC.md) for recovery and privacy details.
 
 ## For developers
 
@@ -82,7 +82,7 @@ The Standalone app is written to `build/outputs/apk/standalone/developer/applet-
 
 - For an unexpected list, trace [browse](site/browse.ts) and [row parsing](site/rows.ts) before changing [the native screens](src/main/java/applet/).
 - For playback, follow [watch data](site/watch.ts) and [player controls](site/player.ts). Check both the first open and switching videos.
-- For account changes, follow [identity](site/identity.ts), the [native action list](src/main/java/applet/Actions.kt#L32) and the [website rules](site/commands.ts#L24). Both lists are empty. The applet can refresh metadata and save local settings and drafts. It sends no native account changes. A page visit alone supplies no [evidence](site/evidence.ts) of success.
+- For account changes, follow [identity](site/identity.ts), the [native action list](src/main/java/applet/Actions.kt) and the [website rules](site/commands.ts). The page checks the account, target and current state before the press. Only the matching reply or a fresh read can confirm a change. A page visit alone supplies no [evidence](site/evidence.ts) of success.
 
 ### Contributing
 

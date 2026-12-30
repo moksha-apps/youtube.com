@@ -164,8 +164,9 @@ fun Follow(desk: Desk, channel: String, now: Boolean?, at: Long, modifier: Modif
     val on = desk.actions.follows(channel, now, at)
     if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
     // After a visit to the website it is not known until YouTube says so, and what can be done stays within reach.
-    Action(when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null) {
-        if (on == false) desk.actions.subscribe(channel, name, now, true) else desk.sheet = Sheets.Subscription(channel, page, name, now)
+    val pending = desk.actions.pending("subscribed $channel")
+    Action(if (pending) "Subscribing…" else when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null, enabled = !pending) {
+        if (on == false) desk.actions.subscribe(channel, name, on, true, page) else desk.sheet = Sheets.Subscription(channel, page, name, on)
     }
 }
 

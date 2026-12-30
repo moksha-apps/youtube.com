@@ -2,10 +2,12 @@ import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
 import { headNow, videoNow } from './fresh.ts';
 import { account } from './identity.ts';
-import { isVideo } from './values.ts';
+import { openVideoMenu, rowIsCurrent } from './rows.ts';
+import { all, isVideo, only, shownAt, source } from './values.ts';
+import { partOf } from './watch.ts';
 
 /** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
-interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string }
+interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string }
 
 /** How the website shows one effect. Every part of it has to come from markup that was seen on the website and written down. */
 interface Rule {
@@ -14,14 +16,90 @@ interface Rule {
   /** What that control says about how it is now. Null when it does not say. */
   state: (control: HTMLElement, call: Call) => string | null;
   /** The question a press sends, and what it has to name. */
-  kinds: RegExp;
+  kinds: (call: Call) => RegExp;
   mentions: (call: Call) => Mention[];
   /** Reads from YouTube whether the change is there, for when its answer does not say so itself. */
   check?: (call: Call) => Check;
 }
 
-/** No control of the website has been observed with its target and its change on it yet, so the app sends nothing here. */
-const RULES: Record<string, Rule> = {};
+const available = (button: HTMLElement) => !button.closest(':disabled, [aria-disabled=true], [inert], [aria-hidden=true]');
+const pressed = (button: HTMLElement) => button.getAttribute('aria-pressed');
+const reread = (call: Call) => async () =>
+  account() === call.owner && await told(call.effect, call.id) === call.to && account() === call.owner;
+
+/** Both halves must belong to the current player. A stale neighbour on the Shorts carousel cannot supply either half. */
+function rating(call: Call) {
+  const root = isVideo(call.id) && call.id === call.video && partOf(call.id);
+  if (!root || !['like', 'dislike', 'none'].includes(call.to) || !['like', 'dislike', 'none'].includes(call.now)) return null;
+  const half = (kind: string) => {
+    const tag = kind + '-button-view-model';
+    const button = only([...root.querySelectorAll<HTMLElement>(tag + ' button')]);
+    if (!button || !available(button) || !['true', 'false'].includes(pressed(button) ?? '')) return null;
+    // Some renderers carry the video on the section, others repeat it in the button's own instructions.
+    const endpoints = all(source(button.closest(tag)), 'likeEndpoint');
+    return endpoints.every(one => one?.target?.videoId === call.id) ? button : null;
+  };
+  const like = half('like');
+  const dislike = half('dislike');
+  if (!like || !dislike || like === dislike || pressed(like) === 'true' && pressed(dislike) === 'true') return null;
+  const state = pressed(like) === 'true' ? 'like' : pressed(dislike) === 'true' ? 'dislike' : 'none';
+  return { state, button: (call.to === 'none' ? call.now : call.to) === 'like' ? like : dislike };
+}
+
+const HEADER = 'yt-page-header-view-model, page-header-view-model, ytm-c4-tabbed-header-renderer';
+const SUBSCRIBE = 'yt-subscribe-button-view-model';
+
+/** A handle or a display name is never enough to identify a channel. */
+function subscription(call: Call) {
+  if (!CHANNEL.test(call.id) || call.now !== 'false' || call.to !== 'true') return null;
+  const root = call.page ? location.pathname + location.search === call.page && only([...document.querySelectorAll<HTMLElement>(HEADER)])
+    : isVideo(call.video) && partOf(call.video);
+  if (!root) return null;
+  const model = only([...root.querySelectorAll<HTMLElement>(SUBSCRIBE)].filter(one => source(one)?.channelId === call.id));
+  const button = model && only([...model.querySelectorAll<HTMLElement>('button')]);
+  if (!button || !available(button)) return null;
+  const data = source(model);
+  const joins = all(data, 'subscribeEndpoint');
+  if (joins.some(one => one?.channelIds?.length !== 1 || one.channelIds[0] !== call.id)) return null;
+  if (data.disableSubscribeButton === true || data.subscribed === true || pressed(button) === 'true') return null;
+  const label = (button.getAttribute('aria-label') || button.textContent || '').trim();
+  return /^subscribe\b/i.test(label) ? button : null;
+}
+
+/** Only a direct Watch later action qualifies. A generic Save button may open a picker or select another playlist. */
+function watchLater(call: Call) {
+  if (!isVideo(call.id) || !rowIsCurrent(call.page) || call.now !== 'false' || call.to !== 'true') return null;
+  const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
+  const buttons: HTMLElement[] = [];
+  for (const choice of choices) {
+    if (!shownAt(choice)) continue;
+    const edits = all(source(choice), 'playlistEditEndpoint');
+    if (edits.length !== 1 || edits[0]?.playlistId !== 'WL' || edits[0].actions?.length !== 1) continue;
+    const edit = edits[0].actions[0];
+    if (edit?.action !== 'ACTION_ADD_VIDEO' || edit.addedVideoId !== call.id) continue;
+    const entry = choice.matches('ytm-menu-service-item-renderer, yt-list-item-view-model');
+    const button = only([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
+    if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
+  }
+  return only(buttons);
+}
+
+const RULES: Record<string, Rule> = {
+  like: {
+    control: call => rating(call)?.button ?? null,
+    state: (_, call) => rating(call)?.state ?? null,
+    kinds: call => call.to === 'like' ? /^like\/like$/ : call.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/,
+    mentions: call => [['videoId', call.id]], check: reread,
+  },
+  subscribed: {
+    control: subscription, state: () => 'false', kinds: () => /^subscription\/subscribe$/,
+    mentions: call => [['channelIds', call.id]], check: reread,
+  },
+  later: {
+    control: watchLater, state: () => 'false', kinds: () => /^browse\/edit_playlist$/,
+    mentions: call => [['playlistId', 'WL'], ['addedVideoId', call.id], ['action', 'ACTION_ADD_VIDEO']],
+  },
+};
 
 let marks = 0;
 /** Names one element, so that the press goes to it and to nothing that looks the same. */
@@ -34,7 +112,7 @@ function locate(element: Element) {
 /** The only place that presses something that changes the account. The app decides which effects may come here. */
 const gate: Command<any> = (_, call: Call) => {
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
-  if (!rule) throw new Error('This is done on the website itself');
+  if (!rule || call.id !== call.target || call.owner !== account()) throw new Error('This is done on the website itself');
   const found = rule.control(call);
   const state = found && rule.state(found, call);
   if (!found || state === null) throw new Error('The page does not say what this would change');
@@ -45,7 +123,7 @@ const gate: Command<any> = (_, call: Call) => {
     steps: [{ op: 'click' as const, target: locate(found), force: true, timeoutMs: 0 }],
     guard: (at: Element | null) => {
       if (at !== found || account() !== call.owner || rule.control(call) !== found || rule.state(found, call) !== call.now) return false;
-      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds, mentions: rule.mentions(call), check: rule.check?.(call) });
+      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds(call), mentions: rule.mentions(call), check: rule.check?.(call) });
       return true;
     },
     until: () => settled(call.submissionId),
@@ -80,6 +158,15 @@ async function told(effect: string, id: string): Promise<string> {
 const looks = new Map<string, string>();
 
 export const commandControls = {
+  readyChange: async (call: Call) => {
+    const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
+    if (!rule || call.owner !== account()) return { ready: false };
+    if (call.effect === 'later' && !watchLater(call) && openVideoMenu(call.page, call.id)) {
+      for (let i = 0; i < 10 && call.owner === account() && !watchLater(call); i++) await new Promise(done => setTimeout(done, 80));
+    }
+    const button = call.owner === account() && rule.control(call);
+    return { ready: !!button && rule.state(button, call) === call.now };
+  },
   /** Reads how something is after the person was on the website. Each new [turn] asks YouTube once. */
   look: ({ effect, id, turn }: { effect: string; id: string; turn: string }) => {
     if (!looks.has(turn)) {

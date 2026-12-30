@@ -21,7 +21,10 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
     Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
     if (desk.player.queue.isNotEmpty()) Line(Glyph.LIST, "View queue") { leave(); desk.viewQueue() }
-    if ("later" in acts) Line(Glyph.CLOCK, "Save to Watch later", "On YouTube's own page") { desk.actions.later(video) }
+    if ("later" in acts && sheet.from != null) {
+        val pending = desk.actions.pending("later ${video.id}")
+        Line(Glyph.CLOCK, if (pending) "Saving…" else "Save to Watch later", enabled = !pending) { desk.actions.later(video, sheet.from) }
+    }
     if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }

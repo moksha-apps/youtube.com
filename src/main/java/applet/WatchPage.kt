@@ -209,18 +209,19 @@ private fun Votes(desk: Desk, value: JSONObject?) {
     val told = if (value == null) null else desk.vote(value)
     // A rating that is not known is shown as none, but it cannot be pressed.
     val vote = if (told == null) "none" else desk.actions.now("like $id", told, value!!.optLong("at"))
-    val quiet = if (told == null) colors.onDisabled else ink
+    val pending = desk.actions.pending("like $id")
+    val quiet = if (told == null || pending) colors.onDisabled else ink
     Row(Modifier.height(44.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner), verticalAlignment = Alignment.CenterVertically) {
         val liked = vote == "like"
         val tint = if (liked) onSurfaceAccent else quiet
-        Row(Modifier.fillMaxHeight().clickable(enabled = told != null, role = Role.Button) { if (told != null) desk.actions.like(id, told, if (liked) "none" else "like") }
+        Row(Modifier.fillMaxHeight().clickable(enabled = told != null && !pending, role = Role.Button) { if (told != null) desk.actions.like(id, vote, if (liked) "none" else "like") }
             .semantics(true) { contentDescription = "Like"; selected = liked }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.LIKE, Modifier.pop(liked), tint, 19.dp, if (liked) tint else Color.Transparent)
-            Rolling(value?.optString("likes").orEmpty().ifEmpty { "Like" }, Modifier.padding(start = 8.dp), 14f, tint, FontWeight.Bold)
+            Rolling(if (pending) "Saving…" else value?.optString("likes").orEmpty().ifEmpty { "Like" }, Modifier.padding(start = 8.dp), 14f, tint, FontWeight.Bold)
         }
         Spacer(Modifier.width(1.dp).height(24.dp).background(line))
         val disliked = vote == "dislike"
-        Box(Modifier.fillMaxHeight().width(48.dp).clickable(enabled = told != null, role = Role.Button) { if (told != null) desk.actions.like(id, told, if (disliked) "none" else "dislike") }
+        Box(Modifier.fillMaxHeight().width(48.dp).clickable(enabled = told != null && !pending, role = Role.Button) { if (told != null) desk.actions.like(id, vote, if (disliked) "none" else "dislike") }
             .semantics { contentDescription = "Dislike"; selected = disliked }, Alignment.Center) { Icon(Glyph.DISLIKE, Modifier.pop(disliked), if (disliked) onSurfaceAccent else quiet, 19.dp, if (disliked) onSurfaceAccent else Color.Transparent) }
     }
 }

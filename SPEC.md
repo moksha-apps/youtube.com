@@ -36,7 +36,7 @@ A list can show placeholders, waiting, offline, retry, empty content or a reques
 
 Tap a thumbnail or title to watch. Tap a channel separately to browse it. Cards can show duration, progress, age, views, live status or a scheduled start. Choose a supplied topic, open a shelf or use the new videos prompt. When watch history is off, Home can offer history settings or search. Posts can include pictures, poll choices, results and a discussion link. Voting and rating open the post on YouTube.
 
-Hold a video card or tap its menu. **Play next** puts it ahead of waiting items. **Add to queue** appends it. Share sends a link. Watch later, playlist saves and reports open YouTube where available. A video row without a unique feedback destination cannot send Not interested or Don't recommend this channel. The applet offers no delayed Undo. A post or Short can instead open its own page, which may omit those actions.
+Hold a video card or tap its menu. **Play next** puts it ahead of waiting items. **Add to queue** appends it. Share sends a link. Watch later can save directly when the menu identifies one addition of this video to Watch later. Otherwise it offers to open the video. Choosing other playlists and reporting still use YouTube. A video row without a unique feedback destination cannot send Not interested or Don't recommend this channel. The applet offers no delayed Undo. A post or Short can instead open its own page, which may omit those actions.
 
 On Android 9 and later a centred Home card outside Incognito can show an animated thumbnail after a second. It has no sound. New empty settings start with previews off. Profiles with other settings but no stored preview choice retain the older Wi-Fi default. Explicit choices persist. Wi-Fi only requires an unmetered Wi-Fi connection. Reduced motion, an open player or menu, or leaving the applet prevents a preview.
 
@@ -48,7 +48,7 @@ Search sends text to YouTube for suggestions before submission. Only suggestions
 
 Quick filters include Unwatched and shortcuts for types, recent uploads and live results. The Filters sheet groups type, duration, upload date, features and sort. Combine features, reset choices or apply with Show results. Some filters ask YouTube for a new result set. Local filtering and sorting cover rows received so far. Results can include channels, playlists and Shorts. Open a hashtag for its own list.
 
-A channel shows the tabs YouTube supplies, such as videos, Shorts, live, podcasts, playlists and posts. Search this channel scopes a query to an identified channel. About shows available details and links. The channel menu offers sharing, the original page and eligible moderation or report routes. Subscription, membership and hiding a user finish on YouTube. A members-only post and its discussion need current account confirmation.
+A channel shows the tabs YouTube supplies, such as videos, Shorts, live, podcasts, playlists and posts. Search this channel scopes a query to an identified channel. About shows available details and links. The channel menu offers sharing, the original page and eligible moderation or report routes. Subscribe here when the header identifies the channel. Membership, unsubscribe and hiding a user finish on YouTube. A members-only post and its discussion need current account confirmation.
 
 You brings together personal destinations such as History, playlists, Watch later and creator tools. Guests see a sign-in invitation. If the applet cannot identify an own channel, it can open YouTube's account page. Search or filter loaded history locally. Repeated visits can point to the same video, so individual removal stays unavailable. Use YouTube for pausing or clearing history and for past comments, posts and live messages.
 
@@ -62,6 +62,12 @@ The applet tries to keep detected ads silent and leaves ad controls to YouTube. 
 - Swipe up or use the full-screen button to expand. Swipe down or go Back to leave full screen. Rotation can also change the layout. Back closes an open reply thread or player panel before minimizing the regular player. Drag down to minimize directly. With the mini player off, minimizing closes the video. Tap the mini player or drag up to restore. Drag down or close to dismiss. A short drag settles back.
 - The mini player keeps the video available while browsing. Android picture in picture is separate and depends on device and YouTube support. Home can leave a visible small window playing. Do not assume background audio. Before opening another window through the applet, the player can wait up to five seconds for silence. A changed page, Back or leaving can cancel the pending visit. The wait does not bound Android launch time or cover an SDK recording timer.
 - A reported failure without playable media can show Video unavailable with retry, Home and original-page actions. The same actions are available in landscape and full screen. Back to Home closes the video and returns to the feed, stopping first if a draft needs attention. New playable state can clear the error. Age and membership restrictions offer the applicable continuation or provider page. An ended stream has its own message and suggestions.
+
+### Rating and subscribing
+
+Tap Like or Dislike to rate the open video. Tap the selected rating again to remove it. Subscribe uses the channel ID on the current video or channel header. While a change is pending the app shows progress. It updates the selection after YouTube confirms the change. The displayed count can still reflect the last page load.
+
+If the page cannot identify the control or current state, the app offers to open the original page. If confirmation is lost, check the original page before acting again. Closing the notice does not resend anything.
 
 ### Details and player settings
 
@@ -93,7 +99,7 @@ Live chat uses a separate guest reader. The page must confirm guest access. That
 
 Comments can be closed, empty or available with site-provided sorts. Expand long text, open a thread, load more replies or follow a highlighted comment. The menu can copy text, share a link or open the author. Ratings, translation, reports and changes to your own comments open YouTube. A local comment belongs to a video and a reply belongs to its parent there. Save and copy the draft before finishing on the original page.
 
-Shorts opens a vertical player. Swipe up for the next item and down for the previous one. Tap to pause or resume, hold for temporary speed and double-tap to request a like when the current rating permits it. The like finishes on YouTube. Open the channel, description, comments, share sheet or sound page. More offers captions, speed and a full-screen view that hides the buttons and title. Remix explains the choices and opens YouTube. At the daily limit playback stops. Leave Shorts or choose Ignore today.
+Shorts opens a vertical player. Swipe up for the next item and down for the previous one. Tap to pause or resume, hold for temporary speed and double-tap to request a like when the current rating permits it. The app checks the active Short before sending the rating. Open the channel, description, comments, share sheet or sound page. More offers captions, speed and a full-screen view that hides the buttons and title. Remix explains the choices and opens YouTube. At the daily limit playback stops. Leave Shorts or choose Ignore today.
 
 ## Sharing and creating
 

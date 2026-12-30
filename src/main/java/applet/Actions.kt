@@ -2,6 +2,7 @@ package applet
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.setValue
 import computer.nirvana.moksha.client.ClientFailure
@@ -12,7 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class Outcome { DONE, FAILED, UNSURE }
+enum class Outcome { DONE, FAILED, UNSURE, WEBSITE }
 
 /**
  * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
@@ -22,18 +23,11 @@ data class Change(val effect: String, val id: String, val now: String, val to: S
     val key get() = "$effect $id"
 }
 
-/**
- * Everything that changes something on YouTube. An effect is sent from here only when it stands in [SENT]. For every
- * other one YouTube's own page opens at that thing and the person does it there, because nobody has seen yet how the
- * website says which thing its button would change.
- */
+/** Serialize changes so each observed answer belongs to just one pending press. */
 class Actions(private val desk: Desk) {
-    /** The page and the command each effect goes through. An effect comes in once its button was seen on the website with its target and its change on it. */
-    private val SENT = emptyMap<String, Pair<String, String>>()
-
-    private val running = HashSet<String>()
-    /** Something that was sent has not reached its end yet. */
-    val busy get() = running.isNotEmpty()
+    private var running by mutableStateOf<String?>(null)
+    val busy get() = running != null
+    fun pending(key: String) = running == key
 
     /** What YouTube said at [at], when it was asked again. Empty when the person was on the website and YouTube has not said since. */
     private data class Picked(val to: String, val at: Long)
@@ -61,18 +55,23 @@ class Actions(private val desk: Desk) {
     fun save(id: String, title: String, short: Boolean = false) = press(Change("saved", id, "", "", "Save to a playlist",
         "YouTube opens at this ${if (short) "Short" else "video"}. Press Save there and choose your playlists.", if (short) "/shorts/$id" else "/watch?v=$id", title, SAVED))
 
-    fun subscribe(channel: String, name: String, now: Boolean, to: Boolean) = press(Change("subscribed", channel, "$now", "$to", if (to) "Subscribe to ${name.ifEmpty { "this channel" }}" else "Unsubscribe from ${name.ifEmpty { "this channel" }}",
-        if (to) "YouTube opens at this channel. Press Subscribe there." else "YouTube opens at this channel, where you can unsubscribe.", if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }, FOLLOWED))
+    fun subscribe(channel: String, name: String, now: Boolean, to: Boolean, page: String = "") = press(Change("subscribed", channel, "$now", "$to", if (to) "Subscribe to ${name.ifEmpty { "this channel" }}" else "Unsubscribe from ${name.ifEmpty { "this channel" }}",
+        if (to) "YouTube opens at this channel. Press Subscribe there." else "YouTube opens at this channel, where you can unsubscribe.", if (channel.startsWith("@")) "/$channel" else "/channel/$channel", name.ifEmpty { "Channel" }, FOLLOWED), page = page)
 
     fun keep(list: String, name: String, now: Boolean, to: Boolean) = press(Change("kept", list, "$now", "$to", if (to) "Save “$name”" else "Remove “$name”",
         "YouTube opens at this playlist. Its own button ${if (to) "saves it" else "takes it out of your library"}.", "/playlist?list=$list", name, listOf("/feed/library", "/feed/playlists")))
 
-    fun later(video: Video) = press(Change("later", video.id, "", "", "Save to Watch later", "YouTube opens at “${video.title}”. Press Save there and choose Watch later.", video.path, video.title, SAVED))
+    fun later(video: Video, from: From) = press(Change("later", video.id, "false", "true", "Save to Watch later", "YouTube opens at “${video.title}”. Press Save there and choose Watch later.", video.path, video.title, SAVED), from.path, from.context)
 
-    private fun press(change: Change) {
+    private fun press(change: Change, page: String = "", context: String = if (page.isEmpty()) PLAYER else MAIN) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
-        val through = SENT[change.effect]
-        if (through == null) desk.sheet = Sheets.There(change) else send(change, through.first, through.second)
+        val command = when {
+            change.effect == "like" -> "setLike"
+            change.effect == "subscribed" && change.to == "true" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
+            change.effect == "later" -> if (context == PLAYER) "setRelated" else "setRow"
+            else -> null
+        }
+        if (command == null) desk.sheet = Sheets.There(change) else send(change, context, command, page)
     }
 
     /**
@@ -113,6 +112,7 @@ class Actions(private val desk: Desk) {
             "setLike" -> "like" to write.target
             "setSubscribed", "setFollowing" -> "subscribed" to write.target
             "setSaved" -> "saved" to write.target.substringBefore('.')
+            "setRelated", "setRow" -> if ('.' !in write.target) "later" to write.target else write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
             "setKept" -> "kept" to write.target
             else -> write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
         }
@@ -134,42 +134,68 @@ class Actions(private val desk: Desk) {
     private fun tell(text: String) { if (desk.app.desk === desk) desk.app.tell(text) }
 
     /** Sends one change once. While an earlier try about the same thing is open, the person looks at that first. */
-    private fun send(change: Change, context: String, command: String) {
+    private fun send(change: Change, context: String, command: String, page: String) {
+        if (busy) return tell("Finishing your last change…")
         if (unsettled(change).isNotEmpty()) { desk.sheet = Sheets.There(change); return }
-        if (!running.add(change.key)) return tell("YouTube is still working on your last change to this")
+        val video = desk.player.id
+        val spot = desk.spot
+        val sheet = desk.showing
+        val visit = desk.live.visits
+        val owner = desk.me
+        fun current() = desk.proven && desk.inSight && desk.live.visits == visit && desk.me == owner &&
+            desk.spot == spot && desk.showing === sheet && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
+        if (!current()) return tell("Wait for YouTube to finish loading")
+        val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
+            "owner" to owner, "video" to video, "page" to page)
+        running = change.key
         desk.scope.launch {
-            val result = try { submit(change, context, command) } finally { running -= change.key }
-            // Only what YouTube confirmed is shown as done.
-            if (result == Outcome.DONE) chosen[change.key] = Picked(change.to, System.currentTimeMillis())
-            if (result != Outcome.FAILED) desk.changed(*change.lists.toTypedArray())
-            if (result == Outcome.FAILED) tell("YouTube did not change this")
-            if (result == Outcome.UNSURE && desk.app.desk === desk) desk.sheet = Sheets.There(change)
+            val result = try { submit(change, context, command, arguments, ::current) } finally { running = null }
+            if (desk.app.desk !== desk) return@launch
+            when (result) {
+                Outcome.DONE -> {
+                    chosen[change.key] = Picked(change.to, System.currentTimeMillis())
+                    if (change.effect == "later") {
+                        if (current()) desk.sheet = null
+                        tell("Saved to Watch later")
+                    }
+                }
+                Outcome.UNSURE -> {
+                    if (change.effect in READ) chosen[change.key] = Picked("", System.currentTimeMillis())
+                    if (current()) desk.sheet = Sheets.There(change) else tell("YouTube hasn’t confirmed your change")
+                }
+                Outcome.WEBSITE -> if (current()) desk.sheet = Sheets.There(change)
+                Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
+            }
+            if (result == Outcome.DONE || result == Outcome.UNSURE) desk.changed(*change.lists.toTypedArray())
         }
     }
 
-    private suspend fun submit(change: Change, context: String, command: String): Outcome {
+    private suspend fun submit(change: Change, context: String, command: String, arguments: org.json.JSONObject, current: () -> Boolean): Outcome {
         val session = desk.live.session
+        var sent = false
         return try {
-            // Both pages have to be this account's now. The page that plays proves only itself.
             val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
                 .associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return Outcome.FAILED }
-            val visit = desk.live.visits
+            fun valid() = current() && proofs.all { (proof, held) -> proof.held.value == held }
+            if (!valid()) return Outcome.FAILED
+            val feed = if (context == MAIN) desk.feeds else desk.around
+            if (feed.tell("readyChange", arguments)?.optBoolean("ready") != true) return Outcome.WEBSITE
+            if (!valid()) return Outcome.FAILED
             val write = Submission(context, command, change.id, UUID.randomUUID().toString(), UUID.randomUUID().toString(), session.actionRevision(context, command, change.id))
             if (!desk.prefs.sent(change.key, write)) return Outcome.FAILED
-            // Writing that down took a moment, in which either page may have become somebody else's.
-            if (desk.app.desk !== desk || desk.app.checking || desk.live.website || desk.live.visits != visit || desk.player.away || proofs.any { (proof, held) -> proof.held.value != held }) {
+            if (!valid()) {
                 desk.prefs.settled(write)
                 return Outcome.FAILED
             }
-            val receipt = session.perform(write, args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to, "owner" to desk.me), Json).await()
+            sent = true
+            val receipt = session.perform(write, arguments, Json).await()
             when (receipt.status) {
                 "confirmed" -> { settled(write); Outcome.DONE }
                 "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
                 else -> { settled(write); Outcome.FAILED }
             }
         } catch (failure: ClientFailure) {
-            // The page or the account went away in between, so nobody can say whether it was done.
-            if (failure.code in setOf(FailureCode.contextReplaced, FailureCode.ownerChanged, FailureCode.deadline)) Outcome.UNSURE else Outcome.FAILED
+            if (sent) Outcome.UNSURE else Outcome.FAILED
         }
     }
 

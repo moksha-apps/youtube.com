@@ -1,8 +1,8 @@
 # YouTube delivery and open work
 
-The applet can play a video, search its transcript and share a timed link. Saving that video to Watch later still takes the viewer to YouTube. The [product guide](SPEC.md) describes the current experience.
+The applet can play a video, search its transcript and share a timed link. The app can also request a rating, subscription or Watch later save when the site identifies the target. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 partial, 66 blocked and 32 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 87 partial, 66 blocked and 26 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -52,7 +52,8 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 - [x] ✅ The developer chose **Autoplay on by default**. Keep the viewer's switch and the countdown safeguards. Feed previews have a separate default.
 - [ ] The developer still needs to say whether any account has Premium, whether to build an app language picker and what may remain visible during a sign-in re-check. Private content disappears immediately today. A Premium offer proves no entitlement.
 - Posting features and new channels wait by developer choice. Existing text drafts do not grant permission to publish or create a channel.
-- **Website writes stay on YouTube.** Both [Actions.kt](src/main/java/applet/Actions.kt#L32) and [site/commands.ts](site/commands.ts#L24) allow no account changes. Review one action at a time. First observe the exact markup in the relevant layout and browser context. Record how it identifies the verified owner, target, current state, requested direction and fresh result without retaining private content. Require refusal and ambiguous-result handling before enabling that action. Never replay an uncertain write.
+- [x] ✅ [Actions.kt](src/main/java/applet/Actions.kt) and [site/commands.ts](site/commands.ts) send one verified action at a time and keep an uncertain attempt across restarts. On Samsung, the video metadata carried the current video ID, both rating buttons exposed their pressed state and the Subscribe model identified the channel.
+- [ ] Verify successful and rejected ratings, removal, subscribing and Watch later with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
 - Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
 
@@ -109,7 +110,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 3.2 Filter | Check Shorts, live, posts, progress and recent uploads across the time boundary. |
 | 3.3 Manage subscriptions | Compare loaded activity with coverage. Change alerts and unsubscribe on YouTube. |
 | 4.1 Control | Check scrub, double tap, hold, release, rotation, drag and Back. |
-| 4.2 Subscribe | Verify the channel destination and fresh state after return. |
+| 4.2 Subscribe | Check the player and channel header. Require the exact channel ID and confirmation. |
 | 4.3 Chapters | Open details and seek to the selected chapter. |
 | 4.4 Transcript | Search, scroll away, resume following, copy and retry missing cues. |
 | 4.5 Links | Visit a tag or outside page and return to the same context without stray sound. |
@@ -137,7 +138,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 8.3 Reply | Reopen the correct parent draft and reject late replies. |
 | 8.4 Comment menu | Check copy, channel and eligible links. Reactions and reports go to YouTube. |
 | 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
-| 9.1 Watch | Swipe both ways, pause and hold. Ratings go to YouTube. |
+| 9.1 Watch | Swipe both ways, pause and hold. Check rating and undo on the active Short. |
 | 9.2 Details | Read the settled description and return to the same Short. |
 | 9.3 Skip | Swipe without sending feedback. Open YouTube for negative feedback. |
 | 9.4 Sound | Follow an unambiguous sound and check related items. Reuse is external. |
@@ -220,7 +221,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
 | Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
-| Saved to Watch later `Wlsaved` | Handoff | Open the video for Watch later. A visit confirms no save. |
+| Saved to Watch later `Wlsaved` | Partial | Confirm a single Watch later addition. Fall back when the menu lacks a target. |
 | Not interested `Notint` | Blocked | No verified row for Not interested. |
 | Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
 | Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |
@@ -241,8 +242,8 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Video page `Watch` | Handoff | Watch here. Rate, subscribe and save on YouTube. No download. |
-| Subscribed `Subscribed` | Handoff | Open the channel. Wait for fresh subscription evidence on return. |
+| Video page `Watch` | Partial | Rate or subscribe in the player. Pick playlists on YouTube. No download. |
+| Subscribed `Subscribed` | Partial | Wait for confirmation before switching to Subscribed. Unsubscribe on YouTube. |
 | Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
 | Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download. |
@@ -333,8 +334,8 @@ See [Shorts.kt](src/main/java/applet/Shorts.kt), [Player.kt](src/main/java/apple
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Short `Shorts` | Handoff | Swipe to browse. Subscription, rating and saving open the Short. |
-| Liked and paused `Shliked` | Handoff | Tap to pause. Double-tap can open YouTube for a like. |
+| Short `Shorts` | Partial | Swipe to browse. Rate and subscribe with matching controls. Choose playlists on YouTube. |
+| Liked and paused `Shliked` | Partial | Double-tap to like the current Short. Tap to pause. |
 | Comments on a short `Shcomments` | Handoff | Read discussion here. React or post on YouTube. |
 | Short menu `Shmenu` | Handoff | Change speed or captions here. Open the Short for feedback or reporting. |
 | Short description `Shdesc` | ✅ Done | Open the description. Check overlap after the Android sheet settles. |
@@ -367,7 +368,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Channel home `Channel` | Handoff | Open tabs and details here. Subscribe on YouTube. |
+| Channel home `Channel` | Partial | Browse tabs and subscribe with a verified header control. |
 | Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. |
 | Videos `Chvideos` | Partial | Browse channel uploads. |
 | Shorts `Chshorts` | Partial | Open the channel's Shorts. |
@@ -381,7 +382,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |
 | Hide user `Chblock` | Blocked | No verified owner control or outcome for hiding a user. |
 | Post and comments `Postpage` | Handoff | Read and share here. Finish reactions and replies on YouTube. |
-| Channel with nothing yet `Chempty` | Partial | Show an empty channel. Subscribe on YouTube. |
+| Channel with nothing yet `Chempty` | Partial | Show an empty channel. Subscribe when the header identifies it. |
 
 ### You, history and playlists
 
