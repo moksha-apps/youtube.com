@@ -47,7 +47,7 @@ async function load(key: string, path: string) {
   const owner = ownerId();
   if (!owner) return reject(key, 'account');
   let reply: Response;
-  try { reply = await fetch(path, { credentials: 'same-origin' }); }
+  try { reply = await fetch(path, { credentials: 'same-origin', cache: path === '/playlist?list=WL' ? 'no-store' : 'default' }); }
   catch { return reject(key, 'failed'); }
   if (!reply.ok) {
     if (ownerId() !== owner) return reject(key, 'account');

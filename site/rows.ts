@@ -8,17 +8,19 @@ const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup
 export const rowIsCurrent = (path: string) => path.startsWith('related:') ? current() === path.slice(8) : allowed(path) && here() === path;
 
 /** Opening the overflow menu changes nothing. The command still checks the actual playlist edit on the menu item. */
-export function openVideoMenu(path: string, id: string) {
-  const menu = underVideo(() => videoMenu(path, id));
+export function openVideoMenu(path: string, id: string, entry: string) {
+  const menu = underVideo(() => videoMenu(path, id, entry));
   menu?.click();
   return !!menu;
 }
 
-function videoMenu(path: string, id: string) {
+function videoMenu(path: string, id: string, entry: string) {
   if (!isVideo(id) || !rowIsCurrent(path)) return null;
   if ([...document.querySelectorAll('[role=menuitem], ytm-menu-item')].some(drawnControl)) return null;
   const row = oneControl([...document.querySelectorAll<HTMLElement>(ROWS)].filter(one => {
     const data = source(one);
+    if (entry) return path === '/playlist?list=WL' && one.matches('ytm-playlist-video-renderer') &&
+      data?.videoId === id && data.setVideoId === entry;
     return one.matches('yt-lockup-view-model')
       ? data?.contentId === id && data.contentType !== 'LOCKUP_CONTENT_TYPE_PLAYLIST'
       : data?.videoId === id;

@@ -60,6 +60,11 @@ function findEditor(call: Post, root: HTMLElement) {
 
 /** Runs only after a person presses Post. Opening the empty editor cannot submit a draft or create a channel. */
 export async function preparePost(call: Post) {
+  if (!call.owner || call.owner === GUEST || account() !== call.owner || !isVideo(call.video) || !partOf(call.video)) return { ready: false };
+  // Channel setup replaces the form entirely, so detect it before requiring a matching form identifier.
+  const header = underVideo(() => oneControl([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer')]));
+  const create = source(header)?.createRenderer;
+  if (all(create, 'prepareAccountEndpoint').length || all(create, 'channelCreationFormEndpoint').length) return { ready: false, channel: true };
   const root = destination(call);
   if (!root) return { ready: false };
   const data = call.parent ? source(root) : source(root)?.createRenderer;

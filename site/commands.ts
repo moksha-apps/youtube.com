@@ -1,6 +1,6 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
-import { headNow, videoNow } from './fresh.ts';
+import { headNow, videoNow, watchLaterNow } from './fresh.ts';
 import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
@@ -10,7 +10,7 @@ import { all, isVideo, source } from './values.ts';
 import { partOf } from './watch.ts';
 
 /** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
-interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string }
+interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string; entry: string }
 
 /** How the website shows one effect. Every part of it has to come from markup that was seen on the website and written down. */
 interface Rule {
@@ -71,7 +71,13 @@ function subscription(call: Call) {
 
 /** Only a direct Watch later action qualifies. A generic Save button may open a picker or select another playlist. */
 function watchLater(call: Call) {
-  if (!isVideo(call.id) || !rowIsCurrent(call.page) || call.now !== 'false' || call.to !== 'true') return null;
+  if (!isVideo(call.id) || !rowIsCurrent(call.page)) return null;
+  const removing = call.to === 'false' && call.now === 'true';
+  if (removing) {
+    if (call.page !== '/playlist?list=WL' || !call.entry || call.entry.length > 220) return null;
+    const rows = [...document.querySelectorAll<HTMLElement>('ytm-playlist-video-renderer')];
+    if (!oneControl(rows.filter(row => source(row)?.videoId === call.id && source(row)?.setVideoId === call.entry))) return null;
+  } else if (call.now !== 'false' || call.to !== 'true' || call.entry) return null;
   const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
   const buttons: HTMLElement[] = [];
   for (const choice of choices) {
@@ -79,7 +85,9 @@ function watchLater(call: Call) {
     const edits = all(source(choice), 'playlistEditEndpoint');
     if (edits.length !== 1 || edits[0]?.playlistId !== 'WL' || edits[0].actions?.length !== 1) continue;
     const edit = edits[0].actions[0];
-    if (edit?.action !== 'ACTION_ADD_VIDEO' || edit.addedVideoId !== call.id) continue;
+    if (removing) {
+      if (!choice.matches('ytm-menu-service-item-renderer') || edit?.action !== 'ACTION_REMOVE_VIDEO' || edit.setVideoId !== call.entry) continue;
+    } else if (edit?.action !== 'ACTION_ADD_VIDEO' || edit.addedVideoId !== call.id) continue;
     const entry = choice.matches('ytm-menu-service-item-renderer, yt-list-item-view-model');
     const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
     if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
@@ -99,8 +107,10 @@ const RULES: Record<string, Rule> = {
     mentions: call => [['channelIds', call.id]], check: reread,
   },
   later: {
-    control: call => underVideo(() => watchLater(call)), state: () => 'false', kinds: () => /^browse\/edit_playlist$/,
-    mentions: call => [['playlistId', 'WL'], ['addedVideoId', call.id], ['action', 'ACTION_ADD_VIDEO']],
+    control: call => underVideo(() => watchLater(call)), state: (_, call) => call.entry ? 'true' : 'false', kinds: () => /^browse\/edit_playlist$/,
+    mentions: call => call.entry ? [['playlistId', 'WL'], ['setVideoId', call.entry], ['action', 'ACTION_REMOVE_VIDEO']]
+      : [['playlistId', 'WL'], ['addedVideoId', call.id], ['action', 'ACTION_ADD_VIDEO']],
+    check: call => async () => account() === call.owner && await watchLaterNow(call.id, call.entry) && account() === call.owner,
   },
 };
 
@@ -115,7 +125,8 @@ function locate(element: Element) {
 /** Each toggle goes through this check. The app decides which effects may come here. */
 const gate: Command<any> = (_, call: Call) => {
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
-  if (!rule || call.id !== call.target || call.owner !== account()) throw new Error('This is done on the website itself');
+  const target = call.effect === 'later' && call.entry ? call.id + ' ' + call.entry : call.id;
+  if (!rule || target !== call.target || call.owner !== account()) throw new Error('This is done on the website itself');
   const found = rule.control(call);
   const state = found && rule.state(found, call);
   if (!found || state === null) throw new Error('The page does not say what this would change');
@@ -173,7 +184,11 @@ export const commandControls = {
   /** Only the overflow button can be opened here. A second call must never close the same menu. */
   showVideoMenu: (call: Call) => {
     if (call.effect !== 'later' || !call.owner || call.owner === GUEST || call.owner !== account()) return { opened: false };
-    return { opened: !!underVideo(() => watchLater(call)) || openVideoMenu(call.page, call.id) };
+    return { opened: !!underVideo(() => watchLater(call)) || openVideoMenu(call.page, call.id, call.entry) };
+  },
+  verifyLater: async (call: Call) => {
+    if (!call.owner || call.owner === GUEST || account() !== call.owner || !isVideo(call.id)) return { matched: false };
+    return { matched: await watchLaterNow(call.id, call.entry) && account() === call.owner };
   },
   readyChange: (call: Call) => {
     const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;

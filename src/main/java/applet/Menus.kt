@@ -21,9 +21,20 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
     Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
     if (desk.player.queue.isNotEmpty()) Line(Glyph.LIST, "View queue") { leave(); desk.viewQueue() }
-    if ("later" in acts && sheet.from != null) {
-        val pending = desk.actions.pending("later ${video.id}")
-        Line(Glyph.CLOCK, if (pending) "Saving…" else "Save to Watch later", enabled = !pending) { desk.actions.later(video, sheet.from) }
+    val watchLater = sheet.from?.path == Actions.WATCH_LATER
+    if (sheet.from != null && (watchLater || "later" in acts)) {
+        val change = remember(video, watchLater) { desk.actions.laterChange(video, watchLater) }
+        val pending = desk.actions.pending(change.key)
+        val done = desk.actions.now(change.key, "", 0) == change.to
+        val icon = if (watchLater) Glyph.DELETE else Glyph.CLOCK
+        when {
+            pending -> Line(icon, if (watchLater) "Removing…" else "Saving…", enabled = false) { }
+            done -> Line(Glyph.CHECK, if (watchLater) "Removed from Watch later" else "Saved to Watch later", enabled = false) { }
+            desk.actions.unsettled(change).isNotEmpty() -> Line(Glyph.CLOCK, "Check Watch later", "Earlier change not confirmed") {
+                desk.sheet = Sheets.There(change.copy(path = Actions.WATCH_LATER, name = "Watch later"))
+            }
+            else -> Line(icon, change.title) { desk.actions.later(change, sheet.from) }
+        }
     }
     if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
@@ -32,7 +43,7 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
     if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
     if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }
-    if ("take" in acts) Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+    if (!watchLater && "take" in acts) Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
     if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }

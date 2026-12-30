@@ -51,13 +51,16 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 94 
 
 - [x] ✅ The developer chose **Autoplay on by default**. Keep the viewer's switch and the countdown safeguards. Feed previews have a separate default.
 - [ ] The developer still needs to say whether any account has Premium, whether to build an app language picker and what may remain visible during a sign-in re-check. Private content disappears immediately today. A Premium offer proves no entitlement.
-- Posting features and new channels wait by developer choice. Existing text drafts do not grant permission to publish or create a channel.
+- Community publishing and channel creation remain on YouTube. A saved draft never starts a submission by itself.
 - [x] ✅ [Actions.kt](src/main/java/applet/Actions.kt) and [site/commands.ts](site/commands.ts) send one verified action at a time and keep an uncertain attempt across restarts. On Samsung, the video metadata carried the current video ID, both rating buttons exposed their pressed state and the Subscribe model identified the channel.
 - [x] ✅ [CommentDraft](src/main/java/applet/Comments.kt) saves the encrypted draft before sending. [Posting](site/post.ts) checks the current video, comment form, parent for a reply, and exact text. The account setup route offers a separate copy action. On Samsung the observed account needed a channel. Setup was cancelled.
 - [ ] Check an existing channel with permission to post a disposable comment and reply. Verify the editor shape, request and matching new ID, returned row, duplicate taps, interrupted cleanup, failure and read-only receipt lookup. No live post or reply has been verified. A missing form, nested reply without a known parent, or unsupported editor falls back to the original page. Restart recovery still blocks another submission to that destination if neither the host nor the page has conclusive evidence.
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
-- [ ] Recheck a Search card after switching tabs and rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
-- [ ] Verify successful and rejected ratings, removal, subscribing and Watch later with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
+- [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The menu offered Save again and the playlist stayed stale after removing the entry on the original page. The app now records the result on the card, checks the current playlist after an interrupted response and refreshes it after a website visit.
+- [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. The app now checks the video and that exact entry before removal.
+- [ ] Recheck the saved and unconfirmed menu states, removal from the applet and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
+- [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
+- [ ] Verify successful and rejected ratings, rating removal, subscribing and rejected Watch later changes with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
 - Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
 
@@ -106,7 +109,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 2.2 Refresh | Pull down, accept new rows and recover from an offline refresh without mixing pages. |
 | 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
 | 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
-| 2.5 Watch later | Reach the right video without a false saved notice. |
+| 2.5 Watch later | Reopen the card after saving and check for a confirmed result or a read-only review route. |
 | 2.6 Feedback | Keep Not interested disabled without a unique target. No local Undo. |
 | 2.7 Hide channel | Keep recommendation changes disabled without a unique feed row. |
 | 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
@@ -225,7 +228,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
 | Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
-| Saved to Watch later `Wlsaved` | Partial | Confirm a single Watch later addition. Fall back when the menu lacks a target. |
+| Saved to Watch later `Wlsaved` | Partial | Saved from cached Search on Samsung. Recheck the result shown on reopening the card. |
 | Not interested `Notint` | Blocked | No verified row for Not interested. |
 | Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
 | Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |
@@ -415,7 +418,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | Playlist details `Pldetails` | Blocked | Edit the name and description on YouTube. |
 | Collaborate `Plcollab` | Blocked | Invitations require the website's collaboration controls. |
 | Delete playlist `Pldel` | Blocked | The site owns delete confirmation and result. |
-| Watch later `Wl` | Partial | Play or shuffle. An exact removable occurrence is missing. |
+| Watch later `Wl` | Partial | Play, shuffle or remove a single verified entry. Recheck refresh after a website visit. |
 | Watch later options `Wlmenu` | Handoff | Count progress only on a complete list. YouTube decides which watched items to remove. |
 | Empty playlist `Plempty` | ✅ Done | Show the list header and empty state. |
 | Downloads `Downloads` | Blocked | The site link cannot provide a local offline library. |

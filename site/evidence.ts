@@ -19,6 +19,13 @@ let active: Attempt | null = null;
 export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checking'>) {
   active = { ...attempt, pressedAt: Date.now(), accepted: null, checking: false };
   attempts.set(attempt.submissionId, active);
+  // Closing the menu can interrupt the command. A fresh read of the named playlist can still verify the result.
+  if (attempt.check && attempt.mentions.some(([key, value]) => key === 'playlistId' && value === 'WL')) {
+    const pending = active;
+    setTimeout(() => {
+      if (active === pending && pending.accepted === null && pending.check && !pending.checking) void confirm(pending, pending.check);
+    }, 600);
+  }
   if (attempt.mentions.some(([key]) => key === 'commentText')) {
     // Drop the form key and text when the observation window closes, even when the site never responds.
     const pending = active;

@@ -19,8 +19,9 @@ enum class Outcome { DONE, FAILED, UNSURE, WEBSITE, CHANNEL }
  * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
  * [title] and [how] tell the person what to do there. [lists] show something else afterwards.
  */
-data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList()) {
+data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList(), val entry: String = "") {
     val key get() = "$effect $id"
+    val target get() = if (entry.isEmpty()) id else "$id $entry"
 }
 
 /** Serialize changes so each observed answer belongs to just one pending press. */
@@ -61,7 +62,20 @@ class Actions(private val desk: Desk) {
     fun keep(list: String, name: String, now: Boolean, to: Boolean) = press(Change("kept", list, "$now", "$to", if (to) "Save “$name”" else "Remove “$name”",
         "YouTube opens at this playlist. Its own button ${if (to) "saves it" else "takes it out of your library"}.", "/playlist?list=$list", name, listOf("/feed/library", "/feed/playlists")))
 
-    fun later(video: Video, from: From) = press(Change("later", video.id, "false", "true", "Save to Watch later", "YouTube opens at “${video.title}”. Press Save there and choose Watch later.", video.path, video.title, SAVED), from.path, from.context)
+    fun laterChange(video: Video, remove: Boolean) = if (remove)
+        Change("later", video.id, "true", "false", "Remove from Watch later",
+            "Find this video in Watch later and check the entry before removing it.", WATCH_LATER, "Watch later", SAVED, video.entry)
+    else Change("later", video.id, "false", "true", "Save to Watch later",
+        "YouTube opens at “${video.title}”. Press Save there and choose Watch later.", video.path, video.title, SAVED)
+
+    fun later(change: Change, from: From) {
+        if (change.to == "false" && (change.entry.isBlank() || change.entry.length > 220 || from.context != MAIN || from.path != WATCH_LATER)) {
+            desk.sheet = Sheets.There(change)
+            return
+        }
+        if (chosen[change.key]?.to == change.to) return
+        press(change, from.path, from.context)
+    }
 
     private fun press(change: Change, page: String = "", context: String = if (page.isEmpty()) PLAYER else MAIN) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
@@ -92,7 +106,11 @@ class Actions(private val desk: Desk) {
     fun returned() {
         val back = visiting.values.toList()
         visiting.clear()
-        for (change in back) if (change.lists.isNotEmpty()) desk.changed(*change.lists.toTypedArray())
+        // The original playlist also opens directly from its menu. It can change during any visit.
+        chosen.keys.filter { it.startsWith("later ") }.forEach(chosen::remove)
+        val affected = back.flatMap { it.lists }.toMutableSet()
+        if (!desk.live.guest) affected.add(WATCH_LATER)
+        if (affected.isNotEmpty()) desk.changed(*affected.toTypedArray())
         for ((key, asked) in chosen.filter { it.value.to.isEmpty() && !it.key.startsWith("subscribed @") }) desk.scope.launch {
             val question = args("effect" to key.substringBefore(' '), "id" to key.substringAfter(' '), "turn" to UUID.randomUUID().toString())
             val said = withTimeoutOrNull(20_000) {
@@ -113,7 +131,7 @@ class Actions(private val desk: Desk) {
             "setLike" -> "like" to write.target
             "setSubscribed", "setFollowing" -> "subscribed" to write.target
             "setSaved" -> "saved" to write.target.substringBefore('.')
-            "setRelated", "setRow" -> if ('.' !in write.target) "later" to write.target else write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
+            "setRelated", "setRow" -> if ('.' !in write.target.substringBefore(' ')) "later" to write.target else write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
             "setKept" -> "kept" to write.target
             else -> write.target.substringAfterLast('.') to write.target.substringBeforeLast('.')
         }
@@ -147,7 +165,7 @@ class Actions(private val desk: Desk) {
             desk.spot == spot && desk.showing === sheet && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
         if (!current()) return tell("Wait for YouTube to finish loading")
         val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
-            "owner" to owner, "video" to video, "page" to page)
+            "owner" to owner, "video" to video, "page" to page, "entry" to change.entry)
         running = change.key
         desk.scope.launch {
             val result = try { submit(change, context, command, arguments, ::current) } finally { running = null }
@@ -156,8 +174,8 @@ class Actions(private val desk: Desk) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
                     if (change.effect == "later") {
-                        if (current()) desk.sheet = null
-                        tell("Saved to Watch later")
+                        if (desk.showing === sheet) desk.sheet = null
+                        tell(if (change.to == "true") "Saved to Watch later" else "Removed from Watch later")
                     }
                 }
                 Outcome.UNSURE -> {
@@ -274,15 +292,16 @@ class Actions(private val desk: Desk) {
             if (post && ready?.optBoolean("channel") == true) return Outcome.CHANNEL
             if (ready?.optBoolean("ready") != true) return Outcome.WEBSITE
             if (!valid()) return Outcome.FAILED
-            val write = Submission(context, command, change.id, UUID.randomUUID().toString(), UUID.randomUUID().toString(), session.actionRevision(context, command, change.id))
+            val write = Submission(context, command, change.target, UUID.randomUUID().toString(), UUID.randomUUID().toString(), session.actionRevision(context, command, change.target))
             if (!desk.prefs.sent(change.key, write)) return Outcome.FAILED
             if (!valid()) {
                 desk.prefs.settled(write)
                 return Outcome.FAILED
             }
             sent = true
-            val receipt = session.perform(write, arguments, Json).await()
-            when (receipt.status) {
+            val status = try { session.perform(write, arguments, Json).await().status } catch (_: ClientFailure) { "uncertain" }
+            if (status != "confirmed" && change.effect == "later" && verifyLater(write, arguments)) return Outcome.DONE
+            when (status) {
                 "confirmed" -> { if (!post) settled(write); Outcome.DONE }
                 "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
                 "rejected", "cancelled" -> { settled(write); Outcome.FAILED }
@@ -304,10 +323,18 @@ class Actions(private val desk: Desk) {
         write.command == "postComment" || settled(write)
     } == true
 
-    private companion object {
+    /** A menu can close and interrupt the receipt. Check the original list once, never press again. */
+    private suspend fun verifyLater(write: Submission, arguments: org.json.JSONObject): Boolean = withTimeoutOrNull(5_000) {
+        if (desk.live.main.take()?.owner != desk.owner || desk.me != arguments.optString("owner")) return@withTimeoutOrNull false
+        val matched = desk.feeds.tell("verifyLater", arguments)?.optBoolean("matched") == true
+        matched && desk.proven && desk.me == arguments.optString("owner") && settled(write)
+    } == true
+
+    companion object {
+        const val WATCH_LATER = "/playlist?list=WL"
         /** What YouTube can be asked about again. */
-        val READ = setOf("like", "subscribed", "kept")
-        val SAVED = listOf("/playlist?list=WL", "/feed/library", "/feed/playlists")
-        val FOLLOWED = listOf("/feed/subscriptions", "/feed/channels")
+        private val READ = setOf("like", "subscribed", "kept")
+        private val SAVED = listOf(WATCH_LATER, "/feed/library", "/feed/playlists")
+        private val FOLLOWED = listOf("/feed/subscriptions", "/feed/channels")
     }
 }
