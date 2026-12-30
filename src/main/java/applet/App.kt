@@ -184,7 +184,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     fun add() = leave {
         if (live?.person?.privateViewing == true) return@leave tell("Leave Incognito before signing in", "Leave", open = true) { leavePrivate() }
         if (people.frozen) return@leave refuse()
-        val fresh = people.spare() ?: people.fresh().takeIf(people::started) ?: return@leave refuse("This phone could not write down a new account")
+        val fresh = people.spare() ?: people.fresh().takeIf(people::started) ?: return@leave refuse(if (people.failed) stuck else "This phone could not write down a new account")
         before = people.chosen
         enter(fresh, adding = true)
     }
@@ -203,13 +203,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         store = Lenient(Stores.open(activity, "app"))
         traces = Stores.open(activity, "traces")
         people.again()
-        returns = damaged()
+        damaged = harmed()
         if (store.whole) wear(Theme.named(store.getString("theme", null)))
     }
     /** Something about the accounts is damaged, and the person can go back to how it was saved before. */
-    var returns by mutableStateOf(damaged())
-        private set
-    private fun damaged() = store.back || people.back || traces.let { it is Fixed && it.back }
+    val returns get() = damaged && !people.failed
+    private var damaged by mutableStateOf(harmed())
+    private fun harmed() = store.back || people.back || traces.let { it is Fixed && it.back }
     /** Gives up what is damaged for what was saved before it, because the person pressed that. Whoever opens after this is proven anew, as at a start. */
     fun goBack() {
         val now = desk
@@ -226,7 +226,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     private fun kept(said: Stores.Back) = if (said == Stores.Back.FULL) FULL else "This phone could not copy the damaged version, read the last saved one or write down that it has to ask who is watching, so nothing was changed. Free some space and try again"
     /** Why nothing about the accounts can be changed now. */
-    val stuck get() = if (people.unread) UNREAD else if (people.fixed) FIXED else FROZEN
+    val stuck get() = if (people.failed) FAILED else if (people.unread) UNREAD else if (people.fixed) FIXED else FROZEN
     /** A new account would have to be written next to what can't be explained. */
     private fun refuse(why: String = stuck) { if (desk == null) choose(why) else tell(why, open = true) }
     fun switch(person: Person) {
@@ -293,7 +293,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     }
     private fun take(person: Person) {
         val last = live ?: return
-        if (!people.remove(person)) return tell("This phone could not remove the account", open = true)
+        if (!people.remove(person)) return tell(if (people.failed) stuck else "This phone could not remove the account", open = true)
         removed += person.handle
         if (before?.handle == person.handle) before = people.chosen
         val pictures = listOfNotNull(desk?.images, albums.remove(person.handle))
@@ -313,9 +313,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** A removal is at work. */
     private var sweeping by mutableStateOf(false)
     /** An account was removed before, but something of it is still on this phone. Nothing goes on with it before the person asks. */
-    val unerased get() = !sweeping && !people.frozen && people.removed.isNotEmpty()
+    val unerased get() = pending.isNotEmpty()
+    /** Whose things may be erased. Never those of the account that is open, whatever is written down about it. */
+    private val pending get() = if (sweeping || people.frozen) emptyList() else people.removed.filter { it != live?.person?.handle }
     /** Does what a removal did not get done, because the person pressed that. */
-    fun finishRemoving() { if (unerased) people.removed.let { sweep(it, counts(it)) { true } } }
+    fun finishRemoving() { pending.let { if (it.isNotEmpty()) sweep(it, counts(it)) { true } } }
 
     /** Erases what this phone keeps for removed accounts, after [ready] has closed what was open. This runs because the person asked just now. If the app stops first, it goes on only when they ask again. */
     private fun sweep(handles: Collection<String>, counted: Boolean, ready: suspend () -> Boolean) {
@@ -325,6 +327,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             var gone = erased
             var forgotten = erased
             for (handle in handles) {
+                // What is written down can't be trusted any more, so nobody else is erased by it.
+                if (people.failed) { erased = false; gone = false; forgotten = false; break }
                 val clean = erase(handle)
                 val free = clean && erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
                 // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
@@ -338,7 +342,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 gone -> "The account is gone from this phone"
                 erased -> "${if (counted) "Its lists, drafts and settings" else "The lists, drafts and settings known to be its own"} are erased. Its browser data and sign-in are still on this phone, but it does not open here again. You can end the sign-in in your Google Account under Your devices"
                 else -> "Some of its saved data could not be erased, and Manage accounts keeps saying so. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
-            } + (if (forgotten) "" else ". “$FINISH” ${if (state is State.Choosing) "below" else "in Settings"} tries again. $AGAIN") + if (counted) "" else ". $UNCOUNTED"
+            } + (if (forgotten) "" else if (people.failed) ". $FAILED" else ". “$FINISH” ${if (state is State.Choosing) "below" else "in Settings"} tries again. $AGAIN") + if (counted) "" else ". $UNCOUNTED"
             if (state is State.Choosing) state = State.Choosing(text) else tell(text, open = true)
         }
     }
@@ -953,6 +957,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val LOUD = "This phone's browser did not confirm that YouTube's pages stay silent, so none was opened. Try again, or update Android System WebView"
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
+        const val FAILED = "This phone did not write down the last change to the accounts, and only a new start can tell what is saved. Until then no account can be added, moved or removed, and a choice lasts until the app is closed. Free some space, close the applet completely and open it again"
         const val COUNTED = "all "
         /** What is written down about all accounts together. */
         private val SHARED = listOf("app", Stores.PEOPLE, "traces")

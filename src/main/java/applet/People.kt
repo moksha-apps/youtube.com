@@ -58,6 +58,14 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     /** The accounts can be read, but the phone takes no change because a spare copy is damaged. Reading again may help. */
     var fixed by mutableStateOf(false)
         private set
+    /**
+     * The phone did not take a change. The preferences show it from then on all the same, so they are not looked at any
+     * more. Everything counts as it was found before, and nothing is changed or erased until a new start reads the disk.
+     */
+    var failed by mutableStateOf(false)
+        private set
+    /** What was in the file when it was looked at last. */
+    private var seen = emptyMap<String, Any?>()
     /** The person can go back to the list as it was saved before the damage. */
     val back get() = store.let { it is Fixed && it.back }
     private var standing by mutableStateOf(emptyMap<String, Standing>())
@@ -104,7 +112,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
      */
     private fun classify(): Found? {
         // Reading either file can fail as a whole, and that is damage like any other.
-        val (kept, visited) = try { store.all to owners() } catch (_: Exception) { return null }
+        val (kept, visited) = try { store.all.also { seen = it } to owners() } catch (_: Exception) { return null }
         val list = try {
             when (val text = kept["all"]) {
                 null -> NOBODY
@@ -150,6 +158,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
 
     /** Reads everything again. What can't be explained once keeps all of it from being changed. */
     private fun look() {
+        if (failed) return
         val found = if (unread) null else classify()
         if (found == null) unread = true
         fixed = found != null && (store is Fixed || shut())
@@ -159,11 +168,13 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
     /** The person asked to read a list again that could not be read, or not written. A list that still can't be stays as it is. */
-    fun again() { if (unread || fixed) { store = opened(); unread = false; frozen = false; look() }; asks = Stores.asks(context) }
+    fun again() { if (!failed && (unread || fixed)) { store = opened(); unread = false; frozen = false; look() }; asks = Stores.asks(context) }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */
     private fun edit(): SharedPreferences.Editor? { look(); return if (frozen) null else store.edit() }
+    /** False when the phone did not write it down. That ends every change until the next start. */
+    private fun SharedPreferences.Editor.kept() = commit().also { if (it) look() else { failed = true; frozen = true } }
 
     /** Whether this profile may open now. Everything about it is read again for that. */
     fun opens(person: Person): Boolean {
@@ -186,7 +197,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
     /** What was chosen last can't be opened, and it can't be replaced for good either. */
-    val stale get() = frozen && !unread && !fixed && !asks && picked == null && chosen == null && store.contains("current")
+    val stale get() = frozen && !unread && !fixed && !asks && picked == null && chosen == null && "current" in seen
     /**
      * While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor
      * changed. After an older list came back the next start asks again until a choice is known to be on the disk.
@@ -196,9 +207,9 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         if (person.handle.isNotEmpty() && standing[person.handle] != Standing.ACCOUNT) return
         if (edit == null) picked = person.handle
         else if (asks) {
-            asks = !edit.putString("current", person.handle).commit() || !Stores.picked(context)
+            asks = !edit.putString("current", person.handle).kept() || !Stores.picked(context)
             picked = person.handle.takeIf { asks }
-        } else { picked = null; if (word("current") != person.handle) edit.putString("current", person.handle).apply() }
+        } else { picked = null; if (word("current") != person.handle) { edit.putString("current", person.handle).apply(); look() } }
     }
 
     /** Whether there is saved data that belongs to none of the accounts here, as far as anybody can tell. */
@@ -210,8 +221,8 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     fun unused(person: Person) = standing[person.handle] == Standing.UNUSED
 
     /** A value of another kind than expected is not read as nothing: [classify] has seen it. */
-    private fun handles(name: String): Set<String> = try { store.getStringSet(name, null).orEmpty() } catch (_: ClassCastException) { emptySet() }
-    private fun word(name: String): String? = try { store.getString(name, null) } catch (_: ClassCastException) { null }
+    private fun handles(name: String): Set<String> = (seen[name] as? Set<*>).orEmpty().map { "$it" }.toSet()
+    private fun word(name: String): String? = seen[name] as? String
 
     fun fresh(): Person = Person(ByteArray(16).also(SecureRandom()::nextBytes).joinToString("") { "%02x".format(it) })
 
@@ -226,8 +237,8 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     fun reader(): String? {
         look()
         if (unread) return null
-        if (store.contains(READER)) return word(READER)?.takeIf { it.matches(HANDLE) && it !in standing }
-        return fresh().handle.takeIf { edit()?.putString(READER, it)?.commit() == true }
+        if (READER in seen) return word(READER)?.takeIf { it.matches(HANDLE) && it !in standing }
+        return fresh().handle.takeIf { edit()?.putString(READER, it)?.kept() == true }
     }
 
     /** Kept from the moment the site opens for it, so that a stopped app never leaves a session nobody knows of. */
@@ -236,7 +247,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         if (person.handle in standing) return false
         val kind = if (person.privateViewing) INCOGNITO else UNSHOWN
         if (person.privateViewing) fleeting += person.handle
-        return edit.putStringSet(kind, handles(kind) + person.handle).commit().also { look() }
+        return edit.putStringSet(kind, handles(kind) + person.handle).kept()
     }
 
     /** Written down before Google's page opens in it. From then on it is not taken for an unused one. */
@@ -245,7 +256,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         if (!opens(person) || person.privateViewing) return false
         if (standing[handle] != Standing.UNUSED) return true
         val edit = edit() ?: return false
-        return edit.putStringSet(UNFINISHED, handles(UNFINISHED) + handle).putStringSet(UNSHOWN, handles(UNSHOWN) - handle).commit().also { look() }
+        return edit.putStringSet(UNFINISHED, handles(UNFINISHED) + handle).putStringSet(UNSHOWN, handles(UNSHOWN) - handle).kept()
     }
 
     /** Puts the account of a finished sign-in in the list. False when the phone did not write it down. Its things may not open then, because the next start would not know it. */
@@ -289,7 +300,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     /** The accounts that were removed and still have something on this phone. Their mark goes last, once all of it is gone. */
     val removed: Set<String> get() = of(Standing.SHUT).let { shut -> if (shut.isEmpty()) emptySet() else shut intersect handles(REMOVED) }
     /** Its profile and everything the app kept for it are gone. */
-    fun erased(handle: String) = edit()?.putStringSet(REMOVED, handles(REMOVED) - handle)?.commit().also { look() } == true
+    fun erased(handle: String) = edit()?.putStringSet(REMOVED, handles(REMOVED) - handle)?.kept() == true
 
     /**
      * Only for something that the person does with the accounts. What YouTube said about them since the start goes with
@@ -299,7 +310,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         val edit = edit() ?: return false
         val text = JSONArray(next.map { row -> heard[row.handle]?.kept(row) ?: row }.map { args("handle" to it.handle, "name" to it.name, "detail" to it.detail, "avatar" to it.avatar, "owner" to it.owner) }).toString()
         val sealed = runCatching { vault.lock(text).takeIf { vault.unlock(it) == text } }.getOrNull() ?: return false
-        return edit.putString("all", sealed).apply(also).commit().also { look() }
+        return edit.putString("all", sealed).apply(also).kept()
     }
 
     /**

@@ -63,7 +63,7 @@ private fun Closed(app: App) {
                 Others(app, state.person)
             }
             is State.Broken -> Middle(if (state.unkept) "This account couldn't be kept" else if (state.loud) "The page can't be silenced" else "YouTube didn't open",
-                if (state.unkept) "This phone couldn't write it down. Its sign-in is still here. ${if (app.returns) "What was saved about the accounts is damaged. ${App.RETURNS}." else "Free some space and try again."}" else if (state.loud) App.LOUD else "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
+                if (state.unkept) "This phone couldn't write it down. Its sign-in is still here. ${if (app.returns) "What was saved about the accounts is damaged. ${App.RETURNS}." else if (app.people.failed) "${App.FAILED}." else "Free some space and try again."}" else if (state.loud) App.LOUD else "YouTube didn't answer. Check your connection and try again.", Art.PEAK) {
                 Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH) { app.retry() }
                 if (state.unkept && app.returns) Action(App.RETURN) { app.goBack() }
                 if (state.person == Person.GUEST) Action("Sign in") { app.add() }
