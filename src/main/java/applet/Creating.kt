@@ -292,7 +292,7 @@ internal fun KeepDraft(desk: Desk, place: Place.Make, answer: (() -> Unit) -> Un
     }
     val where = if (place.post) "under Create" else "under Create and Your videos"
     Question("Keep this draft?", said.ifEmpty { if (busy) "One moment…" else "It can stay on this phone, $where." },
-        "Discard", { desk.deletes { end("This phone could not discard the draft. Try again.", it::discard) } }, "Keep draft") {
+        "Discard", { desk.deletes { end("This phone could not discard the draft. Try again.", it::discard) } }, "Keep draft", loses = true) {
         end("This phone could not save the draft. It is still open here. Try again.") { it.shut || it.store() && !it.unkept }
     }
 }

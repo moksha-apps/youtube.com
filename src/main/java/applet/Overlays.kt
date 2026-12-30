@@ -357,11 +357,11 @@ fun Ask(value: Showing?, close: () -> Unit, content: @Composable ColumnScope.(Sh
 
 /** The words of a question and its answers. The answer that changes something comes last. */
 @Composable
-fun Question(title: String, detail: String, no: String, leave: () -> Unit, yes: String, danger: Boolean = false, agree: () -> Unit) {
+fun Question(title: String, detail: String, no: String, leave: () -> Unit, yes: String, danger: Boolean = false, loses: Boolean = false, agree: () -> Unit) {
     Label(title, Modifier.semantics { heading() }, 19, colors.title, FontWeight.Bold)
     if (detail.isNotEmpty()) Label(detail, Modifier.padding(top = 8.dp), 14.5f, colors.body)
     FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), Arrangement.spacedBy(10.dp, Alignment.End), Arrangement.spacedBy(8.dp)) {
-        Action(no, small = true, action = leave)
+        Action(no, tone = if (loses) Tone.DANGER else Tone.SOFT, small = true, action = leave)
         Action(yes, tone = if (danger) Tone.DANGER else Tone.MAIN, small = true, action = agree)
     }
 }
