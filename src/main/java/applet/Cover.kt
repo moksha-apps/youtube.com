@@ -36,12 +36,13 @@ private fun Closed(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
-            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else if (app.people.asks) App.RETURNED else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else it }) {
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else if (app.people.asks) App.RETURNED else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else if (app.unerased) "${it.trimEnd('.')}. ${App.LEFT.replace("This", "“${App.FINISH}”")}." else it }) {
                 Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
                 Accounts(app)
                 if (app.returns) Action(App.RETURN) { app.goBack() }
                 if (app.people.unread || app.people.fixed) Action("Try again") { app.reread() }
                 if (!app.people.frozen) Action("Sign in") { app.add() }
+                if (app.unerased) Action(App.FINISH) { app.finishRemoving() }
             }
             is State.Found -> if (state.person.guest) Middle("The guest browser is signed in", "You chose to watch as a guest, but somebody is signed in to YouTube there. Nothing of that account is shown" + if (app.allowed(state)) " unless you open it." else ", and it can't be opened while something saved about an account on this phone doesn't fit together.") {
                 Accounts(app)

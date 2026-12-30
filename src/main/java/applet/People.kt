@@ -286,6 +286,8 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         return write(next)
     }
 
+    /** The accounts that were removed and still have something on this phone. Their mark goes last, once all of it is gone. */
+    val removed: Set<String> get() = of(Standing.SHUT).let { shut -> if (shut.isEmpty()) emptySet() else shut intersect handles(REMOVED) }
     /** Its profile and everything the app kept for it are gone. */
     fun erased(handle: String) = edit()?.putStringSet(REMOVED, handles(REMOVED) - handle)?.commit().also { look() } == true
 

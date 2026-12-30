@@ -297,28 +297,48 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         removed += person.handle
         if (before?.handle == person.handle) before = people.chosen
         val pictures = listOfNotNull(desk?.images, albums.remove(person.handle))
-        val counted = counted(person)
-        // Said for as long as the applet's storage is there. It names nobody.
-        if (!counted) { partly = true; traces.edit().putBoolean(PARTLY, true).apply() }
+        val counted = counts(listOf(person.handle))
         val writers = (owners(person.handle) + traced(person.handle)).mapNotNull { drafts.remove(settings(it, person.handle)) }
         writers.forEach { it.stop() }
         choose("Removing the account")
-        scope.launch {
+        sweep(listOf(person.handle), counted) {
             val closed = withTimeoutOrNull(8_000) { while (!last.session.closed) delay(50) } != null
             pictures.forEach { it.close() }
             writers.forEach { it.end() }
-            // This runs because the person asked just now. If the app stops first, nothing goes on with it later.
-            val erased = erase(person.handle) && closed
-            val gone = erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, person.handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
-            // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
-            val forgotten = gone && traces.edit().remove(person.handle).remove("${person.handle} again").remove(COUNTED + person.handle).commit() && store.edit().remove(People.OWNERS + person.handle).commit() && people.erased(person.handle)
+            closed
+        }
+    }
+    /** Whether every channel of all these is written down. When not, that is said for as long as the applet's storage is there. It names nobody. */
+    private fun counts(handles: Collection<String>) = handles.all { counted(Person(it)) }.also { if (!it) { partly = true; traces.edit().putBoolean(PARTLY, true).apply() } }
+    /** A removal is at work. */
+    private var sweeping by mutableStateOf(false)
+    /** An account was removed before, but something of it is still on this phone. Nothing goes on with it before the person asks. */
+    val unerased get() = !sweeping && !people.frozen && people.removed.isNotEmpty()
+    /** Does what a removal did not get done, because the person pressed that. */
+    fun finishRemoving() { if (unerased) people.removed.let { sweep(it, counts(it)) { true } } }
+
+    /** Erases what this phone keeps for removed accounts, after [ready] has closed what was open. This runs because the person asked just now. If the app stops first, it goes on only when they ask again. */
+    private fun sweep(handles: Collection<String>, counted: Boolean, ready: suspend () -> Boolean) {
+        sweeping = true
+        scope.launch {
+            var erased = ready()
+            var gone = erased
+            var forgotten = erased
+            for (handle in handles) {
+                val clean = erase(handle)
+                val free = clean && erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
+                // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
+                val done = free && traces.edit().remove(handle).remove("$handle again").remove(COUNTED + handle).commit() && store.edit().remove(People.OWNERS + handle).commit() && people.erased(handle)
+                erased = erased && clean; gone = gone && free; forgotten = forgotten && done
+            }
+            sweeping = false
             val text = when {
                 gone && !forgotten -> "The account is gone from this phone, but the phone could not finish its own notes about it. They hold no name and open nothing"
                 gone && counted -> "The account is gone from this phone, with everything this applet kept for it"
                 gone -> "The account is gone from this phone"
                 erased -> "${if (counted) "Its lists, drafts and settings" else "The lists, drafts and settings known to be its own"} are erased. Its browser data and sign-in are still on this phone, but it does not open here again. You can end the sign-in in your Google Account under Your devices"
                 else -> "Some of its saved data could not be erased, and Manage accounts keeps saying so. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
-            } + if (counted) "" else ". $UNCOUNTED"
+            } + (if (forgotten) "" else ". $AGAIN") + if (counted) "" else ". $UNCOUNTED"
             if (state is State.Choosing) state = State.Choosing(text) else tell(text, open = true)
         }
     }
@@ -940,6 +960,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val RETURNS = "After going back the newest change may be missing. A copy of the damaged version stays on this phone, and removing an account can delete it"
         const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
         private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
+        const val FINISH = "Finish removing"
+        const val LEFT = "Some data of a removed account is still on this phone. This erases it, together with damaged versions of the lists that all accounts share"
+        private const val AGAIN = "“$FINISH” in Settings tries again. It can help to close the applet completely first"
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"
