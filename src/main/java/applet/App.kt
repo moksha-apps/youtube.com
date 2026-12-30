@@ -99,15 +99,11 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     /** Something else in the place of the list is left as it is, and new channels are written down beside it. */
     private fun place(handle: String) = if (marks(handle) == null) "$handle again" else handle
     private fun traced(handle: String): Set<String> = marks(handle).orEmpty() + marks("$handle again").orEmpty()
-    /** Lists the phone did not take when they were written last. It shows them as written all the same, so they are written again. */
-    private val doubted = HashSet<String>()
-    /** The same for the list beside the accounts. */
-    private val unsaved = HashSet<String>()
     /** True once the disk has it. Only then may anything be kept for that channel, because a removal could not find it otherwise. */
     private fun trace(handle: String, owner: String): Boolean {
-        if (handle !in doubted && owner in traced(handle)) return true
+        if (!Stores.owes("traces") && owner in traced(handle)) return true
         val name = place(handle)
-        return traces.edit().putStringSet(name, (marks(name) ?: return false) + owner).commit().also { if (it) doubted -= handle else doubted += handle }
+        return Stores.commit("traces", traces.edit().putStringSet(name, (marks(name) ?: return false) + owner))
     }
     /** Whether every channel that was ever used in this account is written down. Earlier builds did not always do that. */
     fun counted(person: Person) = marks(person.handle) != null && try { traces.getBoolean(COUNTED + person.handle, false) } catch (_: Exception) { false }
@@ -334,7 +330,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 val clean = erase(handle)
                 val free = clean && erased && try { Session.removeProfile(activity, Bindings.CONFIG, Bindings.MODULE, handle) } catch (failure: ClientFailure) { Log.w("applet", "profile stays ${failure.code}"); false }
                 // Without its owners the mark still says what it was. Without its mark the owners would belong to nobody.
-                val done = free && traces.edit().remove(handle).remove("$handle again").remove(COUNTED + handle).commit() && store.edit().remove(People.OWNERS + handle).commit() && people.erased(handle)
+                val done = free && Stores.commit("traces", traces.edit().remove(handle).remove("$handle again").remove(COUNTED + handle)) && Stores.commit("app", store.edit().remove(People.OWNERS + handle)) && people.erased(handle)
                 erased = erased && clean; gone = gone && free; forgotten = forgotten && done
             }
             sweeping = false
@@ -766,14 +762,13 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         // While something can't be explained nothing is written down, not even a guest. A channel that nobody wrote down stays closed then.
         if (people.frozen) { if (!now.guest && owner !in scopes) return choose(stuck) }
         // Without these the next start would not know the account, or could not erase what it keeps when it is removed.
-        else if (now.deliberate && (person.handle in unsaved || owner !in written(person.handle).orEmpty())) {
+        else if (now.deliberate && (Stores.owes("app") || owner !in written(person.handle).orEmpty())) {
             // From its first channel on, every one of this account is written down.
-            if (scopes.isEmpty() && !person.guest && !known(person) && traced(person.handle).isEmpty()) traces.edit().putBoolean(COUNTED + person.handle, true).commit()
-            if (!store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner).commit()) { unsaved += person.handle; return broken(now, unkept = true) }
-            unsaved -= person.handle
+            if (scopes.isEmpty() && !person.guest && !known(person) && traced(person.handle).isEmpty()) Stores.commit("traces", traces.edit().putBoolean(COUNTED + person.handle, true))
+            if (!Stores.commit("app", store.edit().putStringSet(People.OWNERS + person.handle, scopes + owner))) return broken(now, unkept = true)
         }
         // A start that nobody asked anything of writes nothing about the accounts. The channel is remembered for a removal.
-        if (!person.guest && (person.handle in unsaved || owner !in written(person.handle).orEmpty()) && !trace(person.handle, owner)) return broken(now, unkept = true)
+        if (!person.guest && (Stores.owes("app") || owner !in written(person.handle).orEmpty()) && !trace(person.handle, owner)) return broken(now, unkept = true)
         loose[person.handle] = loose[person.handle].orEmpty() + owner
         if (!now.guest && !person.guest) { if (!known(person) && !people.keep(person)) return broken(now, unkept = true); if (now.deliberate) people.choose(person) }
         attempt = Attempt(person, false)
@@ -962,7 +957,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val LOUD = "This phone's browser did not confirm that YouTube's pages stay silent, so none was opened. Try again, or update Android System WebView"
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
-        const val FAILED = "This phone did not write down the last change to the accounts, and only a new start can tell what is saved. Until then no account can be added, moved or removed, and a choice lasts until the app is closed. Free some space, close the applet completely and open it again"
+        const val FAILED = "This phone did not write down the last change to the accounts, and only a new start can tell what is saved. Until then no account can be added, moved or removed, and who you pick isn't saved. Free some space. Then the app has to be closed fully: leaving it isn't enough. Press Force stop for it in Android's settings and open it again"
         const val UNPICKED = "This phone could not save your choice. It lasts until the app is closed, and then you will be asked again. Free some space and pick the account once more"
         const val COUNTED = "all "
         /** What is written down about all accounts together. */

@@ -42,8 +42,12 @@ private enum class Standing {
 class People(private val context: Context, private val shut: () -> Boolean, private val owners: () -> Map<String, *>) {
     private val opened = { Stores.open(context, Stores.PEOPLE) }
     private var store = opened()
-    /** An older list took the place of a newer one, and nobody has picked since. Who that list names doesn't open by itself, also at later starts. */
-    var asks by mutableStateOf(Stores.asks(context))
+    /**
+     * An older list took the place of a newer one, and nobody has picked since. Who that list names doesn't open by
+     * itself, also at later starts. A window that opens after a change got lost asks too, since a pick made before it
+     * could not be saved.
+     */
+    var asks by mutableStateOf(Stores.asks(context) || Stores.lost)
         private set
     private val vault = Vault.notes(context)
     /** The list itself can't be read, so nobody can say which accounts there are. No account opens then. */
@@ -53,17 +57,17 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
      * Something about the accounts can't be explained, until the applet starts again. Any write could take away the last
      * word about somebody's profile, so everything stays as it is. The accounts that nothing speaks against still open.
      */
-    var frozen by mutableStateOf(false)
-        private set
+    val frozen get() = failed || doubtful
+    private var doubtful by mutableStateOf(false)
     /** The accounts can be read, but the phone takes no change because a spare copy is damaged. Reading again may help. */
     var fixed by mutableStateOf(false)
         private set
     /**
      * The phone did not take a change. The preferences show it from then on all the same, so they are not looked at any
-     * more. Everything counts as it was found before, and nothing is changed or erased until a new start reads the disk.
+     * more. Everything counts as it was found before, and nothing is changed or erased until a new process reads the disk.
+     * Closing the window is not enough for that, so this holds for every window of the process.
      */
-    var failed by mutableStateOf(false)
-        private set
+    val failed get() = Stores.lost
     /** What was in the file when it was looked at last. */
     private var seen = emptyMap<String, Any?>()
     /** The person can go back to the list as it was saved before the damage. */
@@ -84,7 +88,7 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     private val fleeting = HashSet<String>()
 
     // The first builds wrote the list down as it is. It stays like that until the person changes something about it.
-    init { look() }
+    init { look(first = true) }
 
     /** What a channel's own page said about it. [sole] when no other channel was ever open in this profile, so a row without a channel is about this one. */
     private class Heard(val said: Person, val sole: Boolean) {
@@ -157,24 +161,28 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
     }
 
     /** Reads everything again. What can't be explained once keeps all of it from being changed. */
-    private fun look() {
-        if (failed) return
+    private fun look(first: Boolean = false) {
+        if (failed && !first) return
         val found = if (unread) null else classify()
         if (found == null) unread = true
-        fixed = found != null && (store is Fixed || shut())
-        if (found == null || fixed || !found.whole || found.standing.containsValue(Standing.DOUBT)) frozen = true
+        fixed = found != null && !failed && (store is Fixed || shut())
+        if (found == null || fixed || !found.whole || found.standing.containsValue(Standing.DOUBT)) doubtful = true
         standing = found?.standing.orEmpty()
         saved = found?.rows.orEmpty().filter { standing[it.handle] == Standing.ACCOUNT }
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
     /** The person asked to read a list again that could not be read, or not written. A list that still can't be stays as it is. */
-    fun again() { if (!failed && (unread || fixed)) { store = opened(); unread = false; frozen = false; look() }; asks = Stores.asks(context) }
+    fun again() {
+        if (failed) return
+        if (unread || fixed) { store = opened(); unread = false; doubtful = false; look() }
+        asks = Stores.asks(context)
+    }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */
     private fun edit(): SharedPreferences.Editor? { look(); return if (frozen) null else store.edit() }
-    /** False when the phone did not write it down. That ends every change until the next start. */
-    private fun SharedPreferences.Editor.kept() = commit().also { if (it) look() else { failed = true; frozen = true } }
+    /** False when the phone did not write it down. That ends every change until the next process. */
+    private fun SharedPreferences.Editor.kept() = commit().also { if (it) look() else Stores.lose(seen) }
 
     /** Whether this profile may open now. Everything about it is read again for that. */
     fun opens(person: Person): Boolean {

@@ -3,6 +3,9 @@ package applet
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Xml
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.channels.FileChannel
@@ -23,6 +26,21 @@ import org.xmlpull.v1.XmlPullParser
 internal object Stores {
     /** What was read well since the applet started. From then on Android keeps it in memory. */
     private val sound = HashSet<String>()
+    /**
+     * What the list of accounts said before a change that the phone did not take. Android shows that change from then on
+     * all the same, for as long as this process runs, also to a window that opens later. So the list opens as this, and
+     * only to be read, until a new process reads the disk.
+     */
+    private var before by mutableStateOf<Map<String, Any?>?>(null)
+    /** Whether a change to the list of accounts got lost since the process started. */
+    val lost get() = before != null
+    /** [values] is what the list said when it could still be trusted. */
+    fun lose(values: Map<String, Any?>) { if (before == null) before = values }
+    /** Files whose last change the phone did not take. Android's memory shows it as written, so it counts for nothing until one gets through. That one takes everything along. */
+    private val owing = HashSet<String>()
+    fun owes(name: String) = name in owing
+    /** Every change to a file that later decisions rely on goes through here. */
+    fun commit(name: String, edit: SharedPreferences.Editor): Boolean = edit.commit().also { if (it) owing -= name else owing += name }
     /** Where Android reads the copy of a spare. It is gone again when the answer is there. */
     private const val TRIAL = "trial"
     /** Whether that copy is known to be gone. An applet that was stopped in the middle can have left one. */
@@ -31,6 +49,7 @@ internal object Stores {
 
     /** [Unreadable] when something was there before that can't be read now, and [Fixed] when it can only be read. */
     @Synchronized fun open(context: Context, name: String): SharedPreferences {
+        if (name == PEOPLE) before?.let { return Fixed(it, back = false) }
         if (!clear) clear(context)
         if (name in sound) return context.getSharedPreferences(name, Context.MODE_PRIVATE)
         return try { read(context, name) } catch (_: Exception) { null }?.also { if (it !is Fixed) sound += name } ?: Unreadable
