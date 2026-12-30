@@ -96,7 +96,7 @@ private fun Desk.keeps(place: Place) = place is Place.Page && place.path != "/sh
 
 /**
  * The open page, and the way from one to the next. A deeper page comes in from the end edge and Back returns it there.
- * Tabs change places with a small shift in the order of the bar. While a finger holds the Back gesture, [Desk.leaving]
+ * Between tabs the new page is there at once and only shifts a little, in the order of the bar. While a finger holds the Back gesture, [Desk.leaving]
  * moves the page part of the way.
  */
 @Composable
@@ -170,16 +170,15 @@ private fun aside(mine: Spot, open: Spot) = when {
     else -> 0
 }
 
-private fun fading(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> {
-    val inside = from.tab == to.tab
-    return when {
-        mine.place === to.place -> if (inside && to.depth > from.depth) Motion.page() else Motion.quick()
-        mine.place === from.place && inside && to.depth != from.depth -> Motion.pageOut()
-        else -> Motion.quickOut()
-    }
+/** Between tabs nothing fades. Two whole pages that can be seen through cost more to draw than all the rest of a tab change. */
+private fun fading(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
+    from.tab != to.tab -> snap()
+    mine.place === to.place -> if (to.depth > from.depth) Motion.page() else Motion.quick()
+    mine.place === from.place && to.depth != from.depth -> Motion.pageOut()
+    else -> Motion.quickOut()
 }
 
-/** Between tabs only the page that comes moves. The one that goes fades where it is. */
+/** Between tabs only the page that comes moves. */
 private fun sliding(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
     mine.place === to.place -> if (from.tab == to.tab) Motion.page() else Motion.quick()
     mine.place === from.place && from.tab == to.tab -> if (to.depth < from.depth) Motion.pageOut() else Motion.page()
