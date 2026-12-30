@@ -416,11 +416,14 @@ private fun Gone(desk: Desk, frame: Frame) {
         .pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(top = px(frame.top), bottom = px(frame.bottom))) {
         PageBar("Video", back = { player.fold() })
         PlayerStuck(desk)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.Center) {
+        Row(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+            // Keep the actions above the fold when the phone is on its side.
+            val beside = frame.wide && frame.phone && frame.width >= 560 * frame.density && !large
+            if (beside) Artwork(Art.STRATA, Modifier.padding(start = 28.dp).size(108.dp))
             val why = Refusal(player)
             val known = why.ended || why.age || why.members
-            Blank(if (known) why.title else "This video isn't available", if (known) why.detail else "It may be private, removed or blocked where you are.", Art.STRATA) {
-                Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
+            Blank(if (known) why.title else "This video isn't available", if (known) why.detail else "It may be private, removed or blocked where you are.", if (beside) null else Art.STRATA) {
+                Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.returnHome() }
                 Action(if (why.age) "Continue on YouTube" else if (why.members) "See membership" else "Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
                 if (!known) Action("Try again", tone = Tone.PLAIN) { player.again() }
             }

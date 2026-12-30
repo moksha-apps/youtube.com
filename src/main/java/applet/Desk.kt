@@ -429,6 +429,17 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         tab = next
         if (before == Tab.SHORTS) player.leaveShorts()
     }
+    /** Back to Home from an unavailable video should not reopen an old search or lose a draft. */
+    internal fun returnHome() {
+        if (tab != Tab.HOME) show(Tab.HOME)
+        val stack = stacks.getValue(Tab.HOME)
+        while (stack.isNotEmpty()) {
+            val editor = stack.last() as? Place.Make
+            if (editor != null && unmake(editor)) return
+            stack.removeAt(stack.lastIndex)
+        }
+    }
+
     private fun watchShorts(first: String? = null) {
         val go = { tab = Tab.SHORTS; player.shorts(first) }
         // Once the day's Shorts are used up nothing plays, so there is nothing to ask.

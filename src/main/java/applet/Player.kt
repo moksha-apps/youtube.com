@@ -556,7 +556,7 @@ class Player(private val desk: Desk) {
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
     val about get() = desk.around.info("watch:$id")
     /** The website neither plays this video nor says anything about it. There is nothing to show then, so one page says so in place of both. */
-    val absent get() = !fills && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null
+    val absent get() = !picture && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null
     val untold get() = stage == Stage.WATCH && absent
     val chapters get() = if (desk.following) about.value?.optJSONArray("chapters").objects() else emptyList()
 

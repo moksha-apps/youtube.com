@@ -290,7 +290,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | Age check `Agegate` | Partial | Check the offered continuation with a real restriction. No download. |
 | Members only `Members` | Partial | Show the access message and provider route. No download. |
 | Ad playing `Ad` | Partial | The site supplies ad controls. Check silence and transition with a real ad. |
-| Video unavailable `Unavail` | Partial | Portrait offers Home, retry and original page. Landscape keeps the message over the picture. |
+| Video unavailable `Unavail` | Partial | Portrait and landscape offer Home, retry and the original page. Check rotation, a saved Home search, an open editor and large text on a device. |
 | Membership page `Join` | Blocked | YouTube handles eligibility and payment. |
 | Cast `Cast` | Handoff | [Play on](src/main/java/applet/Cast.kt) explains pairing, opens YouTube Home and lists no unverified devices. |
 | Playing on TV `Casting` | Blocked | No connected TV session for remote control. |
