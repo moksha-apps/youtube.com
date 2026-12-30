@@ -788,6 +788,9 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         state = State.Open(next)
         if (next.prefs.lost) tell("What was saved here for this account can't be read. It was left as it is", "Try again", open = true) { reread() }
         else if (next.prefs.fixed) tell("Part of what was saved here for this account is damaged. What can be read is shown, and nothing new is saved", if (next.prefs.back) "Settings" else "Try again", open = true) { if (next.prefs.back) desk?.takeIf { it === next }?.settings() else reread() }
+        // Who watches was picked, but the next start will not know it.
+        else if (people.failed) tell(FAILED, open = true)
+        else if (people.asks && !people.frozen && !person.privateViewing) tell(UNPICKED, open = true)
         // An earlier build kept no channel, and a new sign-in has none yet, so the person is told whose this is.
         var named = scopes.isNotEmpty() || person.guest
         if (!now.guest) next.scope.launch {
@@ -960,6 +963,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val TRIES = 5
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
         const val FAILED = "This phone did not write down the last change to the accounts, and only a new start can tell what is saved. Until then no account can be added, moved or removed, and a choice lasts until the app is closed. Free some space, close the applet completely and open it again"
+        const val UNPICKED = "This phone could not save your choice. It lasts until the app is closed, and then you will be asked again. Free some space and pick the account once more"
         const val COUNTED = "all "
         /** What is written down about all accounts together. */
         private val SHARED = listOf("app", Stores.PEOPLE, "traces")
