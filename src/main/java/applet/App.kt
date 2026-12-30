@@ -338,7 +338,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
                 gone -> "The account is gone from this phone"
                 erased -> "${if (counted) "Its lists, drafts and settings" else "The lists, drafts and settings known to be its own"} are erased. Its browser data and sign-in are still on this phone, but it does not open here again. You can end the sign-in in your Google Account under Your devices"
                 else -> "Some of its saved data could not be erased, and Manage accounts keeps saying so. YouTube's site may also still be signed in to it on this phone. The account does not open here again, and you can end the sign-in in your Google Account under Your devices"
-            } + (if (forgotten) "" else ". $AGAIN") + if (counted) "" else ". $UNCOUNTED"
+            } + (if (forgotten) "" else ". “$FINISH” ${if (state is State.Choosing) "below" else "in Settings"} tries again. $AGAIN") + if (counted) "" else ". $UNCOUNTED"
             if (state is State.Choosing) state = State.Choosing(text) else tell(text, open = true)
         }
     }
@@ -962,7 +962,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
         const val FINISH = "Finish removing"
         const val LEFT = "Some data of a removed account is still on this phone. This erases it, together with damaged versions of the lists that all accounts share"
-        private const val AGAIN = "“$FINISH” in Settings tries again. It can help to close the applet completely first"
+        private const val AGAIN = "It can help to close the applet completely first"
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
         const val UNCOUNTED = "An older version did not write down every channel, so drafts and settings of a channel used only then may still be on this phone. Nothing opens them. Clearing the applet's storage in Android's settings removes them, together with every other account"

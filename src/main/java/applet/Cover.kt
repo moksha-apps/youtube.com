@@ -3,6 +3,8 @@ package applet
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -36,7 +38,7 @@ private fun Closed(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
-            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else if (app.people.asks) App.RETURNED else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else if (app.unerased) "${it.trimEnd('.')}. ${App.LEFT.replace("This", "“${App.FINISH}”")}." else it }) {
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else if (app.people.asks) App.RETURNED else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else if (app.unerased && App.FINISH !in it) "${it.trimEnd('.')}. ${App.LEFT.replace("This", "“${App.FINISH}”")}." else it }) {
                 Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
                 Accounts(app)
                 if (app.returns) Action(App.RETURN) { app.goBack() }
@@ -93,7 +95,8 @@ private fun BrowserSettings(app: App) = IconButton(Glyph.SETTINGS, "Moksha Setti
 
 @Composable
 private fun Middle(title: String, detail: String, art: Art = Art.ARCH, actions: @Composable RowScope.() -> Unit) =
-    Box(Modifier.fillMaxSize(), Alignment.CenterStart) { Blank(title, detail, art, actions = actions) }
+    // With long words or large text the buttons lie below the screen, so the page can be moved.
+    Box(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), Alignment.CenterStart) { Blank(title, detail, art, actions = actions) }
 
 @Composable
 internal fun Others(app: App, person: Person) {
