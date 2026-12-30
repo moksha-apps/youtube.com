@@ -2,9 +2,11 @@ package applet
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.view.OrientationEventListener
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
@@ -228,10 +230,54 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         importantForAccessibility = if (on) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
     }
 
+    /** Whether the app is in front. Only then is the way the phone is held of any interest. */
+    var front = false
+        set(on) { field = on; sense() }
+    /** The full screen the person pressed for is there. */
+    private var pressed = false
+    /** Whether the app was wide before that press. Android leaves a phone that lies flat the way it was turned last, so the app goes back to this by itself. */
+    private var before: Boolean? = null
+    private var matching = false
+    private var listens = false
+    private val held by lazy { object : OrientationEventListener(activity) { override fun onOrientationChanged(degrees: Int) = turned(degrees) } }
+    /** The phone is held the way the app stands, so from here on Android turns the app as it always does. */
+    private val free = Runnable { before = null; sense(); turn(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+
+    private fun turn(to: Int) { if (activity.requestedOrientation != to) activity.requestedOrientation = to }
+
+    private fun sense() {
+        removeCallbacks(free)
+        matching = false
+        val on = front && !pressed && before != null
+        if (on == listens) return
+        listens = on
+        if (on) held.enable() else held.disable()
+    }
+
+    /** What the phone says about how it is held, in [degrees] from its own upright. A phone that lies flat says nothing. */
+    private fun turned(degrees: Int) {
+        val wide = before ?: return
+        val own = display?.mode?.let { it.physicalWidth > it.physicalHeight } == true
+        val off = (degrees + if (wide == own) 0 else 90) % 180
+        val matches = degrees >= 0 && (off <= 20 || off >= 160)
+        if (matches == matching) return
+        matching = matches
+        // Android looks at it for a moment as well. Let go too early it would turn the app once more.
+        if (matches) postDelayed(free, 1_000) else removeCallbacks(free)
+    }
+
     private var filled = false
     private fun fill(on: Boolean, asked: Boolean, tall: Boolean) {
-        val turn = when { asked && !tall -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; asked -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        if (activity.requestedOrientation != turn) activity.requestedOrientation = turn
+        if (asked != pressed) {
+            pressed = asked
+            if (asked) before = before ?: (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            else if (!held.canDetectOrientation()) before = null
+            sense()
+        }
+        turn(when {
+            asked -> if (tall) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> when (before) { null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; true -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE; false -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
+        })
         if (on == filled) return
         filled = on
         val bars = WindowCompat.getInsetsController(activity.window, this)

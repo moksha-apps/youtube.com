@@ -217,11 +217,13 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         readPace()
+        stand.front = true
         app.visible(true)
     }
 
     override fun onStop() {
         app.visible(false)
+        stand.front = false
         super.onStop()
     }
 
