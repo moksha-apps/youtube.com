@@ -296,6 +296,13 @@ class Actions(private val desk: Desk) {
         var sent = false
         return try {
             val list = change.effect == "later" || command == "setFollowing"
+            if (change.effect == "later" && change.to == "true") {
+                if (!current() || desk.live.main.take()?.owner != desk.owner) return Outcome.FAILED
+                // The same card can still say Add when the video was saved on another visit.
+                val existing = desk.feeds.tell("verifyLater", arguments)
+                if (!current()) return Outcome.FAILED
+                if (existing?.optBoolean("matched") == true) return Outcome.DONE
+            }
             if (list && !prepareList(change, context, arguments, current)) return Outcome.WEBSITE
             val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
                 .associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return Outcome.FAILED }

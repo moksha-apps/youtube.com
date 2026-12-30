@@ -2,9 +2,9 @@ import type { Control } from '@moksha/page';
 import { GUEST, ownerId, signedOut } from './identity.ts';
 import type { Answer } from './network.ts';
 import { comment, readPage, readShort, readWatch, type Row } from './normalize.ts';
-import { current, drawnControl, isPlayer, underVideo } from './player.ts';
+import { current, drawnControl, isPlayer, oneControl, underVideo } from './player.ts';
 import { accept, appendCreated, holds, info, reject, replies } from './store.ts';
-import { all, endsOf, even, find, markOf, only, shownAt, source, text, trim, type Json } from './values.ts';
+import { all, endsOf, even, find, markOf, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
@@ -318,9 +318,14 @@ const once = (key: string, work: () => Promise<void>) => {
   return { started: true };
 };
 
+// The player mask hides the underlying reading controls, including the comment carousel.
+// Only remove our mask during the synchronous lookup. Never leave it off while waiting.
+const only = (buttons: HTMLElement[]) => underVideo(() => oneControl(buttons));
+const shownAt = (node: Element) => underVideo(() => drawnControl(node));
+
 /** Opens the website's comments, which it loads only then. */
 function openComments(id: string): { started: boolean } {
-  if (id !== current()) return { started: false };
+  if (!isPlayer() || id !== current()) return { started: false };
   const key = `comments:${id}`;
   if (holds(key) && threads.video === id) return { started: true };
   return once(key, () => until(key, id, () => {
@@ -332,6 +337,7 @@ function openComments(id: string): { started: boolean } {
     const enclosing = (entry: HTMLElement) => entry.closest<HTMLElement>('button, [role=button]');
     const presses = entries.flatMap(entry => enclosing(entry) ? around(enclosing(entry)!) : (entry.querySelector('button') ? buttonsIn(entry, /\bcomments?\b/i) : entry));
     const open = only([...new Set(entries.length ? presses : buttonsIn(document, /^(View [\d.,KMB]* ?comments?|Show comments)$/i))]);
+    if (!partOf(id)) return false;
     open?.click();
     if (open) asked = id;
     return !!open;

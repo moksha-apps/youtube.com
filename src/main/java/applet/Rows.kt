@@ -47,7 +47,7 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
                            /** The website said that everybody may read it. */
                            val open: Boolean = false) : Entry
 @Immutable data class Comment(override val key: String, val by: Who, val body: Words, val age: String, val likes: String, val vote: String, val replies: Int,
-                              val owner: Boolean, val pinned: String, val hearted: Boolean, val mine: Boolean, val voteAt: Long = 0) : Entry
+                              val owner: Boolean, val pinned: String, val hearted: Boolean, val mine: Boolean, val voteAt: Long = 0, val canRate: Boolean = false) : Entry
 /** Something YouTube told this account about. [path] is what it leads to, and [fresh] says it was not opened yet. */
 @Immutable data class Alert(override val key: String, val text: String, val age: String, val avatar: String, val image: String, val path: String, val fresh: Boolean) : Entry
 /** The title of the rows that follow. */
@@ -87,7 +87,7 @@ object Read {
             it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"), it.optBoolean("open") && !it.optBoolean("members"))
         // Older cached comments inferred "verified" from a substring anywhere in a badge.
         "comment" -> Comment(key, who(it, verified = it.optBoolean("verifiedAuthor")), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optInt("replies"),
-            it.optBoolean("owner"), it.optString("pinned"), it.optBoolean("hearted"), it.optBoolean("mine"), it.optLong("voteAt"))
+            it.optBoolean("owner"), it.optString("pinned"), it.optBoolean("hearted"), it.optBoolean("mine"), it.optLong("voteAt"), it.optBoolean("canRate"))
         "notice" -> Alert(key, it.getString("text"), it.optString("age"), it.optString("avatar"), it.optString("image"), it.optString("path"), it.optBoolean("fresh"))
         "head" -> Title(key, it.optString("title"), it.optString("path"))
         "shorts", "strip" -> Strip(key, it.optString("title"), it.optString("path"), kind == "shorts",

@@ -150,17 +150,18 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
             val vote = if (LocalProven.current) desk.actions.now(key, initial, it.voteAt) else "none"
             val liked = vote == "like"
             val voting = desk.actions.pending(key)
-            val active = reachable && !desk.live.person.privateViewing && !desk.actions.busy && video == desk.player.id
+            val offered = reachable && !desk.live.person.privateViewing && (desk.live.guest || comment.canRate)
+            val active = offered && !desk.actions.busy && video == desk.player.id
             fun choose(choice: String) {
                 if (desk.live.guest) desk.app.add() else desk.actions.rateComment(video, comment.key, vote, choice)
             }
             Row(Modifier.widthIn(min = 62.dp).heightIn(min = 44.dp).clip(Corner)
                 .clickable(enabled = active, role = Role.Button) { choose("like") }
-                .semantics(mergeDescendants = true) { contentDescription = if (voting) "Saving rating" else if (liked) "Remove comment like" else "Like comment" }, verticalAlignment = Alignment.CenterVertically) {
+                .semantics(mergeDescendants = true) { contentDescription = if (!offered) "${comment.likes.ifEmpty { "0" }} likes" else if (voting) "Saving rating" else if (liked) "Remove comment like" else "Like comment" }, verticalAlignment = Alignment.CenterVertically) {
                 Icon(Glyph.LIKE, color = if (liked) onSurfaceAccent else muted, size = 17.dp, fill = if (liked) onSurfaceAccent else androidx.compose.ui.graphics.Color.Transparent)
                 Label(if (voting) "…" else if (vote == initial) it.likes else "", Modifier.padding(start = 6.dp), 13, muted)
             }
-            if (reachable && !desk.live.person.privateViewing) IconButton(Glyph.DISLIKE,
+            if (offered) IconButton(Glyph.DISLIKE,
                 if (vote == "dislike") "Remove comment dislike" else "Dislike comment",
                 color = if (vote == "dislike") onSurfaceAccent else muted, size = 17.dp, room = 44.dp, enabled = active) { choose("dislike") }
             if (reachable && !desk.live.person.privateViewing) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) {
@@ -198,7 +199,8 @@ internal fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
     if (comment.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { act { desk.follow(comment.by.path, comment.by.name) } }
     Line(Glyph.LINK, "Share link") { act { desk.send("https://www.youtube.com$path", "YouTube comment") } }
     if (desk.live.person.privateViewing) return
-    Line(Glyph.WEB, "Like, dislike or translate", "Opens the original page") { act { desk.app.website(path, "Comment") } }
+    Line(Glyph.WEB, if (comment.canRate) "Translate on YouTube" else "Open comment on YouTube",
+        if (comment.canRate) "Opens the original page" else "YouTube hasn’t provided rating controls here.") { act { desk.app.website(path, "Comment") } }
     if (comment.mine && !desk.live.guest) Line(Glyph.EDIT, "Edit or delete", "Opens the original page") { act { desk.app.website(path, "Comment") } }
     else Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { act { desk.app.website(path, "Comment") } }
 }

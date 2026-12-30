@@ -173,6 +173,8 @@ export function comment(it: Json, thread: Json = {}): Row | null {
     body: rich(it.contentText, 6000), age: text(it.publishedTimeText), likes: text(it.voteCount), vote: it.voteStatus === 'INDIFFERENT' ? '' : it.voteStatus,
     replies: replies ? it.replyCount || Number(/\d+/.exec(text(it.repliesCount))?.[0] ?? 0) : 0,
     owner: it.authorIsChannelOwner, pinned: text(it.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
+    canRate: !!it.actionButtons?.commentActionButtonsRenderer?.likeButton?.toggleButtonRenderer &&
+      !!it.actionButtons.commentActionButtonsRenderer.dislikeButton?.toggleButtonRenderer,
     hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart,
     verifiedAuthor: !!by.trim() && verifiedCommentAuthor(it.authorCommentBadge),
     // Moderators can remove other people's comments. Only an edit option signals authorship.
