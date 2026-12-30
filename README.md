@@ -14,6 +14,8 @@ Find a moment in a long video, preview it and share a link that starts there. Th
 
 On your first visit, choose **Watch without an account** or **Sign in with Google**. Search for `field recording` and choose **Channels** to request channel results. Open a channel and use **Search this channel** to look for a subject such as birdsong.
 
+Choose **Add to queue** in a video menu and tap **View** to reorder videos before starting one. Reopen the queue from a video menu if the message disappears.
+
 While watching, open the description and choose **Show transcript** if the video offers one. Tap a line to jump to that point. Drag the transcript to read ahead. Tap **Follow** to resume. To line up another recording, open its menu and choose **Play next**. Tap **Your queue** under the player to change the order.
 
 ## Share a passage

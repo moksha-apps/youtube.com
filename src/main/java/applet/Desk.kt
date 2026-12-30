@@ -503,8 +503,17 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Puts a video after the others that wait, and offers a look at them. */
     fun enqueue(video: Video, next: Boolean = false) {
         player.editQueue { if (next) add(0, video) else add(video) }
-        if (player.stage == Stage.HIDDEN) app.tell(if (next) "Plays next" else "Added to queue", "Play") { player.advance() }
-        else app.tell(if (next) "Plays next" else "Added to queue", "View") { player.unfold(); sheet = Sheets.Queue }
+        queued(if (next) "Plays next" else "Added to queue")
+    }
+
+    fun queued(message: String) = app.tell(message, "View") { viewQueue() }
+
+    fun viewQueue() {
+        if (app.desk !== this || !proven || player.stage == Stage.SHORTS) return
+        if (player.stage != Stage.HIDDEN && !following) return app.tell("Wait for YouTube to verify the player", open = true)
+        if (player.queue.isEmpty() && player.stage == Stage.HIDDEN) return app.tell("Your queue is empty")
+        player.unfold()
+        sheet = Sheets.Queue
     }
 
     /** Lists that something done here has changed since they were read. */

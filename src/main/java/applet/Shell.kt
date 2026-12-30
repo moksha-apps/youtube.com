@@ -34,7 +34,8 @@ fun Shell(app: App) {
                     // there again when the same account is proven.
                     val last = remember { arrayOfNulls<Sheets>(1) }
                     desk.sheet?.let { last[0] = it }
-                    if (last[0].let { it == null || desk.shows(it) }) CompositionLocalProvider(LocalProven provides if (last[0]?.around == true) desk.provenHere else desk.proven, LocalGrip provides if (last[0]?.around == true) Grip.VIDEO else Grip.PAGE) {
+                    val video = last[0]?.let(desk::onVideo) == true
+                    if (last[0].let { it == null || desk.shows(it) }) CompositionLocalProvider(LocalProven provides if (video) desk.provenHere else desk.proven, LocalGrip provides if (video) Grip.VIDEO else Grip.PAGE) {
                         SheetOf(desk); AskOf(desk)
                     }
                 }

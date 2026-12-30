@@ -113,10 +113,12 @@ internal fun Desk.follows(told: JSONObject?, proven: Boolean): Boolean? = if (li
 }
 
 /** The sheets of the open video. They ask the page that plays, and the rest ask the main one. */
-internal val Sheets.around get() = when (this) {
-    Sheets.About, Sheets.Chapters, Sheets.Queue, Sheets.QueueOptions, Sheets.ClearQueue, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Remix, Sheets.Talk, Sheets.Chat, Sheets.More,
+internal fun Desk.onVideo(sheet: Sheets) = when (sheet) {
+    // Before playback the queue belongs to the browsing page alone.
+    Sheets.Queue, Sheets.QueueOptions, Sheets.ClearQueue -> player.stage != Stage.HIDDEN
+    Sheets.About, Sheets.Chapters, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Remix, Sheets.Talk, Sheets.Chat, Sheets.More,
     Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft, is Sheets.Share -> true
-    is Sheets.Subscription -> page.isEmpty()
+    is Sheets.Subscription -> sheet.page.isEmpty()
     else -> false
 }
 
@@ -125,5 +127,5 @@ internal fun Desk.shows(sheet: Sheets): Boolean = !app.checking && when (sheet) 
     Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.Chat, Sheets.Microphone, is Sheets.Licence, is Sheets.Mobile -> true
     // It hides what it holds by itself, so that a name somebody typed there is not lost.
     is Sheets.Share -> true
-    else -> if (sheet.around) following else proven
+    else -> if (onVideo(sheet)) following else proven
 }

@@ -34,8 +34,9 @@ internal fun Listing.playtime(): String = remember(rows, known, more, full) {
 internal fun lengthSeconds(text: String): Long? = text.split(':').takeIf { it.size in 2..3 }?.map { it.toLongOrNull() ?: return null }?.fold(0L) { all, part -> all * 60 + part }
 
 internal fun totalLength(seconds: Long): String {
-    val hours = seconds / 3600
-    val minutes = (seconds % 3600 + 59) / 60
+    val rounded = (seconds + 59) / 60
+    val hours = rounded / 60
+    val minutes = rounded % 60
     return if (hours > 0) "$hours h $minutes min" else "$minutes min"
 }
 
@@ -49,22 +50,25 @@ private fun keyed(videos: List<Video>, where: () -> String): List<Pair<String, V
 internal fun QueueSheet(desk: Desk) {
     val player = desk.player
     val current = player.seed?.takeIf { it.id == player.id }
-    val open = current ?: Video(player.id, player.id, player.title, "https://i.ytimg.com/vi/${player.id}/hqdefault.jpg", Who(player.by, "", ""), "", "", "", "", false, false, 0, 0, false, "", "", "")
+    val open = if (player.stage == Stage.HIDDEN) null else current ?: Video(player.id, player.id, player.title, "https://i.ytimg.com/vi/${player.id}/hqdefault.jpg", Who(player.by, "", ""), "", "", "", "", false, false, 0, 0, false, "", "", "")
     val above = player.above.toList()
     val waiting = player.queue.toList()
-    val others = above.size + waiting.size
+    val start = remember(above, open, waiting) {
+        keyed(above) { "above" } + listOfNotNull(open?.let { "now" to it }) + keyed(waiting) { "next" }
+    }
+    val duration = remember(start) {
+        val lengths = start.mapNotNull { lengthSeconds(it.second.length) }
+        if (lengths.size == start.size && lengths.isNotEmpty()) " · ${totalLength(lengths.sum())}" else ""
+    }
     SheetTitle("Queue")
     Row(Modifier.fillMaxWidth().padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        val known = (above + listOfNotNull(current) + waiting).mapNotNull { lengthSeconds(it.length) }.sum()
-        val count = others + 1
-        Label((if (count == 1) "1 video" else "$count videos") + if (known > 0) " · ${totalLength(known)}" else "", Modifier.weight(1f), 13.5f, muted)
+        val count = start.size
+        Label((if (count == 1) "1 video" else "$count videos") + duration, Modifier.weight(1f), 13.5f, muted)
         IconButton(Glyph.SHUFFLE, "Shuffle", enabled = waiting.size > 1) { player.editQueue { shuffle() } }
-        IconButton(Glyph.REPEAT, "Repeat the queue", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, back = if (player.repeatQueue) surface else Color.Transparent, enabled = others > 0) { player.goRound(!player.repeatQueue) }
+        IconButton(Glyph.REPEAT, "Repeat the queue", Modifier.semantics { selected = player.repeatQueue }, if (player.repeatQueue) onSurfaceAccent else ink, back = if (player.repeatQueue) surface else Color.Transparent, enabled = count > 1) { player.goRound(!player.repeatQueue) }
         IconButton(Glyph.MORE, "Queue options") { desk.sheet = Sheets.QueueOptions }
     }
     val state = rememberLazyListState()
-    // The open video stands between what is above it and what waits.
-    val start = remember(above, open, waiting) { keyed(above) { "above" } + ("now" to open) + keyed(waiting) { "next" } }
     var order by remember(start) { mutableStateOf(start) }
     var held by remember { mutableStateOf<String?>(null) }
     /** Where the held row's top is under the finger, in the list's own measure. */
@@ -90,7 +94,8 @@ internal fun QueueSheet(desk: Desk) {
         held = null
         if (order == start || player.queue.toList() != waiting || player.above.toList() != above) return
         val at = order.indexOfFirst { it.first == "now" }
-        player.arrange(order.take(at).map { it.second }, order.drop(at + 1).map { it.second })
+        if (at < 0) player.arrange(emptyList(), order.map { it.second })
+        else player.arrange(order.take(at).map { it.second }, order.drop(at + 1).map { it.second })
     }
     LaunchedEffect(held != null) {
         while (held != null) withFrameNanos { }.also {
@@ -107,7 +112,7 @@ internal fun QueueSheet(desk: Desk) {
                 else Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.settle(), fadeOutSpec = Motion.quickOut())
             val playing = key == "now"
             /** Where this one is in what waits. */
-            val turn = at - above.size - 1
+            val turn = at - above.size - if (open == null) 0 else 1
             fun move(to: Int): Boolean { order = order.toMutableList().apply { add(to, removeAt(at)) }; commit(); return true }
             QueueRow(video, if (playing) "Playing now" else video.facts, moved.background(if (held == key || playing) surface else card), {
                 if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
@@ -120,16 +125,23 @@ internal fun QueueSheet(desk: Desk) {
                 }, Alignment.Center) { Icon(Glyph.DRAG, color = muted, size = 20.dp) }
             }, if (playing) null else { {
                 if (at < above.size) { if (player.above.getOrNull(at) == video) { player.above.removeAt(at); player.editQueue { add(0, video) }; player.advance() } }
-                else { val here = player.queue.indexOf(video); if (player.queue.getOrNull(turn) == video) player.advance(turn) else if (here >= 0) player.advance(here) }
+                else if (player.queue.getOrNull(turn) == video) {
+                    if (open == null) desk.sheet = null
+                    player.advance(turn)
+                }
             } }) {
                 IconButton(Glyph.CLOSE, "Take ${video.title} out", color = muted, size = 20.dp) { desk.deletes {
                     if (playing) { if (player.queue.isEmpty()) desk.sheet = null; if (player.id == video.id) player.leaveOut() }
-                    else if (at < above.size) player.above.remove(video)
-                    else player.editQueue { if (getOrNull(turn) == video) removeAt(turn) else remove(video) }
+                    else if (at < above.size) {
+                        if (player.above.getOrNull(at) == video) player.above.removeAt(at)
+                    } else if (player.queue.getOrNull(turn) == video) {
+                        player.editQueue { removeAt(turn) }
+                        if (open == null && player.queue.isEmpty()) desk.sheet = null
+                    }
                 } }
             }
         }
-        if (waiting.isEmpty()) item("empty") { Label("Nothing waits yet. Add videos from their menu.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, muted) }
+        if (waiting.isEmpty() && open != null) item("empty") { Label("Nothing waits yet. Add videos from their menu.", Modifier.padding(horizontal = Gutter, vertical = 14.dp), 14, muted) }
     }
     Divider()
     Line(null, "Autoplay", "Go on by itself with the queue, and then with something similar", desk.prefs.autoplay) { desk.prefs.autoplay = !desk.prefs.autoplay }

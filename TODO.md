@@ -23,6 +23,9 @@ The [screen inventory](#screen-inventory) covers 213 designs at code revision `1
 - [ ] Repeat the long run of presses through the complete shell and the unavailable-page sample. Neither ran again on the final code. Check long presses, queued Back, immediate reopen, exit animations and touches behind real dialogs in [Touch.kt](src/main/java/applet/Touch.kt) and [Overlays.kt](src/main/java/applet/Overlays.kt). A frame callback alone cannot prove a window was drawn.
 - [ ] Repeat rapid returns with distinct deeper pages. Two of twelve directed tab pairs with deeper pages could not be distinguished in the host run. Verify the visible page, selected tab and touch destination together with normal and reduced motion.
 
+- [x] ✅ Open the queue without a running video. Use View after adding a video or a playlist, or View queue from a video menu. Count only real rows and omit the length when any duration is unknown.
+- [ ] Add two copies of a video before starting playback. Move one past another video, remove it, select the remaining copy and cancel a mobile data question. Check that the order survives the cancellation. Confirm the count and duration after a removal.
+
 ### 3. Close gaps in reading and layout
 
 - [ ] Match suggestion replies, topic changes and filters to the current query, channel, video and request in [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/Sift.kt) and [site/browse.ts](site/browse.ts). Check deletion, retyping, reordered replies and a refused filter. Show no stale selection or false empty list.
@@ -76,7 +79,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 2.1 Browse | Test separate video and channel taps, shelf navigation and muted preview eligibility. |
 | 2.2 Refresh | Pull down, accept new rows and recover from an offline refresh without mixing pages. |
 | 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
-| 2.4 Queue | Add, inspect and play the intended occurrence. |
+| 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
 | 2.5 Watch later | Reach the right video without a false saved notice. |
 | 2.6 Feedback | Keep Not interested disabled without a unique target. No local Undo. |
 | 2.7 Hide channel | Keep recommendation changes disabled without a unique feed row. |
@@ -195,7 +198,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. No Cast. |
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. Cast is absent. |
 | Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
-| Added to queue `Queued` | Partial | The local queue notice lacks Cast on the surrounding page. |
+| Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | Handoff | Open the video for Watch later. A visit confirms no save. |
 | Not interested `Notint` | Blocked | No verified row for Not interested. |
 | Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
@@ -265,7 +268,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | --- | --- | --- |
 | Queue `Queue` | ✅ Done | Move or remove occurrences and select what plays next. |
 | Queue options `Queuemenu` | Handoff | Clear locally. Save opens playlists without transferring the queue. |
-| Clear queue `Queueclr` | Partial | Confirm clearing. Check immediate reopening in a real dialog. |
+| Clear queue `Queueclr` | Partial | The question distinguishes waiting videos from an active player. Check immediate reopening and keeping the current video. |
 | Up next `Upnext` | Partial | Check that only usable Cancel time counts and a changed target restarts the count. |
 | End of video `Endscreen` | Partial | Check replay, Play now and cancellation at a real natural end. No download. |
 | Playing from a playlist `Plplay` | Partial | Verify uninterrupted list advance and a confirmed final batch. No download. |

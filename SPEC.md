@@ -73,7 +73,7 @@ Set a sleep timer for a duration, the end of the video or the end of a list wher
 
 ### Queue, playlists and Autoplay
 
-Tap Your queue below the video to play a particular occurrence, reorder by dragging or move actions, remove items, shuffle waiting videos, repeat the queue or clear it after confirmation. Clearing leaves the current video playing. Save as playlist opens YouTube playlists without transferring the queue.
+Before playing anything, tap **View** after adding a video or use **View queue** in a video menu. You can arrange waiting videos without starting playback. The sheet shows the total length only when every duration is known. During playback, tap **Your queue** below the video to play a particular occurrence, reorder by dragging or move actions, remove items, shuffle waiting videos, repeat the queue or clear it after confirmation. Clearing leaves the current video playing. Save as playlist opens YouTube playlists without transferring the queue.
 
 Playlists support search, available sorts, Play all, Shuffle and adding loaded videos to the queue. A complete list can show total duration. Arrange playback lets you select occurrences, review the order and replace the queue for this run. It skips unavailable items and leaves the saved list unchanged. Some lists offer hiding unavailable videos. Watch later can count rows with progress on a complete list. YouTube decides what counts as watched for removal. Editing, collaboration, deletion and persistent saves happen there.
 
