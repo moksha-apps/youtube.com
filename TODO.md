@@ -1,6 +1,6 @@
 # YouTube delivery and open work
 
-The applet can play a video, search its transcript and share a timed link. The app can also request a rating, subscription or Watch later save when the site identifies the target. The [product guide](SPEC.md) describes the current experience.
+The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
 The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 93 partial, 64 blocked and 21 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
@@ -58,9 +58,9 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 93 
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
 - [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The sheet closed. Reopening that card’s menu showed Saved to Watch later and prevented a duplicate press.
 - [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. On Samsung, opening the menu marked the underlying rows aria-hidden. The app now requires one attached row with both IDs and a nonempty layout, plus a visible removal button.
-- [ ] Check the unconfirmed menu state, removal from the applet and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
+- [ ] Check the unconfirmed menu state and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
 - [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
-- [ ] Verify successful and rejected ratings, rating removal, subscribing and rejected Watch later changes with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
+- [ ] Verify successful and rejected ratings, rating removal, subscribing and rejected Watch later changes with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
 - Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
 
@@ -78,6 +78,8 @@ Removing an account and Finish removing were never exercised on a phone. The ref
 | `694da60` | On Samsung, Home opened Play on. Link with TV code expanded the steps. Back returned to Home. Add to queue on a Home video and then View showed one waiting item with Repeat disabled. The run stopped before opening the external YouTube app. |
 | `2c77783` | On Samsung, using the arrow beside a suggested search filled in the longer query. The field stayed focused and suggestions followed the new text. |
 | `d14f8f1` | On Samsung, the Home video menu added the same video twice. View opened the queue before playback. After turning on Repeat and removing one copy, Repeat was off and disabled. The remaining copy was removed. No video was playing. |
+| `787d79a` | On Samsung, Save to Watch later from cached Search closed the sheet. Reopening the same card’s menu showed Saved to Watch later with the action disabled. |
+| `423e546` | On Samsung, Watch later had two videos. Choosing Remove from Watch later on the newly saved video showed a disabled Removing… action. The sheet closed and the applet refreshed to show only the original video. YouTube’s own playlist also showed just that video. |
 
 ### Switching tabs on Samsung
 
@@ -171,7 +173,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 12.3 Order videos | Arrange a temporary selection without changing the saved playlist. |
 | 12.4 Manage playlist | Check sharing restrictions and site edit or delete routes. |
 | 12.5 Collaborate | Open the owner page. No local invitation. |
-| 12.6 Watch later | Play, shuffle and compare the progress count with the complete loaded list. |
+| 12.6 Watch later | Remove the newly saved entry and compare the remaining list with YouTube. Check playback, shuffle and progress on a complete list. |
 | 12.7 Downloads | Check site availability without promising offline playback. |
 | 12.8 Delete downloads | Blocked without an offline library. |
 | 13.1 Upload | Save details and copy text. Pick and upload the file in Studio. |
@@ -418,7 +420,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | Playlist details `Pldetails` | Blocked | Edit the name and description on YouTube. |
 | Collaborate `Plcollab` | Blocked | Invitations require the website's collaboration controls. |
 | Delete playlist `Pldel` | Blocked | The site owns delete confirmation and result. |
-| Watch later `Wl` | Partial | Play, shuffle or remove a single verified entry. Recheck refresh after a website visit. |
+| Watch later `Wl` | Partial | Samsung confirmed removal of one entry in the app. Recheck refresh after removal on the website. |
 | Watch later options `Wlmenu` | Handoff | Count progress only on a complete list. YouTube decides which watched items to remove. |
 | Empty playlist `Plempty` | ✅ Done | Show the list header and empty state. |
 | Downloads `Downloads` | Blocked | The site link cannot provide a local offline library. |
