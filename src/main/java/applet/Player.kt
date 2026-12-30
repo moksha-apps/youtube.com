@@ -1164,23 +1164,27 @@ class Player(private val desk: Desk) {
             }
         }
     }
-    fun captions(id: String) {
+    /** The next videos start the same way, once the page has taken it. */
+    fun captions(id: String) = caption(id, "", true) {
         desk.prefs.captions = id.isNotEmpty()
         if (id.isNotEmpty()) desk.prefs.tongue = tongue(id)
-        caption(id, "", true)
     }
-    private var captioning: Job? = null
+    /** The captions that were asked for so far, and the newest of them that the page took. */
+    private var captionings = 0
+    private var captionTaken = 0
     /** The video whose captions the person chose. Nothing changes those by itself. */
     private var captioned = ""
-    /** Asks the page for these captions. What is chosen here changes once the player says that it shows them. */
-    private fun caption(track: String, into: String, said: Boolean) {
+    /** Asks the page for these captions. What is chosen here changes, and [keep] runs, once the page has taken them. */
+    private fun caption(track: String, into: String, said: Boolean, keep: () -> Unit = {}) {
         val video = id
         if (said) captioned = video else if (captioned == video) return
-        captioning?.cancel()
-        captioning = desk.scope.launch {
+        val mine = ++captionings
+        desk.scope.launch {
             val answer = desk.around.tell("captions", args("video" to video, "owner" to desk.me, "id" to track, "into" to into))
-            if (id != video) return@launch
-            if (took(video, answer, if (!said) "" else if (into.isEmpty()) "change the captions" else "translate the captions") && choices.id == video) choices = choices.of(track, into)
+            if (!took(video, answer, if (!said || mine != captionings) "" else if (into.isEmpty()) "change the captions" else "translate the captions") || mine < captionTaken) return@launch
+            captionTaken = mine
+            keep()
+            if (id == video && choices.id == video) choices = choices.of(track, into)
         }
     }
     /** For this video only, and only while captions are on. An empty [code] shows them as they were written. */
