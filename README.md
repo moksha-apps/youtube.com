@@ -34,7 +34,7 @@ Autoplay starts on. Turn it off in Playback to stop suggested videos playing aut
 
 ## Accounts and local data
 
-When **Who is watching?** appears, choose a profile or guest access. If the saved list is damaged, some accounts can stay closed and a choice may last for this session only. A normal switch can also fail to save without warning. Check which account opens after a restart.
+When **Who is watching?** appears, choose a profile or guest access. If the saved list is damaged, some accounts can stay closed and a choice may last for this session only. If a switch fails to save, the applet warns you that the choice is temporary. Check which account opens after a restart.
 
 If the applet reports a failed account-list change, free space and use **Force stop** in Android settings before reopening. **Go back to the last saved settings** can lose the newest change. The applet can preserve up to three damaged copies per file. Removal can erase damaged copies of shared lists. **Finish removing** retries all eligible pending removals, including that shared cleanup. Older channel data and browser sign-ins can remain. Clearing app storage would remove every local profile and session.
 

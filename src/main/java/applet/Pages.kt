@@ -53,6 +53,19 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
         }
         is Sheets.Licence -> LicenceSheet(desk, sheet)
         Sheets.Accounts -> AccountsSheet(desk)
+        Sheets.TemporaryChoice -> {
+            SheetTitle("This account choice is temporary", if (desk.app.people.failed)
+                "The phone couldn't confirm the save. When you restart, the previous account might open. Free some space, then force stop the app in Android settings and reopen it."
+                else App.UNPICKED)
+            if (desk.prefs.lost || desk.prefs.fixed) {
+                Label(if (desk.prefs.lost) "The saved settings for this account couldn't be read. They were left untouched."
+                    else "Some settings for this account are damaged. You can see the readable ones, but changes won't be saved.",
+                    Modifier.padding(Gutter), 14, colors.body)
+                if (desk.prefs.back && !desk.prefs.lost) Line(Glyph.SETTINGS, "Review settings") { close(); desk.settings() }
+                else Line(Glyph.REFRESH, "Read settings again") { close(); desk.app.reread() }
+            }
+            Line(Glyph.CHECK, "Continue for now") { close() }
+        }
         is Sheets.PersonMenu -> PersonMenu(desk, sheet.person)
         is Sheets.There -> There(desk, sheet.change)
         is Sheets.Sifting -> SiftSheet(desk, sheet.page, close)

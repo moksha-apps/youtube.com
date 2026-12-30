@@ -217,7 +217,12 @@ class People(private val context: Context, private val shut: () -> Boolean, priv
         else if (asks) {
             asks = !edit.putString("current", person.handle).kept() || !Stores.picked(context)
             picked = person.handle.takeIf { asks }
-        } else { picked = null; if (word("current") != person.handle) { edit.putString("current", person.handle).apply(); look() } }
+        } else {
+            // Android updates the in-memory preferences even when the disk write fails.
+            // Keep the choice in this window, but never trust that failed write in another.
+            val saved = word("current") == person.handle || edit.putString("current", person.handle).kept()
+            picked = person.handle.takeUnless { saved }
+        }
     }
 
     /** Whether there is saved data that belongs to none of the accounts here, as far as anybody can tell. */
