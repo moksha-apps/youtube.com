@@ -554,7 +554,7 @@ function report(soon = true) {
     if (!clear) { held.sounds = ''; step = null; }
     if (now.state === 'playing') {
       came = true;
-      if (clear && held.sounds !== running(media, now.ad)) {
+      if (media && clear && held.sounds !== running(media, now.ad)) {
         held.sounds = '';
         if (advances(held, media, now.ad)) held.sounds = running(media, now.ad);
       }
