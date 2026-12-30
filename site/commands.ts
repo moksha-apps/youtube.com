@@ -1,10 +1,12 @@
 import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
 import { headNow, videoNow } from './fresh.ts';
-import { account } from './identity.ts';
+import { allowed, go, here } from './browse.ts';
+import { account, GUEST } from './identity.ts';
+import { drawnControl, oneControl, underVideo } from './player.ts';
 import { posting, preparePost } from './post.ts';
 import { openVideoMenu, rowIsCurrent } from './rows.ts';
-import { all, isVideo, only, shownAt, source } from './values.ts';
+import { all, isVideo, source } from './values.ts';
 import { partOf } from './watch.ts';
 
 /** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
@@ -34,7 +36,7 @@ function rating(call: Call) {
   if (!root || !['like', 'dislike', 'none'].includes(call.to) || !['like', 'dislike', 'none'].includes(call.now)) return null;
   const half = (kind: string) => {
     const tag = kind + '-button-view-model';
-    const button = only([...root.querySelectorAll<HTMLElement>(tag + ' button')]);
+    const button = oneControl([...root.querySelectorAll<HTMLElement>(tag + ' button')]);
     if (!button || !available(button) || !['true', 'false'].includes(pressed(button) ?? '')) return null;
     // Some renderers carry the video on the section, others repeat it in the button's own instructions.
     const endpoints = all(source(button.closest(tag)), 'likeEndpoint');
@@ -53,11 +55,11 @@ const SUBSCRIBE = 'yt-subscribe-button-view-model';
 /** A handle or a display name is never enough to identify a channel. */
 function subscription(call: Call) {
   if (!CHANNEL.test(call.id) || call.now !== 'false' || call.to !== 'true') return null;
-  const root = call.page ? location.pathname + location.search === call.page && only([...document.querySelectorAll<HTMLElement>(HEADER)])
+  const root = call.page ? location.pathname + location.search === call.page && oneControl([...document.querySelectorAll<HTMLElement>(HEADER)])
     : isVideo(call.video) && partOf(call.video);
   if (!root) return null;
-  const model = only([...root.querySelectorAll<HTMLElement>(SUBSCRIBE)].filter(one => source(one)?.channelId === call.id));
-  const button = model && only([...model.querySelectorAll<HTMLElement>('button')]);
+  const model = oneControl([...root.querySelectorAll<HTMLElement>(SUBSCRIBE)].filter(one => source(one)?.channelId === call.id));
+  const button = model && oneControl([...model.querySelectorAll<HTMLElement>('button')]);
   if (!button || !available(button)) return null;
   const data = source(model);
   const joins = all(data, 'subscribeEndpoint');
@@ -73,31 +75,31 @@ function watchLater(call: Call) {
   const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
   const buttons: HTMLElement[] = [];
   for (const choice of choices) {
-    if (!shownAt(choice)) continue;
+    if (!drawnControl(choice)) continue;
     const edits = all(source(choice), 'playlistEditEndpoint');
     if (edits.length !== 1 || edits[0]?.playlistId !== 'WL' || edits[0].actions?.length !== 1) continue;
     const edit = edits[0].actions[0];
     if (edit?.action !== 'ACTION_ADD_VIDEO' || edit.addedVideoId !== call.id) continue;
     const entry = choice.matches('ytm-menu-service-item-renderer, yt-list-item-view-model');
-    const button = only([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
+    const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
     if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
   }
-  return only(buttons);
+  return oneControl(buttons);
 }
 
 const RULES: Record<string, Rule> = {
   like: {
-    control: call => rating(call)?.button ?? null,
-    state: (_, call) => rating(call)?.state ?? null,
+    control: call => underVideo(() => rating(call)?.button ?? null),
+    state: (_, call) => underVideo(() => rating(call)?.state ?? null),
     kinds: call => call.to === 'like' ? /^like\/like$/ : call.to === 'dislike' ? /^like\/dislike$/ : /^like\/removelike$/,
     mentions: call => [['videoId', call.id]], check: reread,
   },
   subscribed: {
-    control: subscription, state: () => 'false', kinds: () => /^subscription\/subscribe$/,
+    control: call => underVideo(() => subscription(call)), state: () => 'false', kinds: () => /^subscription\/subscribe$/,
     mentions: call => [['channelIds', call.id]], check: reread,
   },
   later: {
-    control: watchLater, state: () => 'false', kinds: () => /^browse\/edit_playlist$/,
+    control: call => underVideo(() => watchLater(call)), state: () => 'false', kinds: () => /^browse\/edit_playlist$/,
     mentions: call => [['playlistId', 'WL'], ['addedVideoId', call.id], ['action', 'ACTION_ADD_VIDEO']],
   },
 };
@@ -161,13 +163,22 @@ const looks = new Map<string, string>();
 
 export const commandControls = {
   preparePost,
-  readyChange: async (call: Call) => {
+  /** A cached card can outlive its page. Restore only the covered browse page and leave playback alone. */
+  showActionPage: (call: Call) => {
+    if (!call.owner || call.owner === GUEST || call.owner !== account() || !allowed(call.page)) return { available: false };
+    if (call.effect === 'later' ? !isVideo(call.id) : call.effect !== 'subscribed' || !CHANNEL.test(call.id)) return { available: false };
+    if (here() !== call.page) go(call.page);
+    return { available: here() === call.page };
+  },
+  /** Only the overflow button can be opened here. A second call must never close the same menu. */
+  showVideoMenu: (call: Call) => {
+    if (call.effect !== 'later' || !call.owner || call.owner === GUEST || call.owner !== account()) return { opened: false };
+    return { opened: !!underVideo(() => watchLater(call)) || openVideoMenu(call.page, call.id) };
+  },
+  readyChange: (call: Call) => {
     const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
     if (!rule || call.owner !== account()) return { ready: false };
-    if (call.effect === 'later' && !watchLater(call) && openVideoMenu(call.page, call.id)) {
-      for (let i = 0; i < 10 && call.owner === account() && !watchLater(call); i++) await new Promise(done => setTimeout(done, 80));
-    }
-    const button = call.owner === account() && rule.control(call);
+    const button = rule.control(call);
     return { ready: !!button && rule.state(button, call) === call.now };
   },
   /** Reads how something is after the person was on the website. Each new [turn] asks YouTube once. */

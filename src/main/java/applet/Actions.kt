@@ -232,10 +232,38 @@ class Actions(private val desk: Desk) {
         }
     }
 
+    /** Cached feeds come from HTML. Bring the underlying page to the same route before asking for its menu.
+     * Route and sheet changes can end a proof. Take the final proof only after that preparation has finished. */
+    private suspend fun prepareList(change: Change, context: String, arguments: org.json.JSONObject, current: () -> Boolean): Boolean {
+        val feed = if (context == MAIN) desk.feeds else desk.around
+        val proof = if (context == MAIN) desk.live.main else desk.live.playing
+        if (!current()) return false
+        if (context == MAIN) {
+            val result = feed.tell("showActionPage", arguments)
+            // A same-document move can interrupt the response. The next read still requires the exact route.
+            if (result != null && !result.optBoolean("available")) return false
+        }
+        var opened = change.effect != "later"
+        repeat(32) { turn ->
+            if (proof.take(800)?.owner != desk.owner || !current()) return false
+            if (!opened) {
+                val menu = feed.tell("showVideoMenu", arguments)
+                // A lost response might mean the menu opened. Never press the button again in that case.
+                opened = menu == null || menu.optBoolean("opened")
+            }
+            if (opened && proof.take(800)?.owner == desk.owner && current() &&
+                feed.tell("readyChange", arguments)?.optBoolean("ready") == true) return true
+            delay(if (turn < 5) 80 else 160)
+        }
+        return false
+    }
+
     private suspend fun submit(change: Change, context: String, command: String, arguments: org.json.JSONObject, current: () -> Boolean): Outcome {
         val session = desk.live.session
         var sent = false
         return try {
+            val list = change.effect == "later" || command == "setFollowing"
+            if (list && !prepareList(change, context, arguments, current)) return Outcome.WEBSITE
             val proofs = setOf(desk.live.main, if (context == MAIN) desk.live.main else desk.live.playing)
                 .associateWith { proof -> proof.take()?.takeIf { it.owner == desk.owner } ?: return Outcome.FAILED }
             fun valid() = current() && proofs.all { (proof, held) -> proof.held.value == held }

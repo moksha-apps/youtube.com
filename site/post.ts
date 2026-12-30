@@ -1,7 +1,8 @@
 import type { Command } from '@moksha/page';
 import { begin, settled } from './evidence.ts';
 import { account, GUEST } from './identity.ts';
-import { all, isVideo, only, shownAt, source } from './values.ts';
+import { drawnControl, oneControl, underVideo } from './player.ts';
+import { all, isVideo, source } from './values.ts';
 import { commentsFor, partOf } from './watch.ts';
 
 interface Post {
@@ -18,16 +19,17 @@ interface Post {
 const EDITOR = 'ytm-commentbox-renderer, ytm-comment-simplebox-renderer, ytm-comment-reply-dialog-renderer';
 
 /** The thread key comes from the comment renderer itself. Display names and position cannot identify a reply target. */
-function destination(call: Post) {
+const destination = (call: Post) => underVideo(() => findDestination(call));
+function findDestination(call: Post) {
   if (!call.owner || call.owner === GUEST || account() !== call.owner || !isVideo(call.video) ||
       call.id !== call.video + '/' + call.parent || !partOf(call.video)) return null;
   if (!call.parent) {
-    const header = only([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer')]);
+    const header = oneControl([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer')]);
     return header && commentsFor(call.video, '', parameters(header, false)) ? header : null;
   }
   if (!commentsFor(call.video, call.parent)) return null;
   if (!/^[\w.-]{1,220}$/.test(call.parent)) return null;
-  return only([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')].filter(one => source(one)?.commentId === call.parent));
+  return oneControl([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')].filter(one => source(one)?.commentId === call.parent));
 }
 
 /** Keep YouTube’s form identifier inside this document. Never construct a request from it. */
@@ -38,17 +40,18 @@ function parameters(root: Element, reply: boolean): string | null {
   return values.length && typeof values[0] === 'string' && values[0] && values.every(value => value === values[0]) ? values[0] : null;
 }
 
-function editor(call: Post, root: HTMLElement) {
+const editor = (call: Post, root: HTMLElement) => underVideo(() => findEditor(call, root));
+function findEditor(call: Post, root: HTMLElement) {
   const reply = !!call.parent;
   const key = parameters(root, reply);
-  const fields = [...document.querySelectorAll<HTMLTextAreaElement>('textarea')].filter(field => shownAt(field) && field.closest(EDITOR));
+  const fields = [...document.querySelectorAll<HTMLTextAreaElement>('textarea')].filter(field => drawnControl(field) && field.closest(EDITOR));
   const field = fields.length === 1 ? fields[0] : null;
   const box = field?.closest<HTMLElement>(EDITOR);
   if (!box || !field || field.disabled || field.readOnly || field.closest('[aria-hidden=true], [inert]')) return null;
   const formKey = parameters(box, reply);
   // A detached dialog must carry the very same form as its source. Inline forms can prove the association by containment.
   if ((!root.contains(box) && (!key || key !== formKey)) || !formKey || key && key !== formKey) return null;
-  const send = only([...box.querySelectorAll<HTMLElement>('button')].filter(button => {
+  const send = oneControl([...box.querySelectorAll<HTMLElement>('button')].filter(button => {
     const title = (button.getAttribute('aria-label') || button.textContent || '').trim().toLowerCase();
     return title === (reply ? 'reply' : 'comment') || title === 'post';
   }));
@@ -62,12 +65,12 @@ export async function preparePost(call: Post) {
   const data = call.parent ? source(root) : source(root)?.createRenderer;
   if (all(data, 'prepareAccountEndpoint').length || all(data, 'channelCreationFormEndpoint').length) return { ready: false, channel: true };
   if (!editor(call, root)) {
-    const opener = only([...root.querySelectorAll<HTMLElement>('button')].filter(button => {
+    const opener = underVideo(() => oneControl([...root.querySelectorAll<HTMLElement>('button')].filter(button => {
       if (button.closest('ytm-commentbox-renderer, ytm-comment-reply-dialog-renderer') || button.matches(':disabled, [aria-disabled=true]')) return false;
       const title = (button.getAttribute('aria-label') || button.textContent || '').trim();
       return call.parent ? /^reply$/i.test(title) : /^add a comment(?:…|\.\.\.)?$/i.test(title);
-    }));
-    if (!opener || [...document.querySelectorAll('textarea')].some(shownAt) || !parameters(root, !!call.parent)) return { ready: false };
+    })));
+    if (!opener || underVideo(() => [...document.querySelectorAll('textarea')].some(drawnControl)) || !parameters(root, !!call.parent)) return { ready: false };
     opener.click();
     for (let i = 0; i < 15 && destination(call) === root && !editor(call, root); i++) await new Promise(done => setTimeout(done, 80));
   }

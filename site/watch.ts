@@ -2,7 +2,7 @@ import type { Control } from '@moksha/page';
 import { GUEST, ownerId, signedOut } from './identity.ts';
 import type { Answer } from './network.ts';
 import { comment, readPage, readShort, readWatch, type Row } from './normalize.ts';
-import { current, isPlayer } from './player.ts';
+import { current, drawnControl, isPlayer, underVideo } from './player.ts';
 import { accept, appendCreated, holds, info, reject, replies } from './store.ts';
 import { all, endsOf, even, find, markOf, only, shownAt, source, text, trim, type Json } from './values.ts';
 
@@ -22,7 +22,7 @@ export function partOf(id: string): Element | null {
   const player = document.querySelector('#movie_player') as Json;
   if (current() !== id || player?.getVideoData?.()?.video_id !== id) return null;
   if (location.pathname !== '/watch') return player.closest('.ytShortsCarouselPlayerSlot') ?? player.closest('shorts-video');
-  const parts = [...document.querySelectorAll('ytm-slim-video-metadata-section-renderer')].filter(shownAt);
+  const parts = underVideo(() => [...document.querySelectorAll('ytm-slim-video-metadata-section-renderer')].filter(drawnControl));
   return parts.length === 1 && source(parts[0])?.videoId === id ? parts[0]! : null;
 }
 

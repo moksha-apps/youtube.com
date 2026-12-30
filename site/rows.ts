@@ -1,7 +1,7 @@
 import type { Control } from '@moksha/page';
 import { allowed, here } from './browse.ts';
-import { current } from './player.ts';
-import { isVideo, only, shownAt, source } from './values.ts';
+import { current, drawnControl, oneControl, underVideo } from './player.ts';
+import { isVideo, source } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 
@@ -9,18 +9,25 @@ export const rowIsCurrent = (path: string) => path.startsWith('related:') ? curr
 
 /** Opening the overflow menu changes nothing. The command still checks the actual playlist edit on the menu item. */
 export function openVideoMenu(path: string, id: string) {
-  if (!isVideo(id) || !rowIsCurrent(path)) return false;
-  if ([...document.querySelectorAll('[role=menuitem], ytm-menu-item')].some(shownAt)) return false;
-  const row = only([...document.querySelectorAll<HTMLElement>(ROWS)].filter(one => {
-    const data = source(one);
-    return (data?.videoId ?? data?.contentId) === id;
-  }));
-  if (!row) return false;
-  const menu = only([...row.querySelectorAll<HTMLElement>('button')].filter(button =>
-    !button.matches(':disabled, [aria-disabled=true]') && (button.getAttribute('aria-haspopup') === 'menu'
-      || /^(more actions|more options|action menu)$/i.test(button.getAttribute('aria-label') ?? ''))));
+  const menu = underVideo(() => videoMenu(path, id));
   menu?.click();
   return !!menu;
+}
+
+function videoMenu(path: string, id: string) {
+  if (!isVideo(id) || !rowIsCurrent(path)) return null;
+  if ([...document.querySelectorAll('[role=menuitem], ytm-menu-item')].some(drawnControl)) return null;
+  const row = oneControl([...document.querySelectorAll<HTMLElement>(ROWS)].filter(one => {
+    const data = source(one);
+    return one.matches('yt-lockup-view-model')
+      ? data?.contentId === id && data.contentType !== 'LOCKUP_CONTENT_TYPE_PLAYLIST'
+      : data?.videoId === id;
+  }));
+  if (!row) return null;
+  const selector = row.matches('yt-lockup-view-model') ? 'button-view-model button' : 'button';
+  return oneControl([...row.querySelectorAll<HTMLElement>(selector)].filter(button =>
+    !button.closest(':disabled, [aria-disabled=true], [inert]') &&
+      /^(more actions|more options|action menu)$/i.test((button.ariaLabel ?? button.getAttribute('aria-label') ?? '').trim())));
 }
 
 export const rowControls = {

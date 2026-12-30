@@ -67,6 +67,31 @@ const CAPTION_STYLES = {
   edge: new Map([['Shadow', '2px 2px 3px #000'], ['Outline', '-1px -1px 0 #000,1px -1px 0 #000,-1px 1px 0 #000,1px 1px 0 #000']]),
 };
 
+/** Inspect the original controls synchronously. Restore our cover before any input, await or paint.
+ * Leave the player's dimensions and the document's scroll position untouched. */
+let cover: CSSStyleRule | undefined;
+export function underVideo<T>(read: () => T): T {
+  const rule = cover;
+  if (!rule || !document.documentElement.classList.contains('moksha-fill') || rule.style.visibility !== 'hidden') return read();
+  const priority = rule.style.getPropertyPriority('visibility');
+  rule.style.removeProperty('visibility');
+  try { return read(); }
+  finally { rule.style.setProperty('visibility', 'hidden', priority); }
+}
+
+/** YouTube can keep a working control above the scrolled picture. Ignore only the applet's cover. */
+export function drawnControl(element: Element) {
+  const rect = element.getBoundingClientRect();
+  return rect.width > 0 && rect.height > 0 && !element.closest('[inert], [hidden], [aria-hidden=true]') &&
+    getComputedStyle(element).visibility === 'visible';
+}
+
+export function oneControl(elements: HTMLElement[]) {
+  const seen = elements.filter(drawnControl);
+  const choices = seen.filter(one => !seen.some(other => other !== one && one.contains(other)));
+  return choices.length === 1 ? choices[0]! : null;
+}
+
 function dress() {
   const root = document.documentElement;
   if (!root) return;
@@ -92,6 +117,8 @@ function dress() {
       html.moksha-watch:not(.moksha-ad) #movie_player video{transform:scale(var(--moksha-zoom,1))}
       html.moksha-ad #player-container-id *{visibility:visible!important}`;
     root.append(style);
+    cover = [...style.sheet?.cssRules ?? []].find((rule): rule is CSSStyleRule =>
+      rule instanceof CSSStyleRule && rule.style.visibility === 'hidden');
   }
   const fill = dressed && current() !== null;
   const watch = fill && location.pathname === '/watch';
