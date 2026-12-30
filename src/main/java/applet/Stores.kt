@@ -64,7 +64,8 @@ internal object Stores {
     /**
      * Goes back to the sound spares of those [names] whose own file is damaged, because the person asked for it. Every
      * damaged file is kept byte for byte before Android gets to open the first one. Until then an applet that is stopped
-     * finds everything as it was, and after that Android does the rest by itself at the next start.
+     * finds everything as it was. After that the files go back one after another. If the applet is stopped in between,
+     * those it did not get to are still damaged and keep their spare, and it takes another press to bring them back.
      */
     @Synchronized fun back(context: Context, names: List<String>): Back {
         try {
