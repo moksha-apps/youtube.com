@@ -2,7 +2,6 @@ package applet
 
 import androidx.compose.animation.*
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.*
 import androidx.compose.foundation.layout.*
@@ -25,7 +24,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -204,22 +202,17 @@ internal fun TabBar(desk: Desk, modifier: Modifier) {
     val dark = desk.tab == Tab.SHORTS
     Column(modifier.fillMaxWidth().background(if (dark) Night.page else card).pointerInput(Unit) { detectTapGestures { } }) {
         Spacer(Modifier.fillMaxWidth().height(1.dp).background(if (dark) Night.ink.copy(alpha = .14f) else line))
-        val tabs = desk.tabs
-        val mark = if (dark) Night.mark else onSurfaceAccent
-        val selectedIndex = tabs.indexOf(desk.tab)
-        val position = animateFloatAsState(selectedIndex.coerceAtLeast(0).toFloat(),
-            if (LocalReducedMotion.current) snap() else Motion.quick(), label = "selected tab")
-        Row(Modifier.fillMaxWidth().height(px(frame.tabs)).selectableGroup().drawBehind {
-            if (selectedIndex < 0) return@drawBehind
-            val wide = size.width / tabs.size
-            val at = position.value.coerceIn(0f, tabs.lastIndex.toFloat())
-            val x = if (layoutDirection == LayoutDirection.Rtl) tabs.lastIndex - at else at
-            drawRect(mark, Offset(x * wide, 0f), Size(wide, 2.dp.toPx()))
-        }) {
-            for (tab in tabs) {
+        Row(Modifier.fillMaxWidth().height(px(frame.tabs)).selectableGroup()) {
+            for (tab in desk.tabs) {
                 val on = tab == desk.tab
+                val part = animateFloatAsState(if (on) 1f else 0f, Motion.quick(), label = "tab")
+                val mark = if (dark) Night.mark else onSurfaceAccent
                 val tint = if (dark) if (on) Night.ink else Night.muted else if (on) onSurfaceAccent else muted
-                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }.padding(top = 2.dp), Arrangement.Center, Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }.drawBehind {
+                    // The mark grows from the middle of the tab that was chosen.
+                    val wide = size.width * part.value
+                    drawRect(mark, Offset((size.width - wide) / 2, 0f), Size(wide, 2.dp.toPx()), alpha = part.value)
+                }.padding(top = 2.dp), Arrangement.Center, Alignment.CenterHorizontally) {
                     Icon(tab.glyph, color = tint, size = 23.dp, fill = if (on) mark.copy(alpha = if (dark) .28f else .14f) else Color.Transparent)
                     Label(tab.title, Modifier.padding(top = 2.dp), held(11.5f, 1.2f), tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
                 }

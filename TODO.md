@@ -18,7 +18,7 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 
 - [ ] Check [Player.kt](src/main/java/applet/Player.kt), [Audio.kt](src/main/java/applet/Audio.kt) and [site/player.ts](site/player.ts) against delayed reports, a silent page, unsupported mute, ambiguous media, ads, pause before start, loss of focus and a replacement video. Require no late sound, a usable stop action until silence and a fresh Play after ambiguous interruption. Check the small window and return from chat or an external page separately.
 - [ ] At natural end check the named next item, late Cancel, covered controls, a changed suggestion, missing proof and a stale report. Require five usable countdown seconds, no advance after cancellation and no stalled automatic run. Check an explicitly empty final playlist batch separately from a missing answer.
-- [x] ✅ [Shell.kt](src/main/java/applet/Shell.kt#L106) shows the selected tab in place. Only the marker in [Bars.kt](src/main/java/applet/Bars.kt) travels. A hidden feed stops scrolling. Back within a tab can still rewind.
+- [x] ✅ [Shell.kt](src/main/java/applet/Shell.kt#L106) immediately shows the selected tab on rapid reversal. Back within a tab can still rewind.
 - [x] ✅ On each visit [Feed.kt](src/main/java/applet/Feed.kt) checks the restored rows. [Desk.kt](src/main/java/applet/Desk.kt) checks visibility, list identity, readiness and pending filters before extending the list.
 - [ ] Restore a tab whose last row fits on screen. Verify one request without a swipe, no jump in the restored position and no new requests from hidden tabs. Switch during a request, on failure and after changing topics.
 - [ ] Repeat the long run of presses through the complete shell and the unavailable-page sample. Neither ran again on the final code. Check long presses, queued Back, immediate reopen, exit animations and touches behind real dialogs in [Touch.kt](src/main/java/applet/Touch.kt) and [Overlays.kt](src/main/java/applet/Overlays.kt). A frame callback alone cannot prove a window was drawn.
@@ -66,6 +66,8 @@ Removing an account and Finish removing were never exercised on a phone. The ref
 | `974a720` | Live suggestions appeared. Speed changes and captions on and off worked. Automatic next stalled and landscape could persist on a flat phone. |
 | `7115582` | First display after installation took 2,534 ms. Two searches, audible playback after a press, full screen by button, return to portrait and the mini player worked. Android Home and return were silent. The run avoided removal and rapid reversal. It did not cover automatic next, Shorts, captions or the offline list. |
 | `694da60` | On Samsung, Home opened Play on. Link with TV code expanded the steps. Back returned to Home. Add to queue on a Home video and then View showed one waiting item with Repeat disabled. The run stopped before opening the external YouTube app. |
+
+The first four tab changes on Samsung Dev went to You, Home, You and Home. At `694da60`, Android counted 52 janky frames out of 80 with a 90th percentile of 93 ms. At `2c77783`, moving only the marker and stopping hidden feeds gave 56 out of 68 and 150 ms. The applet keeps the previous transition. Repeat both cold and warm runs before attributing a cause.
 
 ## Flow checklist
 
