@@ -25,7 +25,9 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 - [ ] Repeat rapid returns with distinct deeper pages. Two of twelve directed tab pairs with deeper pages could not be distinguished in the host run. Verify the visible page, selected tab and touch destination together with normal and reduced motion.
 
 - [x] ✅ Open the queue without a running video. Use View after adding a video or a playlist, or View queue from a video menu. Count only real rows and omit the length when any duration is unknown.
-- [ ] Add two copies of a video before starting playback. Move one past another video, remove it, select the remaining copy and cancel a mobile data question. Check that the order survives the cancellation. Confirm the count and duration after a removal. With two videos and Repeat on, remove one before playback. Then try removing the current video during playback. Check that Repeat turns off in both cases and the replacement waits for Play.
+- [ ] Add two copies of a video before starting playback. Move one past another video, remove it, select the remaining copy and cancel a mobile data question. Check that the order survives the cancellation. Confirm the count and duration after a removal.
+- [x] ✅ Before playback, remove one of two copies with Repeat on. Repeat turns off and becomes unavailable.
+- [ ] During playback, remove the current video from a queue of two with Repeat on. Confirm that Repeat turns off and the replacement waits for Play.
 
 ### 3. Close gaps in reading and layout
 
@@ -67,6 +69,7 @@ Removing an account and Finish removing were never exercised on a phone. The ref
 | `7115582` | First display after installation took 2,534 ms. Two searches, audible playback after a press, full screen by button, return to portrait and the mini player worked. Android Home and return were silent. The run avoided removal and rapid reversal. It did not cover automatic next, Shorts, captions or the offline list. |
 | `694da60` | On Samsung, Home opened Play on. Link with TV code expanded the steps. Back returned to Home. Add to queue on a Home video and then View showed one waiting item with Repeat disabled. The run stopped before opening the external YouTube app. |
 | `2c77783` | On Samsung, using the arrow beside a suggested search filled in the longer query. The field stayed focused and suggestions followed the new text. |
+| `d14f8f1` | On Samsung, the Home video menu added the same video twice. View opened the queue before playback. After turning on Repeat and removing one copy, Repeat was off and disabled. The remaining copy was removed. No video was playing. |
 
 ### Switching tabs on Samsung
 
@@ -74,7 +77,7 @@ Each signed-in Dev run switched to You, Home, You and Home. The table shows Andr
 
 | Build and transition | First run | Warm run 1 | Warm run 2 |
 | --- | --- | --- | --- |
-| `694da60`, baseline | 52/80, 93 ms | No sample | No sample |
+| Baseline before any upgrade, installed revision unverified | 52/80, 93 ms | No sample | No sample |
 | `2c77783`, move only the marker and stop hidden feeds | 56/68, 150 ms | 43/50, 69 ms | 41/48, 57 ms |
 | `384a5a2`, restored transition | 58/58, 250 ms | 34/48, 65 ms | 48/51, 53 ms |
 
