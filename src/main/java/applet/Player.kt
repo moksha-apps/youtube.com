@@ -86,9 +86,9 @@ private const val ROLE = "moksha=player"
 private const val TIMES = 4
 /** How long a press of Play may take, with everything that is tried for it. */
 private const val PATIENCE = 30_000L
-/** How long the page may be silent while it has sound, in half seconds, before its sound is taken away and before it is given up. */
-private const val HUSHED = 8
-private const val HUNG = 20
+/** How long the page may be silent while it has sound, before its sound is taken away and before it is given up. */
+private const val HUSHED = 4_000L
+private const val HUNG = 10_000L
 
 /** What the button of the player does. It never does anything but what it shows. */
 enum class Act { PLAY, PAUSE, CANCEL }
@@ -321,18 +321,20 @@ class Player(private val desk: Desk) {
     private var attested = 0L
     /** A page that has sound says every second that it still plays. One that stops saying so loses its sound, and then the video. What it says about anything else does not count. */
     private suspend fun listen() {
-        var last = attested
-        var missed = 0
         while (runs || away) {
             delay(500)
             // What still loads says nothing for a while, and has a time of its own.
-            if (attested != last || preparing) { last = attested; missed = 0; continue }
+            if (preparing) loadedAt = SystemClock.elapsedRealtime()
             // A video that is over has no sound to lose, and its page has little to say while the next one is counted down to.
-            if (++missed >= HUSHED) { if (countdown == null) broken = "page silent"; aloud(null) }
-            if (missed < HUNG || away) continue
-            return halt(FAR)
+            if (still >= HUSHED) { if (countdown == null) broken = "page silent"; aloud(null) }
+            if (lapsed && !away) return halt(FAR)
         }
     }
+    /** When something was last seen loading. */
+    private var loadedAt = 0L
+    private val still get() = SystemClock.elapsedRealtime() - maxOf(attested, loadedAt)
+    /** The page has said nothing that counts for so long that nobody can tell what it does. */
+    private val lapsed get() = still >= HUNG
 
     private val calling get() = desk.app.activity.getSystemService(android.media.AudioManager::class.java)?.let { it.mode != android.media.AudioManager.MODE_NORMAL } == true
     /** The person pressed Play although a call was going on. That counts until the call is over. */
@@ -1376,6 +1378,8 @@ class Player(private val desk: Desk) {
             if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay(blocked() ?: "not running any more")
             if (!onward().same(next)) return@launch count()
             watch.cancel()
+            // The next round of [listen] may still be ahead.
+            if (lapsed) return@launch halt(FAR)
             uncounts("next starts")
             countdown = null
             advance(only = next)
