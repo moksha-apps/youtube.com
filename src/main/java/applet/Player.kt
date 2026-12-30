@@ -399,7 +399,7 @@ class Player(private val desk: Desk) {
 
     fun editQueue(edit: MutableList<Video>.() -> Unit) {
         queue.edit()
-        if (queue.isEmpty()) repeatQueue = false
+        if (queue.isEmpty() || stage == Stage.HIDDEN && queue.size < 2) repeatQueue = false
     }
 
     fun clearQueue() { above.clear(); editQueue { clear() } }
