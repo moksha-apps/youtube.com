@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. The app can also request a rating, subscription or Watch later save when the site identifies the target. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 94 partial, 64 blocked and 21 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 93 partial, 64 blocked and 21 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -56,9 +56,9 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 94 
 - [x] ✅ [CommentDraft](src/main/java/applet/Comments.kt) saves the encrypted draft before sending. [Posting](site/post.ts) checks the current video, comment form, parent for a reply, and exact text. The account setup route offers a separate copy action. On Samsung the observed account needed a channel. Setup was cancelled.
 - [ ] Check an existing channel with permission to post a disposable comment and reply. Verify the editor shape, request and matching new ID, returned row, duplicate taps, interrupted cleanup, failure and read-only receipt lookup. No live post or reply has been verified. A missing form, nested reply without a known parent, or unsupported editor falls back to the original page. Restart recovery still blocks another submission to that destination if neither the host nor the page has conclusive evidence.
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
-- [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The menu offered Save again and the playlist stayed stale after removing the entry on the original page. The app now records the result on the card, checks the current playlist after an interrupted response and refreshes it after a website visit.
-- [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. The app now checks the video and that exact entry before removal.
-- [ ] Recheck the saved and unconfirmed menu states, removal from the applet and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
+- [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The sheet closed. Reopening that card’s menu showed Saved to Watch later and prevented a duplicate press.
+- [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. On Samsung, opening the menu marked the underlying rows aria-hidden. The app now requires one attached row with both IDs and a nonempty layout, plus a visible removal button.
+- [ ] Check the unconfirmed menu state, removal from the applet and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
 - [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
 - [ ] Verify successful and rejected ratings, rating removal, subscribing and rejected Watch later changes with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
@@ -228,7 +228,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
 | Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
-| Saved to Watch later `Wlsaved` | Partial | Saved from cached Search on Samsung. Recheck the result shown on reopening the card. |
+| Saved to Watch later `Wlsaved` | ✅ Done | On Samsung, the sheet closed and the card menu showed Saved on reopening. |
 | Not interested `Notint` | Blocked | No verified row for Not interested. |
 | Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
 | Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |

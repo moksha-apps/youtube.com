@@ -76,7 +76,11 @@ function watchLater(call: Call) {
   if (removing) {
     if (call.page !== '/playlist?list=WL' || !call.entry || call.entry.length > 220) return null;
     const rows = [...document.querySelectorAll<HTMLElement>('ytm-playlist-video-renderer')];
-    if (!oneControl(rows.filter(row => source(row)?.videoId === call.id && source(row)?.setVideoId === call.entry))) return null;
+    // The modal marks its background aria-hidden. Only the menu button receives input.
+    const matching = rows.filter(row => row.isConnected && source(row)?.videoId === call.id && source(row)?.setVideoId === call.entry);
+    if (matching.length !== 1) return null;
+    const box = matching[0]!.getBoundingClientRect();
+    if (box.width <= 0 || box.height <= 0) return null;
   } else if (call.now !== 'false' || call.to !== 'true' || call.entry) return null;
   const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
   const buttons: HTMLElement[] = [];
