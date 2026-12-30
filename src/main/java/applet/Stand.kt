@@ -6,7 +6,10 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
-import android.view.OrientationEventListener
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
@@ -22,6 +25,7 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.runtime.PagePlace
 import computer.nirvana.moksha.runtime.SiteOptions
 import computer.nirvana.moksha.sdk.Session
+import kotlin.math.atan2
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
@@ -239,22 +243,42 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     private var before: Boolean? = null
     private var matching = false
     private var listens = false
-    private val held by lazy { object : OrientationEventListener(activity) { override fun onOrientationChanged(degrees: Int) = turned(degrees) } }
+    /** The sensor has said something since it was asked, also when that names no direction. */
+    private var speaks = false
+    private val sensors by lazy { activity.getSystemService(SensorManager::class.java) }
+    private val sensor by lazy { sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }
+    /** Android's own listener for this keeps silent about a phone that lies flat, just as it does about a sensor that gives nothing. */
+    private val held = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) = leans(event.values[0], event.values[1], event.values[2])
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
     /** The phone is held the way the app stands, so from here on Android turns the app as it always does. */
     private val free = Runnable { before = null; sense(); turn(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
 
     private fun turn(to: Int) { if (activity.requestedOrientation != to) activity.requestedOrientation = to }
 
     private fun sense() {
-        removeCallbacks(free)
-        matching = false
         val on = front && !pressed && before != null
         if (on == listens) return
+        removeCallbacks(free)
+        matching = false
         listens = on
-        if (on) held.enable() else held.disable()
+        if (!on) return sensors?.unregisterListener(held) ?: Unit
+        speaks = false
+        sensors?.registerListener(held, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        // A sensor that gives nothing at all would keep the app the same way for good.
+        postDelayed(free, SPEECHLESS)
     }
 
-    /** What the phone says about how it is held, in [degrees] from its own upright. A phone that lies flat says nothing. */
+    /** What pulls the phone down, along its width, its height and through its glass. */
+    private fun leans(x: Float, y: Float, z: Float) {
+        if (!listens) return
+        if (!speaks) { speaks = true; removeCallbacks(free) }
+        // Lying flat it points nowhere.
+        turned(if ((x * x + y * y) * 4 < z * z) -1 else Math.floorMod(Math.toDegrees(atan2(-x, y).toDouble()).roundToInt(), 360))
+    }
+
+    /** How the phone is held, in [degrees] from its own upright, or less than nothing when it lies flat. */
     private fun turned(degrees: Int) {
         val wide = before ?: return
         val own = display?.mode?.let { it.physicalWidth > it.physicalHeight } == true
@@ -271,7 +295,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         if (asked != pressed) {
             pressed = asked
             if (asked) before = before ?: (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
-            else if (!held.canDetectOrientation()) before = null
+            else if (sensor == null) before = null
             sense()
         }
         turn(when {
@@ -287,6 +311,8 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     }
 
     companion object {
+        /** How long the sensor may be silent after it was asked. */
+        private const val SPEECHLESS = 3_000L
         /** A phone on its side shows the video alone, since no room is left for its page. */
         fun filling(player: Player, frame: Frame) = player.picture || player.full && player.stage == Stage.WATCH || player.stage == Stage.WATCH && frame.wide && frame.phone
 
