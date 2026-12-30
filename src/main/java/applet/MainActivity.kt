@@ -116,7 +116,7 @@ class MainActivity : ComponentActivity() {
         app = App(this, scope) { stand }
         stand.app = app
         setContentView(stand)
-        scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f } == true || app.desk?.dark == true || app.desk?.tab == Tab.SHORTS) }.collect { (palette, black) -> paint(palette, black) } }
+        scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f && !it.untold } == true || app.desk?.dark == true || app.desk?.tab == Tab.SHORTS) }.collect { (palette, black) -> paint(palette, black) } }
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, speed)
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)

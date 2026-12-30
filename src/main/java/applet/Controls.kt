@@ -45,7 +45,9 @@ fun Controls(app: App) {
         Stage.HIDDEN -> player.parting?.takeIf { player.pictured }?.let { left -> val rest = Stand.place(player, frame); Box(Modifier.size(px(rest.width), px(rest.height)).placed(player, frame).background(Color.Black)) { Picture(left.image, 720, Modifier.fillMaxSize(), bed = Color.Transparent) } }
         Stage.MINI, Stage.WATCH -> {
             Poster(player, frame)
-            if (player.stage == Stage.WATCH) WatchControls(desk, frame)
+            if (player.absent && (player.stage == Stage.WATCH || !player.docked)) Gone(desk, frame)
+            if (player.untold) Unit
+            else if (player.stage == Stage.WATCH) WatchControls(desk, frame)
             else Box(Modifier.offset { IntOffset(0, frame.height - frame.bottom - frame.tabs - frame.mini) }.size(px(frame.mini * 16 / 9), px(frame.mini)).miniTouch(player).then(if (player.docked) Modifier.semantics { contentDescription = "Open the video"; onClick { player.unfold(); true } } else Modifier))
         }
         Stage.SHORTS -> ShortsControls(desk, frame)
@@ -296,7 +298,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             if (fast) Label("${desk.prefs.holdSpeed}× speed", Modifier.align(Alignment.TopCenter).padding(top = 14.dp).background(Shade, Corner).padding(horizontal = 14.dp, vertical = 6.dp), 13, Night.ink, FontWeight.Bold)
             if (finished) Finished(desk, Modifier.then(fade))
             player.countdown?.let { left -> Countdown(desk, player, left) }
-            if (waits && !player.untold) Trouble(desk, Modifier.then(fade))
+            if (waits) Trouble(desk, Modifier.then(fade))
             if (shown || finished || waits || ad && now.state == "paused" || player.countdown != null) IconButton(Glyph.DOWN, if (full) "Leave full screen" else "Make the video small", Modifier.align(Alignment.TopStart).then(fade)
                 .then(if (full) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier), Night.ink) { if (full && player.full) player.full = false else player.fold() }
         }
@@ -401,6 +403,28 @@ private fun Trouble(desk: Desk, modifier: Modifier) {
             }
         }
     } }
+}
+
+/** The whole page of a video that is not there. It covers the picture too, and fades while the video becomes small. */
+@Composable
+private fun Gone(desk: Desk, frame: Frame) {
+    val player = desk.player
+    val full = Stand.filling(player, frame)
+    SideEffect { player.fills = full }
+    Column(Modifier.inert(!player.spread).graphicsLayer { alpha = (1f - player.folded.value * 1.2f).coerceIn(0f, 1f) }.fillMaxSize().background(paper)
+        .pointerInput(Unit) { detectTapGestures { } }.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)).padding(top = px(frame.top), bottom = px(frame.bottom))) {
+        PageBar("Video", back = { player.fold() })
+        PlayerStuck(desk)
+        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()), Arrangement.Center) {
+            val why = Refusal(player)
+            val known = why.ended || why.age || why.members
+            Blank(if (known) why.title else "This video isn't available", if (known) why.detail else "It may be private, removed or blocked where you are.", Art.STRATA) {
+                Action("Back to Home", tone = Tone.MAIN) { player.fold(); player.dismiss(); desk.show(Tab.HOME) }
+                Action(if (why.age) "Continue on YouTube" else if (why.members) "See membership" else "Open original page") { desk.app.website(player.path, player.title.ifEmpty { "Video" }) }
+                if (!known) Action("Try again", tone = Tone.PLAIN) { player.again() }
+            }
+        }
+    }
 }
 
 @Composable

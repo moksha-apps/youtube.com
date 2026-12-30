@@ -64,10 +64,11 @@ private fun BoxScope.Screens(desk: Desk) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.bar else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || covering(player, frame)).graphicsLayer {
+    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
         // The page stays under the picture on every way it takes.
         translationY = Stand.move(player, frame).let { it.y - it.rest.y }
-        alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
+        // A page without a video has nothing to show, and what says so fades over the page behind it.
+        alpha = if (player.absent) 0f else (1f - away(player) * 1.2f).coerceIn(0f, 1f)
     }) }
     // The Create square rests above the bars and rises with the small player.
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {

@@ -549,8 +549,9 @@ class Player(private val desk: Desk) {
     val by: String get() = if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
     val about get() = desk.around.info("watch:$id")
-    /** The website neither plays this video nor says anything about it. The page below the picture tells it, and the picture stays empty. */
-    val untold get() = stage == Stage.WATCH && !fills && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null
+    /** The website neither plays this video nor says anything about it. There is nothing to show then, so one page says so in place of both. */
+    val absent get() = !fills && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null
+    val untold get() = stage == Stage.WATCH && absent
     val chapters get() = if (desk.following) about.value?.optJSONArray("chapters").objects() else emptyList()
 
     init {
