@@ -153,6 +153,9 @@ class Player(private val desk: Desk) {
         private set
     var now by mutableStateOf(Now())
         private set
+    /** The video that this visit has seen live or waiting to begin. */
+    private var met by mutableStateOf("")
+    val broadcast get() = broadcastFor(id, now, seed, id.isNotEmpty() && met == id)
     var choices by mutableStateOf(Choices())
         private set
     var problem by mutableStateOf("")
@@ -696,7 +699,7 @@ class Player(private val desk: Desk) {
         val at = if (next == id && now.id == next && !now.live && !now.ad && now.state != "ended" && !path.startsWith("/shorts/")) if (cut) now.time else now.time() else 0.0
         if (anew && at > 5) resume = next to at else if (resume?.first != next) resume = null
         if (next != id) {
-            repeatVideo = false; clip = null; declined = ""
+            repeatVideo = false; clip = null; declined = ""; met = ""
             // The end of the video was the end of that one.
             if (sleep == -1L) sleepIn(0)
         }
@@ -1254,6 +1257,7 @@ class Player(private val desk: Desk) {
             if (problem.isNotEmpty()) problem = LATE
         }
         val ours = now.id == id && id.isNotEmpty() && now.request == request
+        if (now.id == id && !now.ad && (now.live || now.broadcast?.status.let { it == "live" || it == "waiting" })) met = id
         // The moment an ad plays for the person, nothing may start it again behind their back.
         given = now.ad && now.id == id && (given || if (fresh) now.playing && moves && ready && ours else true)
         if (given) settled()
@@ -1581,7 +1585,7 @@ class Player(private val desk: Desk) {
         stage = Stage.HIDDEN
         origin = null
         clip = null
-        id = ""; path = ""; seed = null; now = Now(); problem = ""; resume = null; given = false
+        id = ""; path = ""; seed = null; now = Now(); met = ""; problem = ""; resume = null; given = false
         queue.clear()
         above.clear()
         previous.clear()

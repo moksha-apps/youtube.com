@@ -256,7 +256,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
             if (!waits && !ad && !shown && player.countdown == null) {
                 // The button is there from the press on. What stops for a moment later only says so, and a touch brings the button.
                 if (player.preparing) Middle(player, Modifier.align(Alignment.Center).then(fade))
-                else if ((now.busy || !player.shown && player.problem.isEmpty()) && broadcastFor(player.id, now, player.seed)?.status != "waiting") {
+                else if ((now.busy || !player.shown && player.problem.isEmpty()) && player.broadcast?.status != "waiting") {
                     if (player.control.press == Act.PLAY) Middle(player, Modifier.align(Alignment.Center).then(fade))
                     else Slow { Box(Modifier.align(Alignment.Center).then(fade)) { Spinner(color = Color.White, size = 44.dp) } }
                 }

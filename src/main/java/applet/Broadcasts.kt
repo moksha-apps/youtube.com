@@ -24,12 +24,13 @@ internal fun broadcastLabel(event: Broadcast, seconds: Long): String = when {
     else -> "Starts in " + clock((event.startsAt - seconds).toDouble())
 }
 
-internal fun broadcastFor(id: String, now: Now, seed: Video?): Broadcast? {
+/** [met]: this visit saw it live or waiting. A recording of an old stream says as well that the stream is over, but it is just a video. */
+internal fun broadcastFor(id: String, now: Now, seed: Video?, met: Boolean = false): Broadcast? {
     if (id.isEmpty() || now.ad || now.playing || now.short || now.id.isNotEmpty() && now.id != id) return null
     val listed = seed?.takeIf { it.id == id }
     val evidence = now.broadcast?.takeIf { now.id == id }
     return when {
-        evidence?.status == "ended" -> evidence
+        evidence?.status == "ended" -> evidence.takeIf { met || now.live || now.state == "failed" }
         now.state == "ended" && (now.live || evidence?.status == "live") -> Broadcast("unknown")
         evidence?.status == "waiting" && evidence.startsAt == 0L && listed?.upcoming == true -> Broadcast("waiting", listed.startsAt)
         evidence != null -> evidence
@@ -64,7 +65,7 @@ private fun startsOn(start: Long, now: Long): String {
 /** Over the picture of a video that has not begun. */
 @Composable
 internal fun Soon(player: Player, modifier: Modifier) {
-    val event = broadcastFor(player.id, player.now, player.seed) ?: return
+    val event = player.broadcast ?: return
     if (event.status != "waiting") return
     val now by produceState(System.currentTimeMillis(), event) { while (event.startsAt * 1000 > value) { delay(10_000); value = System.currentTimeMillis() } }
     val start = scheduledMillis(player.id, event.startsAt, now) ?: return
@@ -80,7 +81,7 @@ internal fun BroadcastStatus(desk: Desk) {
     val id = player.id
     if (player.stage != Stage.WATCH) return
     val seed = player.seed?.takeIf { it.id == id }
-    val observed = broadcastFor(id, player.now, seed) ?: return
+    val observed = player.broadcast ?: return
     val held by desk.live.playing.held.collectAsState()
     var checked by remember(held, observed) { mutableStateOf<Broadcast?>(null) }
     var refreshing by remember { mutableStateOf(false) }
@@ -97,7 +98,7 @@ internal fun BroadcastStatus(desk: Desk) {
     fun valid() = desk.app.desk === desk && desk.app.foreground && !desk.app.checking && !desk.live.website &&
         !player.away && player.stage == Stage.WATCH && player.id == id && player.now.id == id &&
         player.now.state != "buffering" && proof?.owner == desk.owner &&
-        desk.live.playing.held.value === proof && broadcastFor(id, player.now, player.seed) == observed
+        desk.live.playing.held.value === proof && player.broadcast == observed
     fun refresh() {
         if (!valid() || refreshing) return
         refreshing = true
