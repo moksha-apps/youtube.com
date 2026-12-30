@@ -36,6 +36,26 @@ internal object Stores {
         return try { read(context, name) } catch (_: Exception) { null }?.also { if (it !is Fixed) sound += name } ?: Unreadable
     }
 
+    /** The file that says which accounts there are and who was picked last. */
+    const val PEOPLE = "people"
+    /**
+     * Stands on the disk from before Android gets an older list of the accounts until somebody has picked. The account that
+     * such a list names may be one that the person has left since. It is a file of its own, so damage to the others does not
+     * reach it. When the phone can't tell whether it is there, it counts as there.
+     */
+    private fun pick(context: Context) = File(context.noBackupFilesDir, "pick").toPath()
+    fun asks(context: Context): Boolean = !Files.notExists(pick(context))
+    /** False when it is not on the disk. The older list may not take the place of the newer one then. */
+    private fun ask(context: Context): Boolean = try {
+        FileOutputStream(pick(context).toFile()).use { it.fd.sync() }
+        settle(context.noBackupFilesDir)
+        asks(context)
+    } catch (_: Exception) { false }
+    /** Only after a pick is on the disk. False when the next start still asks. */
+    fun picked(context: Context): Boolean = try { Files.deleteIfExists(pick(context)); !asks(context) } catch (_: Exception) { false }
+    /** The names in a folder are on the disk too then, where the phone allows to ask for that. */
+    private fun settle(folder: File) { runCatching { FileChannel.open(folder.toPath(), StandardOpenOption.READ).use { it.force(true) } } }
+
     /** How many damaged versions of one file stay on the phone. None of them is deleted for a newer one. */
     const val KEPT = 3
     /** What came of a wish to go back: it is done, only a new look can tell, too many versions are kept already, or it failed. After the last two nothing has changed. */
@@ -56,6 +76,7 @@ internal object Stores {
                 if (!taken(context, spare, values(spare)!!)) return Back.FAILED
                 if (!keep(context, name)) return Back.FULL
             }
+            if (PEOPLE in names && !ask(context)) return Back.FAILED
             val whole = lost.map { name -> try { read(context, name, back = true).let { it != null && it !is Fixed } } catch (_: Exception) { false }.also { if (it) sound += name } }
             return if (whole.all { it }) Back.DONE else Back.REREAD
         } catch (_: Exception) { return Back.FAILED }
@@ -82,8 +103,7 @@ internal object Stores {
             check(part.readBytes().contentEquals(bytes))
             Files.move(part.toPath(), place.toPath())
         } finally { part.delete() }
-        // The name is on the disk too then, where the phone allows to ask for that.
-        runCatching { FileChannel.open(folder(context).toPath(), StandardOpenOption.READ).use { it.force(true) } }
+        settle(folder(context))
         check(place.readBytes().contentEquals(bytes))
         return true
     }
@@ -113,6 +133,8 @@ internal object Stores {
             val held = values(spare)
             // Both stay as they are then, also at the next start.
             if (held == null || !free && (readable == null || !taken(context, spare, held))) return (readable ?: held)?.let { Fixed(it, back = readable == null) }
+            // Android puts the older list in the place of what the newest change was written to.
+            if (name == PEOPLE && (readable == null || readable["current"] != held["current"]) && !ask(context)) return Fixed(readable ?: held, back = false)
         }
         // The second time Android reads the file again, in case it could not a moment ago.
         @Suppress("DEPRECATION") for (mode in listOf(Context.MODE_PRIVATE, Context.MODE_MULTI_PROCESS)) {

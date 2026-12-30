@@ -36,7 +36,7 @@ private fun Closed(app: App) {
         }
         when (state) {
             State.Welcome -> Unit
-            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else it }) {
+            is State.Choosing -> Middle("Who is watching?", state.note.ifEmpty { if (app.people.stale) App.STALE else if (app.people.frozen) app.stuck else if (app.people.asks) App.RETURNED else "Choose an account or watch as a guest. Nothing opens before that." }.let { if (app.returns) "${it.trimEnd('.')}. ${App.RETURNS}." else it }) {
                 Action("Use as guest", tone = Tone.MAIN) { app.switch(Person.GUEST) }
                 Accounts(app)
                 if (app.returns) Action(App.RETURN) { app.goBack() }

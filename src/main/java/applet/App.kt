@@ -217,14 +217,14 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
             val said = Stores.back(activity, SHARED)
             if (said == Stores.Back.FULL || said == Stores.Back.FAILED) return choose(kept(said))
             read()
-            choose(if (said == Stores.Back.DONE && !people.frozen) RETURNED else "")
+            choose()
         } else if (now.prefs.back) leave {
             if (desk !== now) return@leave
             val said = Stores.back(activity, listOf(settings(now.owner, now.live.person.handle)))
             if (said == Stores.Back.FULL || said == Stores.Back.FAILED) tell(kept(said), open = true) else enter(now.live.person)
         }
     }
-    private fun kept(said: Stores.Back) = if (said == Stores.Back.FULL) FULL else "This phone could not copy the damaged version or read the last saved one, so nothing was changed. Free some space and try again"
+    private fun kept(said: Stores.Back) = if (said == Stores.Back.FULL) FULL else "This phone could not copy the damaged version, read the last saved one or write down that it has to ask who is watching, so nothing was changed. Free some space and try again"
     /** Why nothing about the accounts can be changed now. */
     val stuck get() = if (people.unread) UNREAD else if (people.fixed) FIXED else FROZEN
     /** A new account would have to be written next to what can't be explained. */
@@ -935,10 +935,10 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val UNREAD = "The list of accounts on this phone can't be read. It was left as it is. You can try to read it again or watch as a guest, but no account can be opened or added"
         const val COUNTED = "all "
         /** What is written down about all accounts together. */
-        private val SHARED = listOf("app", "people", "traces")
+        private val SHARED = listOf("app", Stores.PEOPLE, "traces")
         const val RETURN = "Go back to the last saved settings"
         const val RETURNS = "After going back the newest change may be missing. The damaged version stays on this phone"
-        private const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
+        const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
         private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */

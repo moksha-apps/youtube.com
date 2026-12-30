@@ -39,9 +39,12 @@ private enum class Standing {
 }
 
 /** The accounts on this phone and which one is in use. Signing in stays with Google: no password or token comes here. */
-class People(context: Context, private val shut: () -> Boolean, private val owners: () -> Map<String, *>) {
-    private val opened = { Stores.open(context, "people") }
+class People(private val context: Context, private val shut: () -> Boolean, private val owners: () -> Map<String, *>) {
+    private val opened = { Stores.open(context, Stores.PEOPLE) }
     private var store = opened()
+    /** An older list took the place of a newer one, and nobody has picked since. Who that list names doesn't open by itself, also at later starts. */
+    var asks by mutableStateOf(Stores.asks(context))
+        private set
     private val vault = Vault.notes(context)
     /** The list itself can't be read, so nobody can say which accounts there are. No account opens then. */
     var unread by mutableStateOf(false)
@@ -156,7 +159,7 @@ class People(context: Context, private val shut: () -> Boolean, private val owne
         unfinished = of(Standing.UNFINISHED).singleOrNull()?.takeIf { !frozen }?.let { Person(it, "Unfinished sign-in") }
     }
     /** The person asked to read a list again that could not be read, or not written. A list that still can't be stays as it is. */
-    fun again() { if (unread || fixed) { store = opened(); unread = false; frozen = false; look() } }
+    fun again() { if (unread || fixed) { store = opened(); unread = false; frozen = false; look() }; asks = Stores.asks(context) }
     private fun of(kind: Standing) = standing.filterValues { it == kind }.keys
 
     /** Every change goes through here, once everything that is there has been found sound again. */
@@ -175,19 +178,27 @@ class People(context: Context, private val shut: () -> Boolean, private val owne
     /**
      * Who was chosen, also a guest, whose name is empty. Null when nobody was, or when that can't be read or can't be
      * trusted: then the person is asked. One account alone is no answer, because somebody else may hold the phone. While
-     * a spare copy is damaged the choice that is saved may be an older one, so only a pick of this session counts.
+     * a spare copy is damaged, or after an older list came back, the choice that is saved may be an older one, so only a
+     * new pick counts.
      */
     val chosen: Person? get() {
-        val handle = picked ?: if (unread || fixed) null else word("current")
+        val handle = picked ?: if (unread || fixed || asks) null else word("current")
         return if (handle == null || handle.isEmpty()) handle?.let { Person.GUEST } else all.find { it.handle == handle }
     }
     /** What was chosen last can't be opened, and it can't be replaced for good either. */
-    val stale get() = frozen && !unread && !fixed && picked == null && chosen == null && store.contains("current")
-    /** While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor changed. */
+    val stale get() = frozen && !unread && !fixed && !asks && picked == null && chosen == null && store.contains("current")
+    /**
+     * While nothing can be written down the choice counts for this session only. The one that is saved is neither used nor
+     * changed. After an older list came back the next start asks again until a choice is known to be on the disk.
+     */
     fun choose(person: Person) {
         val edit = edit()
         if (person.handle.isNotEmpty() && standing[person.handle] != Standing.ACCOUNT) return
-        if (edit == null) picked = person.handle else { picked = null; if (word("current") != person.handle) edit.putString("current", person.handle).apply() }
+        if (edit == null) picked = person.handle
+        else if (asks) {
+            asks = !edit.putString("current", person.handle).commit() || !Stores.picked(context)
+            picked = person.handle.takeIf { asks }
+        } else { picked = null; if (word("current") != person.handle) edit.putString("current", person.handle).apply() }
     }
 
     /** Whether there is saved data that belongs to none of the accounts here, as far as anybody can tell. */
