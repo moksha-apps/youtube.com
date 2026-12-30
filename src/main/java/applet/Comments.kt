@@ -72,7 +72,7 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
                     state.scrollToItem(0)
                     val response = desk.around.tell("sortComments", args("id" to id, "title" to title))
                     if (response?.optBoolean("done") != true && player.id == id)
-                        desk.app.tell("YouTube did not change the order", "Open page") { if (player.id == id) desk.app.website(player.path, "Comments") }
+                        desk.app.tell(if (response == null) "YouTube was asked to change the order, but that couldn't be confirmed" else "YouTube did not change the order", "Open page") { if (player.id == id) desk.app.website(player.path, "Comments") }
                 }
             }
         }

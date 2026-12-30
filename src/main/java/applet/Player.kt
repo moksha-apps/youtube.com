@@ -547,7 +547,7 @@ class Player(private val desk: Desk) {
             snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; given && now.ad && now.playing && now.id == id && folded.value == 0f && !veiled -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
-        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) { val asked = fitted; fitted = false; val video = id; took(video, dress(it.first), if (asked) "YouTube did not change how the picture fits" else "") } } }
+        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) { val asked = fitted; fitted = false; val video = id; took(video, dress(it.first), if (asked) "change how the picture fits" else "") } } }
     }
 
     init {
@@ -847,11 +847,18 @@ class Player(private val desk: Desk) {
 
     private fun tell(control: String, vararg pairs: Pair<String, Any?>) { desk.scope.launch { desk.around.tell(control, args(*pairs)) } }
 
-    /** Whether the page did what it was asked for [video]. [refused] says it once when it did not and that video is still open. It is empty when the person did not ask. Nothing is asked again. */
-    private fun took(video: String, answer: JSONObject?, refused: String): Boolean {
+    /**
+     * Whether the page did what it was asked for [video]. When it did not and that video is still open, it is said once
+     * [what] was asked. That is empty when the person did not ask. Without an answer nobody knows whether it was done, so
+     * that is what is said then. Nothing is asked again.
+     */
+    private fun took(video: String, answer: JSONObject?, what: String): Boolean {
         if (answer?.optBoolean("done") == true) return true
-        if (refused.isNotEmpty() && desk.app.desk === desk && id == video) desk.app.tell(refused, open = true)
+        missed(video, answer == null, what)
         return false
+    }
+    private fun missed(video: String, lost: Boolean, what: String) {
+        if (what.isNotEmpty() && desk.app.desk === desk && id == video) desk.app.tell(if (lost) "YouTube was asked to $what, but that couldn't be confirmed" else "YouTube did not $what", open = true)
     }
 
     /** Waits until it is proven whose pages are open, and nothing happens meanwhile. False when that takes too long or something else came first. */
@@ -954,7 +961,7 @@ class Player(private val desk: Desk) {
         if (starts) return go(at)
         val mine = turn
         val video = id
-        desk.scope.launch { if (steady(mine, false)) took(video, desk.around.tell("seek", args("to" to at, "id" to video, "owner" to desk.me)), "YouTube did not go to that place in the video") }
+        desk.scope.launch { if (steady(mine, false)) took(video, desk.around.tell("seek", args("to" to at, "id" to video, "owner" to desk.me)), "go to that place in the video") }
     }
 
     /** Plays from [to], as the person asks who picks a place in the video. */
@@ -1002,22 +1009,44 @@ class Player(private val desk: Desk) {
 
     fun step(seconds: Int) = seek(now.time() + seconds)
     /** Changes something about the open video. The page does it only for that video and for this account. */
-    private fun change(control: String, vararg more: Pair<String, Any?>, refused: String = "", then: (Boolean) -> Unit = {}) {
+    private fun change(control: String, vararg more: Pair<String, Any?>, what: String = "", then: (Boolean) -> Unit = {}) {
         val video = id
-        desk.scope.launch { then(took(video, desk.around.tell(control, args("id" to video, "owner" to desk.me, *more)), refused)) }
+        desk.scope.launch { then(took(video, desk.around.tell(control, args("id" to video, "owner" to desk.me, *more)), what)) }
     }
-    fun edge() { val mine = turn; val video = id; desk.scope.launch { if (steady(mine, false)) took(video, desk.around.tell("head", args("id" to video, "owner" to desk.me)), "YouTube did not go to live") } }
-    /** A speed that the page refuses is not saved either. With [keep] off it only lasts as long as a finger is down. */
-    fun rate(to: Double, keep: Boolean = true, refused: () -> Unit = {}) =
-        change("rate", "to" to to, refused = if (keep) "YouTube did not change the speed" else "") { if (!it) refused() else if (keep) desk.prefs.rate = "$to" }
+    fun edge() { val mine = turn; val video = id; desk.scope.launch { if (steady(mine, false)) took(video, desk.around.tell("head", args("id" to video, "owner" to desk.me)), "go to live") } }
+    /** The speeds that were asked for so far, and the newest of them that the page took. */
+    private var speeds = 0
+    private var taken = 0
+    /** When the page said what [now] holds, by the clock both sides share. */
+    private var wordAt = 0L
+    /**
+     * Only a speed that the page took is saved. Answers can come in another order, and the newest speed that was taken
+     * stays then. Only the last one that was asked for says that it failed. When its answer is lost, what the player says
+     * after that counts too. With [keep] off it only lasts as long as a finger is down.
+     */
+    fun rate(to: Double, keep: Boolean = true, refused: () -> Unit = {}) {
+        if (!keep) return change("rate", "to" to to)
+        val mine = ++speeds
+        val video = id
+        val asked = System.currentTimeMillis()
+        desk.scope.launch {
+            val answer = desk.around.tell("rate", args("id" to video, "owner" to desk.me, "to" to to))
+            val done = if (answer != null) answer.optBoolean("done") else withTimeoutOrNull(3_000) {
+                while (wordAt <= asked || now.id != video || now.rate != to) { if (mine != speeds || id != video) return@withTimeoutOrNull false; delay(100) }
+                true
+            } == true
+            if (done) { if (mine > taken) { taken = mine; desk.prefs.rate = "$to" } }
+            else if (mine == speeds) { missed(video, answer == null, "change the speed"); refused() }
+        }
+    }
     /** Turns the sound on that the person had turned off in YouTube's own player. */
-    fun unmute() = change("unmute", refused = "YouTube did not turn the sound on")
+    fun unmute() = change("unmute", what = "turn the sound on")
     var selectedQuality by mutableStateOf("")
         private set
 
     private var sizing: Job? = null
 
-    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. What the page refuses is not shown as chosen, and is said when the person [asked]. */
+    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. What the page does not confirm is not shown as chosen, and is said when the person [asked]. */
     fun quality(to: String, asked: Boolean = true) {
         val had = selectedQuality
         selectedQuality = to
@@ -1029,7 +1058,7 @@ class Player(private val desk: Desk) {
             if (id != video) return@launch
             val size = if (plan) planned(to, choices.qualities.filter { it.playable }.map { it.id }) else to
             val answer = desk.around.tell("quality", args("id" to video, "owner" to desk.me, "to" to size))
-            if (!took(video, answer, if (asked) "YouTube did not change the quality" else "") && id == video && selectedQuality == to) selectedQuality = had
+            if (!took(video, answer, if (asked) "change the quality" else "") && id == video && selectedQuality == to) selectedQuality = had
         }
     }
 
@@ -1092,11 +1121,11 @@ class Player(private val desk: Desk) {
     fun audio(track: String) {
         val video = id
         desk.scope.launch {
-            val result = desk.around.tell("audioTrack", args("id" to video, "track" to track))
-            if (result?.optBoolean("done") == true) withTimeoutOrNull(5_000) {
+            val answer = desk.around.tell("audioTrack", args("id" to video, "track" to track))
+            if (answer?.optBoolean("done") != false) withTimeoutOrNull(5_000) {
                 while (id == video && (choices.id != video || choices.active != track)) delay(200)
             }
-            if (id == video && (choices.id != video || choices.active != track)) desk.app.tell("YouTube did not select that audio track", open = true)
+            if (choices.id != video || choices.active != track) missed(video, answer == null, "select that audio track")
         }
     }
     private val styling = Mutex()
@@ -1106,9 +1135,12 @@ class Player(private val desk: Desk) {
         desk.scope.launch {
             styling.withLock {
                 val look = change(desk.prefs.captionLook)
-                // This is about no single video, so it is said whatever is open by then.
-                val answer = if (id.isEmpty() || stage == Stage.HIDDEN) null else draw(look) ?: JSONObject()
-                if (answer == null || took(id, answer, "YouTube did not change how captions look")) desk.prefs.captionLook = look
+                if (id.isNotEmpty() && stage != Stage.HIDDEN) {
+                    val answer = draw(look)
+                    // This is about no single video, so it is said whatever is open by then.
+                    if (!took(id, answer, "change how captions look")) return@withLock
+                }
+                desk.prefs.captionLook = look
             }
         }
     }
@@ -1128,8 +1160,7 @@ class Player(private val desk: Desk) {
         captioning = desk.scope.launch {
             val answer = desk.around.tell("captions", args("video" to video, "owner" to desk.me, "id" to track, "into" to into))
             if (id != video) return@launch
-            if (answer?.optBoolean("done") == true) { if (choices.id == video) choices = choices.of(track, into) }
-            else if (said) desk.app.tell(if (into.isEmpty()) "YouTube did not change the captions" else "YouTube did not translate the captions", open = true)
+            if (took(video, answer, if (!said) "" else if (into.isEmpty()) "change the captions" else "translate the captions") && choices.id == video) choices = choices.of(track, into)
         }
     }
     /** For this video only, and only while captions are on. An empty [code] shows them as they were written. */
@@ -1197,6 +1228,7 @@ class Player(private val desk: Desk) {
         unsure(it.optInt("loaded"), it.optString("unsure"))
         // A word that waited for long says nothing about this moment.
         if (System.currentTimeMillis() - it.optLong("sentAt") in -3_000..3_000) attested = heardAt
+        wordAt = it.optLong("sentAt")
         now = Now(it.optString("id").takeIf { _ -> !it.isNull("id") }.orEmpty(), it.optString("state"), it.optDouble("time", 0.0), it.optDouble("duration", 0.0), it.optDouble("buffered", 0.0), it.optBoolean("live"),
             it.optDouble("start", 0.0), it.optDouble("end", 0.0), it.optBoolean("head"), it.optBoolean("ad"), it.optDouble("rate", 1.0), it.optString("quality"), it.optBoolean("muted"),
             it.optInt("width"), it.optInt("height"), it.optString("title"), it.optString("by"), it.optString("error"), it.optBoolean("floats"),
@@ -1274,7 +1306,7 @@ class Player(private val desk: Desk) {
         desk.aged("/feed/history", "/feed/library")
         desk.scope.launch { styling.withLock { draw(desk.prefs.captionLook) } }
         val video = id
-        if (stage == Stage.SHORTS) change("loop", "on" to true, refused = if (once) "" else "YouTube did not set this Short to repeat") { if (!it && id == video) once = true }
+        if (stage == Stage.SHORTS) change("loop", "on" to true, what = if (once) "" else "set this Short to repeat") { if (!it && id == video) once = true }
         desk.prefs.rate.toDoubleOrNull()?.let { if (it != now.rate && !now.live) change("rate", "to" to it) }
         quality(preferredQuality(), asked = false)
         desk.scope.launch {
