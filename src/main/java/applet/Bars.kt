@@ -84,6 +84,7 @@ private fun RowScope.RootActions(desk: Desk, night: Boolean, place: Place.Page) 
     val tint = if (night) Night.ink else ink
     val guest = desk.live.guest
     if (guest && !night && place.path == "/feed/library") return
+    if (!night) IconButton(Glyph.CAST, "Cast", color = tint) { desk.sheet = Sheets.Cast }
     if (!guest && !night) IconButton(Glyph.BELL, "Notifications", color = tint) { desk.open(Place.Page(NOTICES, "Notifications")) }
     IconButton(Glyph.SEARCH, "Search", color = tint) { desk.open(Place.Search()) }
     when {
@@ -152,6 +153,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
             }
             channel != null -> {
                 val id = channel.optString("id")
+                if (!desk.live.person.privateViewing) IconButton(Glyph.CAST, "Cast") { desk.sheet = Sheets.Cast }
                 IconButton(Glyph.SEARCH, "Search this channel") { desk.open(if (id.matches(Regex("[a-zA-Z0-9_-]+"))) Place.Search(channel = "/channel/$id") else Place.Search()) }
                 IconButton(Glyph.MORE, "Channel options") { desk.sheet = Sheets.ChannelMenu(channel, place.path) }
             }

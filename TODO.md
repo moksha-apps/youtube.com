@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Saving that video to Watch later still takes the viewer to YouTube. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs at code revision `1436312`. **34 are done, 81 partial, 67 blocked and 31 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 partial, 66 blocked and 32 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -50,7 +50,9 @@ The [screen inventory](#screen-inventory) covers 213 designs at code revision `1
 - Posting features and new channels wait by developer choice. Existing text drafts do not grant permission to publish or create a channel.
 - **Website writes stay on YouTube.** Both [Actions.kt](src/main/java/applet/Actions.kt#L32) and [site/commands.ts](site/commands.ts#L24) allow no account changes. Review one action at a time. First observe the exact markup in the relevant layout and browser context. Record how it identifies the verified owner, target, current state, requested direction and fresh result without retaining private content. Require refusal and ambiguous-result handling before enabling that action. Never replay an uncertain write.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
-- Cast needs a receiver library and permissions. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
+- Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
+
+- [ ] Check the Play on sheet in a narrow window and in full screen. Open it with the YouTube app disabled, then installed. Require no sound from this applet after leaving. Pair and stop on YouTube with an available TV. Opening the app alone confirms neither step.
 
 ## Device evidence
 
@@ -106,7 +108,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 6.1 Queue | Move duplicates, repeat, remove and clear without stopping the current video. |
 | 6.2 Autoplay | Exercise Play now, Cancel and natural advance with the same named target. |
 | 6.3 Playlist | Check Play all, Shuffle, unavailable rows and the final item with Autoplay off. |
-| 6.4 TV | Blocked until device discovery, connection and disconnect are supported. |
+| 6.4 TV | Open Play on, expand the TV code steps or choose This phone. Open the YouTube app for pairing and playback. Verify local silence and the missing app message. |
 | 7.1 Live | Check live edge and guest chat. Write only on the site. |
 | 7.2 Chat view | Verify mode, timestamps, scrolling away and Jump to latest. |
 | 7.3 Super Chat | Leave rules and payment on YouTube. |
@@ -164,7 +166,7 @@ Each number identifies one design journey. The checks below describe where to st
 
 ## Screen inventory
 
-**Done** means the applet implements the principal screen behaviour. **Partial** identifies missing controls, differences or unresolved checks. **Blocked** means a required capability, site field or account state is absent even if a related link exists. **Handoff** means the applet takes the viewer to the provider to finish. The two About screens have separate identifiers.
+**Done** means the applet implements the principal screen behaviour. **Partial** identifies missing controls, differences or unresolved checks. **Blocked** means a required capability, site field or account state is absent even if a related link exists. **Handoff** means the applet takes the viewer to the provider to finish. The two About screens have separate identifiers. Cast on Home, Subscriptions, You, channels and the player opens YouTube for TV selection. This still leaves the local receiver list and TV remote missing on the affected designs.
 
 ### Start and accounts
 
@@ -175,9 +177,9 @@ See [Welcome.kt](src/main/java/applet/Welcome.kt), [Cover.kt](src/main/java/appl
 | Welcome `Main` | ✅ Done | Choose Google or guest, or open settings. |
 | Google sign-in page `Websignin` | Partial | Google handles entry. Check the SDK toolbar, cancellation and return. |
 | Choose a channel `Pickchannel` | Blocked | YouTube chooses the channel. No verified list of alternatives reaches the applet. |
-| Signed-out home `Signedout` | Partial | Browse as a guest and sign in from Home. Cast is absent. |
-| Session ended `Expired` | Partial | Return to guest viewing and reconnect from the banner. No Cast. |
-| First load `Firstload` | Partial | Placeholders precede topics. Show real chips when rows arrive. Cast is absent. |
+| Signed-out home `Signedout` | Partial | Browse as a guest and sign in from Home. |
+| Session ended `Expired` | Partial | Return to guest viewing and reconnect from the banner. |
+| First load `Firstload` | Partial | Placeholders precede topics. The Cast handoff becomes available when the main bar opens. |
 | Account switcher `Accounts` | Partial | Only the open profile supplies activity. Other accounts have no unread counts. |
 | Manage accounts `Manageacc` | Partial | Reorder by dragging or move actions. No defaults for incoming links. |
 | Account options `Accopts` | Partial | Choose the profile and open its options. No alerts across closed accounts. |
@@ -191,12 +193,12 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Home `Home` | Partial | Browse cards or pull to refresh. No Cast. |
-| Topic chosen `Hometopic` | Partial | Select a supplied topic and inspect the refreshed rows. No Cast. |
-| Shorts and live in the feed `Homeshelf` | Partial | Open a Short or live card from a shelf. No Cast. |
-| Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. No Cast. |
-| Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. No Cast. |
-| Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. Cast is absent. |
+| Home `Home` | Partial | Browse cards or pull to refresh. |
+| Topic chosen `Hometopic` | Partial | Select a supplied topic and inspect the refreshed rows. |
+| Shorts and live in the feed `Homeshelf` | Partial | Open a Short or live card from a shelf. |
+| Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. |
+| Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. |
+| Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
 | Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | Handoff | Open the video for Watch later. A visit confirms no save. |
@@ -204,15 +206,15 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
 | Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |
 | Post menu `Postmenu` | Handoff | Open the post. YouTube may omit feedback. |
-| Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. No Cast. |
-| Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. No Cast. |
-| No subscriptions `Subsempty` | Partial | Check the empty message after loading finishes. No Cast. |
+| Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. |
+| Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. |
+| No subscriptions `Subsempty` | Partial | Check the empty message after loading finishes. |
 | One channel `Subsone` | Partial | Filter by channel here. Change alerts on YouTube. |
 | All subscriptions `Allsubs` | Partial | The list lacks a reliable bell level for each channel. |
 | Sort `Subsort` | Partial | New activity covers loaded uploads. YouTube supplies no relevance rank here. |
-| Offline `Offline` | Partial | Retry is available. No offline library or Cast. |
-| Could not load `Loaderr` | Partial | Retry the list or open the original page where offered. No Cast. |
-| Watch history off `Histoff` | Partial | Search or open history settings. No Cast. |
+| Offline `Offline` | Partial | Retry is available. No offline library. |
+| Could not load `Loaderr` | Partial | Retry the list or open the original page where offered. |
+| Watch history off `Histoff` | Partial | Search or open history settings. |
 
 ### Watching and links
 
@@ -222,11 +224,11 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 | --- | --- | --- |
 | Video page `Watch` | Handoff | Watch here. Rate, subscribe and save on YouTube. No download. |
 | Subscribed `Subscribed` | Handoff | Open the channel. Wait for fresh subscription evidence on return. |
-| Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download or Cast. |
+| Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
-| Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download or Cast. |
-| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. No Cast. |
-| Full screen, landscape `Full` | Partial | Expand by gesture or button and return to portrait. No Cast. |
+| Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download. |
+| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. |
+| Full screen, landscape `Full` | Partial | Expand by gesture or button and return to portrait. |
 | Description `Desc` | Partial | Check exact counts and dates. Music credits need a confirmed field. |
 | Description, links and products `Descmore` | Partial | Follow supplied links. Production disclosures need a verified source. |
 | Chapters `Chapters` | ✅ Done | Tap to seek and close the chapter list. |
@@ -272,7 +274,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | Up next `Upnext` | Partial | Check that only usable Cancel time counts and a changed target restarts the count. |
 | End of video `Endscreen` | Partial | Check replay, Play now and cancellation at a real natural end. No download. |
 | Playing from a playlist `Plplay` | Partial | Verify uninterrupted list advance and a confirmed final batch. No download. |
-| Live stream with chat `Live` | Partial | Read eligible guest chat. Participation opens YouTube. Cast is absent. |
+| Live stream with chat `Live` | Partial | Read eligible guest chat. Participation opens YouTube. |
 | Chat view `Livechatmode` | ✅ Done | Switch between Top chat and every message when offered. |
 | First message rules `Liverules` | Blocked | YouTube presents its rules before participation. |
 | Super Chat page `Superchat` | Blocked | YouTube controls eligibility, payment and receipt. |
@@ -284,7 +286,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | Ad playing `Ad` | Partial | The site supplies ad controls. Check silence and transition with a real ad. |
 | Video unavailable `Unavail` | Partial | Portrait offers Home, retry and original page. Landscape keeps the message over the picture. |
 | Membership page `Join` | Blocked | YouTube handles eligibility and payment. |
-| Cast `Cast` | Blocked | No receiver discovery library or permissions. |
+| Cast `Cast` | Handoff | [Play on](src/main/java/applet/Cast.kt) explains pairing, opens YouTube Home and lists no unverified devices. |
 | Playing on TV `Casting` | Blocked | No connected TV session for remote control. |
 
 ### Comments
@@ -346,13 +348,13 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Channel home `Channel` | Handoff | Open tabs and details here. Subscribe on YouTube. No Cast. |
-| Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. No Cast. |
-| Videos `Chvideos` | Partial | Browse channel uploads. No Cast. |
-| Shorts `Chshorts` | Partial | Open the channel's Shorts. No Cast. |
-| Live `Chlive` | Partial | Browse supplied broadcasts. No Cast. |
-| Podcasts `Chpods` | Partial | Open podcast collections where supplied. No Cast. |
-| Playlists `Chlists` | Partial | Browse channel playlists. No Cast. |
+| Channel home `Channel` | Handoff | Open tabs and details here. Subscribe on YouTube. |
+| Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. |
+| Videos `Chvideos` | Partial | Browse channel uploads. |
+| Shorts `Chshorts` | Partial | Open the channel's Shorts. |
+| Live `Chlive` | Partial | Browse supplied broadcasts. |
+| Podcasts `Chpods` | Partial | Open podcast collections where supplied. |
+| Playlists `Chlists` | Partial | Browse channel playlists. |
 | Notification level `Bellsheet` | Blocked | No confirmed alert levels or changes for this signed-in channel. |
 | Unsubscribe `Unsub` | Handoff | Open the channel on YouTube to unsubscribe. |
 | About `Chabout` | ✅ Done | Read supplied details and links. Explain a failed request for more. |
@@ -368,7 +370,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| You `You` | Partial | The signed-in library lacks Cast. |
+| You `You` | Partial | The signed-in library offers the Cast handoff. |
 | You, signed out `Yousout` | ✅ Done | Offer sign-in and settings to a guest. |
 | Your channel `Mychannel` | Partial | Show a known channel. Open Studio to manage videos or edit. |
 | Edit channel `Editch` | Blocked | Edit the channel in Studio with a verified owner. |
@@ -439,7 +441,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | Google Account page `Googleacc` | Handoff | Open Google Account in the external browser. Check its identity separately. |
 | Time management `Settime` | ✅ Done | Compare rolling daily averages and set break or bedtime reminders. |
 | Shorts limit `Shlimitset` | ✅ Done | Choose a daily allowance or turn the limit off. |
-| Break reminder `Breaknow` | Partial | Check pause and return. The underlying player lacks downloads and Cast. |
+| Break reminder `Breaknow` | Partial | Check pause and return. The player lacks downloads. |
 | Notifications `Setnotif` | Blocked | Account notification controls stay on YouTube. |
 | Privacy `Setpriv` | Blocked | YouTube manages privacy preferences. |
 | Connected apps `Setconn` | Blocked | Review and unlink connections on the provider page. |

@@ -34,6 +34,8 @@ Open **You**, then **Settings**. Under **Appearance**, switch between the defaul
 
 Autoplay starts on. Turn it off in Playback to stop suggested videos playing automatically. Muted feed previews start off for new profiles. The browser must confirm that it can mute the page. If it cannot, the applet can refuse to open YouTube. Retry checks the page and account. Press Play again if playback paused or the previous start was interrupted.
 
+To watch on a TV, tap **Cast** and choose **Open the YouTube app**. This pauses local playback and opens YouTube Home. Check your account, then choose the TV and video there. For devices on different networks, expand **Link with TV code** in the sheet.
+
 ## Accounts and local data
 
 When **Who is watching?** appears, choose a profile or guest access. If the saved list is damaged, some accounts can stay closed and a choice may last for this session only. If a switch fails to save, the applet warns you that the choice is temporary. Check which account opens after a restart.

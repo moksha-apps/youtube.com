@@ -124,7 +124,7 @@ internal fun Desk.onVideo(sheet: Sheets) = when (sheet) {
 
 /** Whether a sheet may be open now. What only sets how a video plays may stay without the account. */
 internal fun Desk.shows(sheet: Sheets): Boolean = !app.checking && when (sheet) {
-    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.Chat, Sheets.Microphone, is Sheets.Licence, is Sheets.Mobile -> true
+    Sheets.Cast, Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, Sheets.More, Sheets.Break, Sheets.Bedtime, Sheets.Chat, Sheets.Microphone, is Sheets.Licence, is Sheets.Mobile -> true
     // It hides what it holds by itself, so that a name somebody typed there is not lost.
     is Sheets.Share -> true
     else -> if (onVideo(sheet)) following else proven

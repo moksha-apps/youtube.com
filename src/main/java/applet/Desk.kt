@@ -676,6 +676,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class ChannelAbout(val head: JSONObject) : Sheets
     data object About : Sheets
     data object Chapters : Sheets
+    data object Cast : Sheets
     data object Queue : Sheets
     data object Quality : Sheets
     data object Audio : Sheets

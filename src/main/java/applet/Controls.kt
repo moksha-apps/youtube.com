@@ -273,6 +273,7 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                             Spacer(Modifier.width(48.dp))
                             Label(if (full) player.title else "", Modifier.weight(1f), 15, Color.White, FontWeight.Medium, 1)
                             if (now.quiet && now.id == player.id) IconButton(Glyph.MUTED, "Turn the sound on", color = Night.mark) { used(); player.unmute() }
+                            if (!desk.live.person.privateViewing) IconButton(Glyph.CAST, "Cast", color = Color.White) { used(); desk.sheet = Sheets.Cast }
                             if (player.choices.tracks.isNotEmpty()) {
                                 val on = player.choices.track.isNotEmpty()
                                 IconButton(Glyph.CAPTIONS, if (on) "Turn captions off" else "Turn captions on", color = if (on) Night.mark else Night.ink) { used(); player.captions(if (on) "" else player.captions.first().id) }

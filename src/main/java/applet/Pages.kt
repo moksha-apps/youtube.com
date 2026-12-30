@@ -33,6 +33,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
         Sheets.History -> HistoryMenu(desk)
         Sheets.About -> AboutSheet(desk)
         Sheets.Chapters -> ChaptersSheet(desk)
+        Sheets.Cast -> CastSheet(desk)
         Sheets.Queue -> QueueSheet(desk)
         Sheets.QueueOptions -> QueueOptions(desk)
         Sheets.More -> PlayerSettings(desk)

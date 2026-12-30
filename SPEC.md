@@ -71,6 +71,12 @@ Quality offers available levels and an automatic choice. A requested level can d
 
 Set a sleep timer for a duration, the end of the video or the end of a list where offered. Timed expiry pauses playback and can offer 30 more minutes. **Stay on this video** waits at the end for a replay press. It does not loop automatically.
 
+### Play on a TV
+
+Use **Cast** in the main bar, on a channel or in the player outside Incognito. **This phone** closes the sheet. **Link with TV code** expands instructions in place. Reduced motion shows them immediately.
+
+**Open the YouTube app** pauses playback here and waits for silence before opening YouTube Home. Choose the account, TV and video there. No video link, account or queue transfers. If the app cannot open, the sheet explains how to enable it and links to [YouTube Help](https://support.google.com/youtube/answer/7640706). YouTube handles discovery, pairing, remote controls and disconnection.
+
 ### Queue, playlists and Autoplay
 
 Before playing anything, tap **View** after adding a video or use **View queue** in a video menu. You can arrange waiting videos without starting playback. The sheet shows the total length only when every duration is known. During playback, tap **Your queue** below the video to play a particular occurrence, reorder by dragging or move actions, remove items, shuffle waiting videos, repeat the queue or clear it after confirmation. Clearing leaves the current video playing. Save as playlist opens YouTube playlists without transferring the queue.
@@ -111,4 +117,4 @@ Settings offers Moksha, Classic Light and Classic Dark. Time management compares
 
 Playback settings include Autoplay, previews, skip length, hold speed, the mini player, picture in picture and Shorts visibility. Choose quality preferences independently for Wi-Fi and mobile data. Data saver can lower mobile quality, restrict previews to Wi-Fi and ask before streaming. Accessibility extends control visibility, sets captions and reduces motion. The applet uses English. Site language and location settings affect YouTube.
 
-Moksha Settings manages browser and diagnostic options. About shows the app version, Android app information, terms, privacy and licence links. Both bundled font notices open locally. Cast, offline downloads and a native background audio switch are unavailable.
+Moksha Settings manages browser and diagnostic options. About shows the app version, Android app information, terms, privacy and licence links. Both bundled font notices open locally. Offline downloads and a native background audio switch are unavailable.
