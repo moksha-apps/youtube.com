@@ -1,6 +1,6 @@
 import type { Control } from '@moksha/page';
 import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
-import { direct, initialData, type Answer } from './network.ts';
+import { direct, expectingSuggestions, initialData, type Answer } from './network.ts';
 import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
 import { endsOf, only, type Json } from './values.ts';
@@ -143,15 +143,16 @@ export function took(answer: Answer) {
 
 /** The text that suggestions were asked for last. An answer for any other one comes too late. */
 let wished = '';
+let request = '';
 const plain = (text: unknown) => String(text).trim().replace(/\s+/g, ' ').toLowerCase();
 
 /** What people search for that begins with the typed text, as YouTube says. It names the text that it answers. */
-export function suggested({ status, body }: Answer) {
-  if (status !== 200 || !Array.isArray(body?.[1]) || !wished || plain(body[0]) !== plain(wished)) return;
+export function suggested({ status, body, suggestion }: Answer) {
+  if (!request || request !== suggestion || status !== 200 || !Array.isArray(body?.[1]) || !wished || plain(body[0]) !== plain(wished)) return;
   // A channel can stand among them, with its name, handle, picture and id under the site's own short names.
   const known = body[1].map((one: Json) => one?.[3]).find((one: Json) => /^UC[\w-]{22}$/.test(one?.zav) && one.zao);
   const channel = known && { name: String(known.zao), path: `/channel/${known.zav}`, handle: /^@/.test(known.zaf) ? String(known.zaf) : '', image: /^https:\/\/yt3\./.test(known.zai) ? String(known.zai) : '' };
-  info('suggest', { text: wished, channel, items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
+  info('suggest', { text: wished, request, channel, items: body[1].map((one: Json) => String(one?.[0] ?? '')).filter(Boolean).slice(0, 12) });
 }
 
 /** Asks for the About panel of a channel with the question its page holds for that. */
@@ -187,11 +188,14 @@ export const lists = {
     return { started: true };
   },
   /** Types into the website's own search field, which then asks for suggestions itself. It has no size until YouTube's search is open, and nothing is pressed here, so it need not be in sight. A longer text than 200 characters gets no suggestions, because an answer for its beginning would be one for another text. */
-  suggest: ({ text }: { text: string }) => {
-    wished = text.length > 200 ? '' : text;
-    if (!wished) return { started: false };
+  suggest: ({ text, request: next }: { text: string; request: string }) => {
+    request = '';
+    if (typeof text !== 'string' || !text || text.length > 200 || typeof next !== 'string' || !next) return { started: false };
     const [field, ...others] = document.querySelectorAll<HTMLInputElement>('input[name=search_query]');
     if (!field || others.length) return { started: false };
+    wished = text;
+    request = next;
+    expectingSuggestions(request);
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, text);
     field.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertText' }));
     return { started: true };

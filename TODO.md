@@ -19,7 +19,8 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 - [ ] Check [Player.kt](src/main/java/applet/Player.kt), [Audio.kt](src/main/java/applet/Audio.kt) and [site/player.ts](site/player.ts) against delayed reports, a silent page, unsupported mute, ambiguous media, ads, pause before start, loss of focus and a replacement video. Require no late sound, a usable stop action until silence and a fresh Play after ambiguous interruption. Check the small window and return from chat or an external page separately.
 - [ ] At natural end check the named next item, late Cancel, covered controls, a changed suggestion, missing proof and a stale report. Require five usable countdown seconds, no advance after cancellation and no stalled automatic run. Check an explicitly empty final playlist batch separately from a missing answer.
 - [x] ✅ [Shell.kt](src/main/java/applet/Shell.kt#L106) immediately shows the selected tab on rapid reversal. Back within a tab can still rewind.
-- [ ] After returning to a tab, more rows load only on scroll. In [Feed.kt](src/main/java/applet/Feed.kt) and [Desk.kt](src/main/java/applet/Desk.kt#L525), resume paging when the end is visible, even on a short list. Keep the restored position and reject replies for another page. Hidden pages must stay idle.
+- [x] ✅ On each visit [Feed.kt](src/main/java/applet/Feed.kt) checks the restored rows. [Desk.kt](src/main/java/applet/Desk.kt) checks visibility, list identity, readiness and pending filters before extending the list.
+- [ ] Restore a tab whose last row fits on screen. Verify one request without a swipe, no jump in the restored position and no new requests from hidden tabs. Switch during a request, on failure and after changing topics.
 - [ ] Repeat the long run of presses through the complete shell and the unavailable-page sample. Neither ran again on the final code. Check long presses, queued Back, immediate reopen, exit animations and touches behind real dialogs in [Touch.kt](src/main/java/applet/Touch.kt) and [Overlays.kt](src/main/java/applet/Overlays.kt). A frame callback alone cannot prove a window was drawn.
 - [ ] Repeat rapid returns with distinct deeper pages. Two of twelve directed tab pairs with deeper pages could not be distinguished in the host run. Verify the visible page, selected tab and touch destination together with normal and reduced motion.
 
@@ -28,7 +29,8 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 
 ### 3. Close gaps in reading and layout
 
-- [ ] Match suggestion replies, topic changes and filters to the current query, channel, video and request in [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/Sift.kt) and [site/browse.ts](site/browse.ts). Check deletion, retyping, reordered replies and a refused filter. Show no stale selection or false empty list.
+- [x] ✅ Match a suggestion to the search edit that requested it. Returning to the page, changing proof or typing the same words again starts a new request. The arrow puts the suggestion back in the field and requests keyboard focus.
+- [ ] Check that suggestion replies, topic changes and filters match the current query, channel, video and request in [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/Sift.kt) and [site/browse.ts](site/browse.ts). Check deletion, retyping, reordered replies and a refused filter. Show no stale selection or false empty list.
 - [ ] In [Filters.kt](src/main/java/applet/Filters.kt), verify localized counts and dates, the rolling 24-hour boundary and channels seen only in shelves. Keep partial activity counts explicit. Offer date-added and relevance orders only with reliable fields.
 - [ ] Check text at 200% on a 360 dp screen, including picture labels, the mini player, Shorts description and confirmation buttons. Require readable actions and reachable focus with TalkBack, keyboard and touch. Check rotation with a flat phone and delayed sensor updates.
 - [ ] Check simultaneous quality requests, refusal, speed restoration on release, caption translation, audio labels and live seek limits. Compare the requested choice with the actual picture, sound and text. See [PlayerSheets.kt](src/main/java/applet/PlayerSheets.kt) and [Controls.kt](src/main/java/applet/Controls.kt).
@@ -331,7 +333,7 @@ See [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Search `Search` | ✅ Done | Enter a query or reuse a recent search. |
-| Suggestions `Typing` | Partial | Words come from YouTube. Verify a channel suggestion when available. |
+| Suggestions `Typing` | Partial | The current request supplies words and a possible channel. Verify a live channel suggestion and reopening the keyboard. |
 | Voice search `Voice` | Blocked | Android handles speech. No in-app recorder or microphone permission. |
 | Microphone off `Voicedeny` | Partial | No result can mean several things. Offer Android settings without claiming refusal. |
 | Clear recent `Searchclr` | Partial | Confirm local clearing. YouTube keeps its own history. |

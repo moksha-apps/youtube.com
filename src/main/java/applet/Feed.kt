@@ -66,10 +66,20 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx
         snapshotFlow { desk.top }.collect { if (it != before && desk.place === page) if (still) page.list.scrollToItem(0) else page.list.animateScrollToItem(0) }
     }
     val idle = LocalIdle.current
-    LaunchedEffect(page) {
-        // Rows that have just come are not on the page yet, so its end from before says nothing about them.
-        snapshotFlow { Triple(list.ready && !idle.value && page.list.layoutInfo.let { desk.place === page && !page.filtering && it.totalItemsCount > 0 && page.settled(list, it.totalItemsCount) && (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 8 }, list.rows.size, list.answers) }
-            .collect { (near) -> if (near) desk.more(page) }
+    // A retained tab can return with its last row already visible. Read the restored
+    // layout on each visit, even if it never emits another scroll event.
+    LaunchedEffect(page, list, idle.value) {
+        if (idle.value) return@LaunchedEffect
+        withFrameNanos { }
+        snapshotFlow {
+            val layout = page.list.layoutInfo
+            val last = layout.visibleItemsInfo.lastOrNull()?.index
+            if (!idle.value && list.ready && !page.filtering && list.wanted.isEmpty() &&
+                last != null && page.settled(list, layout.totalItemsCount) && last >= layout.totalItemsCount - 8)
+                list.answers else null
+        }.collect { answer ->
+            if (answer != null && answer == list.answers && !idle.value && !page.filtering) desk.more(page, list)
+        }
     }
     val refreshing by remember(page) { derivedStateOf { list.loading && list.known && page.list.firstVisibleItemIndex == 0 } }
     CompositionLocalProvider(LocalFrom provides remember(page) { From(MAIN, page.path) }) { Pull(refreshing, { desk.load(page, again = true) }) {
@@ -92,6 +102,7 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx
 }
 
 /** Returns once nobody has moved the list for a moment. */
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 internal suspend fun LazyGridState.rested() { snapshotFlow { isScrollInProgress }.mapLatest { moving -> if (!moving) delay(700); !moving }.first { it } }
 
 /** Whether the first rows are still to come. Without any, a list is only empty when YouTube has no more of it. */

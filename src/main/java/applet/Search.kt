@@ -18,6 +18,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import java.net.URLEncoder
+import java.util.UUID
 import kotlinx.coroutines.delay
 
 internal fun searchPath(asked: String, channel: String = "", sift: Sift = Sift()): String {
@@ -36,7 +37,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
     var field by remember(place) { mutableStateOf(TextFieldValue(place.text, TextRange(place.text.length))) }
     fun go(text: String) {
         val asked = text.trim()
-        if (asked.isEmpty()) return
+        if (asked.isEmpty() || !desk.proven || !desk.sees(place)) return
         manager.clearFocus()
         place.text = asked
         if (!desk.live.person.privateViewing && desk.proven) desk.prefs.searched(asked)
@@ -72,7 +73,21 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         Divider()
         val told = remember { desk.feeds.info("suggest") }
         val typed = field.text.trim()
-        LaunchedEffect(typed, proven) { if (typed.isNotEmpty() && proven) { delay(120); if (desk.proven) desk.feeds.tell("suggest", args("text" to typed)) } }
+        val proof = desk.live.main.now
+        val active = desk.sees(place) && proven
+        // A second visit or a second spelling of the same words must not reuse the last answer.
+        val request = remember(place, typed, active, proof) {
+            if (active && typed.length in 1..200) UUID.randomUUID().toString() else null
+        }
+        LaunchedEffect(request) {
+            if (request == null) return@LaunchedEffect
+            delay(120)
+            if (desk.sees(place) && desk.proven && desk.live.main.now == proof && place.text.trim() == typed)
+                desk.feeds.tell("suggest", args("text" to typed, "request" to request))
+        }
+        val suggestions = told.value?.takeIf {
+            request != null && it.optString("request") == request && it.optString("text") == typed
+        }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
             if ((past.isNotEmpty() || desk.prefs.unread) && field.text.isBlank()) item("recent-header") {
@@ -95,7 +110,7 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                 } }
             }
             // Only the answer for exactly these words names a channel.
-            val channel = told.value?.takeIf { place.channel.isEmpty() && typed.isNotEmpty() && typed == it.optString("text") }?.optJSONObject("channel")
+            val channel = suggestions?.takeIf { place.channel.isEmpty() }?.optJSONObject("channel")
             if (channel != null) item("channel") {
                 val name = channel.optString("name")
                 Veil(!desk.proven) { Column {
@@ -109,13 +124,12 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                     Divider()
                 } }
             }
-            // While the next answer is on its way, the last one still fits what is typed.
-            val ideas = told.value?.takeIf { typed.isNotEmpty() && typed.startsWith(it.optString("text"), true) }?.optJSONArray("items")
-            items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).distinct().filter { it !in past && it.startsWith(typed, true) || it !in past && typed.equals(told.value?.optString("text"), true) }, { "idea $it" }) { one ->
+            val ideas = suggestions?.optJSONArray("items")
+            items(if (ideas == null) emptyList() else List(ideas.length(), ideas::getString).distinct().filterNot { it in past }, { "idea $it" }) { one ->
                 Veil(!desk.proven) { Column { Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clickable(role = Role.Button) { go(one) }.padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     Icon(Glyph.SEARCH, color = muted, size = 20.dp)
                     Label(one, Modifier.weight(1f).padding(horizontal = 16.dp), 15, weight = FontWeight.Medium, lines = roomy(1))
-                    IconButton(Glyph.TO_TOP, "Put $one in the search box", color = muted, size = 19.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text }
+                    IconButton(Glyph.TO_TOP, "Put $one in the search box", color = muted, size = 19.dp) { field = TextFieldValue("$one ", TextRange(one.length + 1)); place.text = field.text; place.wish.ask() }
                 }; Divider() } }
             }
         }

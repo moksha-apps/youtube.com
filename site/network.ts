@@ -4,7 +4,7 @@ import type { Json } from './values.ts';
 /** One answer YouTube gave to its own page. `kind` is the address after `/youtubei/v1/`, or `page` for the first data of a page it moved to.
  * `owner` is whose page asked. An answer that comes after the page went to somebody else belongs to neither.
  * `mark` names the rows that `next` asked for. YouTube gives each of its buttons and each end of a list its own. It stays in the page. */
-export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json; owner?: string | null; mark?: string }
+export interface Answer { kind: string; status: number; body: Json; sentAt: number; path: string; asked: Json; owner?: string | null; mark?: string; suggestion?: string }
 
 function operation(address: string) {
   try {
@@ -72,6 +72,10 @@ export function listen(take: (answer: Answer) => void) {
   pages(take);
 }
 
+// Capture which edit started the request, even if the same words appear again before its reply.
+let suggestionRequest = '';
+export function expectingSuggestions(request: string) { suggestionRequest = request; }
+
 /** A move inside the website reads the data of the new page from the page's own address, with `pbj=1`. */
 function pages(take: (answer: Answer) => void) {
   const open = XMLHttpRequest.prototype.open;
@@ -82,11 +86,12 @@ function pages(take: (answer: Answer) => void) {
     const requested = address.href;
     const owner = ownerId();
     if (address.origin === location.origin && address.pathname === '/complete/search') {
+      const suggestion = suggestionRequest;
       const sentAt = Date.now();
       this.addEventListener('load', () => {
         if (this.responseURL !== requested) return;
         // The answer is a call with a list in it.
-        try { take({ kind: 'suggest', status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null, owner }); }
+        try { take({ kind: 'suggest', suggestion, status: this.status, body: JSON.parse(this.responseText.replace(/^[^[{]*/, '').replace(/\)[;\s]*$/, '')), sentAt, path: here, asked: null, owner }); }
         catch { console.warn('YouTube: suggestions did not read'); }
       }, { once: true });
     }

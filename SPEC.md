@@ -30,7 +30,7 @@ Home, Shorts, Subscriptions and You are the main destinations. Search, notificat
 
 Tabs slide in their navigation direction. A quick return during a slide shows the selected tab immediately. Back within a tab can follow the system gesture and rewind on cancellation. Sheets rise over the current page. Dismiss a menu or answer a confirmation before using the page beneath it. Back closes a list search before leaving its page. An editor can ask about the draft. At a tab root Back returns to Home. At the Home root it dismisses a remaining mini player before leaving. Reduce motion shortens or removes transitions.
 
-A list can show placeholders, waiting, offline, retry, empty content or a request for more. A filter with no matches can still have more rows to check. Pull down to refresh where offered. Scroll toward the end or use Load more where shown. Returning to a kept tab shows existing rows first. Further automatic paging currently needs a scroll. Hidden pages can finish earlier requests. The applet can also fetch the You page for the current verified profile's name and picture.
+A list can show placeholders, waiting, offline, retry, empty content or a request for more. A filter with no matches can still have more rows to check. Pull down to refresh where offered. Scroll toward the end or use Load more where shown. Returning to a kept tab shows existing rows first. On return, an unfiltered feed checks the visible rows and can request the next batch without another swipe. A failed request waits for Retry. Hidden pages can finish earlier requests. The applet can also fetch the You page for the current verified profile's name and picture.
 
 ### Home and subscriptions
 
@@ -44,7 +44,7 @@ Subscriptions requires sign-in for personal results. Choose a channel in the str
 
 ### Search, channels and history
 
-Search sends text to YouTube for suggestions before submission. Select a suggestion, reuse a recent query or enter new words. Android speech recognition can return editable text. An empty answer does not prove microphone denial. The applet offers a route to system settings when appropriate. The local list keeps up to 20 distinct recent searches. Remove one or confirm Clear all. This does not clear YouTube history.
+Search sends text to YouTube for suggestions before submission. Only suggestions for the current edit and verified visit appear. Tap a suggestion to search or its arrow to edit it with the keyboard. You can also reuse a recent query or enter new words. Android speech recognition can return editable text. An empty answer does not prove microphone denial. The applet offers a route to system settings when appropriate. The local list keeps up to 20 distinct recent searches. Remove one or confirm Clear all. This does not clear YouTube history.
 
 Quick filters include Unwatched and shortcuts for types, recent uploads and live results. The Filters sheet groups type, duration, upload date, features and sort. Combine features, reset choices or apply with Show results. Some filters ask YouTube for a new result set. Local filtering and sorting cover rows received so far. Results can include channels, playlists and Shorts. Open a hashtag for its own list.
 

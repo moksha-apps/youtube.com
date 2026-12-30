@@ -531,7 +531,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     /** The next rows, because the person pressed for them. */
-    fun further(page: Place.Page) { feeds.list(page.path).anew(); more(page) }
+    fun further(page: Place.Page) {
+        if (!sees(page)) return
+        val list = feeds.list(page.path)
+        if (!list.ready || list.wanted.isNotEmpty()) return
+        list.anew()
+        more(page, list)
+    }
 
     /** The person asks once more for what did not come: the page itself, its newer version, or its next rows. */
     fun retry(page: Place.Page) {
@@ -548,9 +554,9 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         feeds.ask(list, if (page.path == "/" && !renew) "first" else "load", args("key" to page.path, "path" to page.path))
     }
 
-    fun more(page: Place.Page) {
-        val list = feeds.list(page.path)
-        if (list.known && list.more && !list.loading && list.problem.isEmpty()) feeds.ask(list, "more", args("key" to page.path, "path" to page.path))
+    fun more(page: Place.Page, list: Listing) {
+        if (!sees(page) || !list.ready || list.wanted.isNotEmpty() || feeds.list(page.path) !== list) return
+        feeds.ask(list, "more", args("key" to page.path, "path" to page.path))
     }
 
     /** Turns to another tab of a channel. What is above the tabs stays while the tab loads. */
