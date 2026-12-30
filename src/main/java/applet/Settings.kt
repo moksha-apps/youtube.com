@@ -85,7 +85,7 @@ private fun AllSettings(desk: Desk) {
         Icon(Glyph.FORWARD, color = muted, size = 20.dp)
     } }
     Divider()
-    if (desk.app.unerased) Line(Glyph.LEAVE, App.FINISH, App.LEFT) { desk.app.finishRemoving() }
+    if (desk.app.unerased) Line(Glyph.LEAVE, App.FINISH, desk.app.left) { desk.app.finishRemoving() }
     Group("Account") {
         if (!desk.live.guest) PartLine(desk, Part.ACCOUNT, Glyph.PERSON)
         PartLine(desk, Part.TIME, Glyph.CLOCK)

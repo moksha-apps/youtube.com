@@ -316,6 +316,8 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
     val unerased get() = pending.isNotEmpty()
     /** Whose things may be erased. Never those of the account that is open, whatever is written down about it. */
     private val pending get() = if (sweeping || people.frozen) emptyList() else people.removed.filter { it != live?.person?.handle }
+    /** What [finishRemoving] is about. No name of a removed account is kept, so they are counted. */
+    val left get() = "Some data of ${pending.size.let { if (it == 1) "a removed account" else "$it removed accounts" }} is still on this phone. “$FINISH” tries to erase it, and with it every damaged version of the lists that all accounts share"
     /** Does what a removal did not get done, because the person pressed that. */
     fun finishRemoving() { pending.let { if (it.isNotEmpty()) sweep(it, counts(it)) { true } } }
 
@@ -966,7 +968,6 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
         private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
         const val FINISH = "Finish removing"
-        const val LEFT = "Some data of a removed account is still on this phone. This erases it, together with damaged versions of the lists that all accounts share"
         private const val AGAIN = "It can help to close the applet completely first"
         private const val PARTLY = "removed partly"
         /** What a removal can't promise when an earlier version did not write down every channel. */
