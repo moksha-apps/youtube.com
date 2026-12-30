@@ -25,7 +25,7 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 81 
 - [ ] Repeat rapid returns with distinct deeper pages. Two of twelve directed tab pairs with deeper pages could not be distinguished in the host run. Verify the visible page, selected tab and touch destination together with normal and reduced motion.
 
 - [x] ✅ Open the queue without a running video. Use View after adding a video or a playlist, or View queue from a video menu. Count only real rows and omit the length when any duration is unknown.
-- [ ] Add two copies of a video before starting playback. Move one past another video, remove it, select the remaining copy and cancel a mobile data question. Check that the order survives the cancellation. Confirm the count and duration after a removal.
+- [ ] Add two copies of a video before starting playback. Move one past another video, remove it, select the remaining copy and cancel a mobile data question. Check that the order survives the cancellation. Confirm the count and duration after a removal. With two videos and Repeat on, remove one before playback. Then try removing the current video during playback. Check that Repeat turns off in both cases and the replacement waits for Play.
 
 ### 3. Close gaps in reading and layout
 

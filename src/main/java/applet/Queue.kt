@@ -114,7 +114,13 @@ internal fun QueueSheet(desk: Desk) {
             /** Where this one is in what waits. */
             val turn = at - above.size - if (open == null) 0 else 1
             fun move(to: Int): Boolean { order = order.toMutableList().apply { add(to, removeAt(at)) }; commit(); return true }
-            QueueRow(video, if (playing) "Playing now" else video.facts, moved.background(if (held == key || playing) surface else card), {
+            val detail = when {
+                !playing -> video.facts
+                player.now.id == player.id && player.now.playing -> "Playing now"
+                player.problem == PAUSED || player.now.id == player.id && player.now.state == "paused" -> "Paused"
+                else -> "Current video"
+            }
+            QueueRow(video, detail, moved.background(if (held == key || playing) surface else card), {
                 if (order.size > 1) Box(Modifier.size(48.dp, 64.dp).semantics {
                     contentDescription = "Move ${video.title}"
                     customActions = listOfNotNull(if (at > 0) CustomAccessibilityAction("Move up") { move(at - 1) } else null, if (at < order.lastIndex) CustomAccessibilityAction("Move down") { move(at + 1) } else null)

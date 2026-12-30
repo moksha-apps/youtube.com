@@ -399,6 +399,10 @@ class Player(private val desk: Desk) {
 
     fun editQueue(edit: MutableList<Video>.() -> Unit) {
         queue.edit()
+        checkRepeat()
+    }
+
+    private fun checkRepeat() {
         if (queue.isEmpty() || stage == Stage.HIDDEN && queue.size < 2) repeatQueue = false
     }
 
@@ -416,7 +420,7 @@ class Player(private val desk: Desk) {
     fun leaveOut() {
         val item = queue.firstOrNull()
         if (item == null || stage == Stage.SHORTS || stage == Stage.HIDDEN) return close()
-        queue.removeAt(0)
+        editQueue { removeAt(0) }
         ends()
         starting?.cancel(); sizes++; pending = null
         hush()
@@ -481,6 +485,8 @@ class Player(private val desk: Desk) {
             }
             queue.consumeThrough(at, current, repeatQueue)
             follow(item)
+            // On the first press the chosen row counts as current only after follow.
+            checkRepeat()
         }
     }
     /** Seconds until the next video starts by itself, or null. */
