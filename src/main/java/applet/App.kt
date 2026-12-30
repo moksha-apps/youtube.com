@@ -937,7 +937,7 @@ class App(val activity: Activity, val scope: CoroutineScope, val stand: () -> St
         /** What is written down about all accounts together. */
         private val SHARED = listOf("app", Stores.PEOPLE, "traces")
         const val RETURN = "Go back to the last saved settings"
-        const val RETURNS = "After going back the newest change may be missing. The damaged version stays on this phone"
+        const val RETURNS = "After going back the newest change may be missing. A copy of the damaged version stays on this phone, and removing an account can delete it"
         const val RETURNED = "The last saved settings are back. The newest change may be missing. Choose an account or watch as a guest"
         private const val FULL = "${Stores.KEPT} damaged versions are kept on this phone already, and none of them is deleted for another one. Nothing was changed"
         private const val PARTLY = "removed partly"

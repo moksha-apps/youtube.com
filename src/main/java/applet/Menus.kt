@@ -207,7 +207,7 @@ internal fun AskOf(desk: Desk) {
         fun answer(act: () -> Unit) { if (desk.showing === one) { desk.sheet = null; act() } }
         fun leave() = answer { }
         when (val ask = one.sheet) {
-            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. ${if (desk.app.counted(ask.person)) "" else "${App.UNCOUNTED}. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
+            is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. If this phone kept damaged versions of the lists that all accounts share, those are deleted too. ${if (desk.app.counted(ask.person)) "" else "${App.UNCOUNTED}. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
             Sheets.ClearQueue -> Question("Clear the queue?", "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.player.clearQueue() } } }
             Sheets.Microphone -> Question("Turn on the microphone", "Your phone’s speech app may not be allowed to use it. It is only used while you search by voice.", "Not now", ::leave, "Open settings") { answer { desk.app.showMicrophone() } }
