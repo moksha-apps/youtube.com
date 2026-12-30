@@ -2,6 +2,7 @@ import type { Command, Control } from '@moksha/page';
 import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
 import { headNow, videoNow } from './fresh.ts';
 import { account } from './identity.ts';
+import { posting, preparePost } from './post.ts';
 import { openVideoMenu, rowIsCurrent } from './rows.ts';
 import { all, isVideo, only, shownAt, source } from './values.ts';
 import { partOf } from './watch.ts';
@@ -109,7 +110,7 @@ function locate(element: Element) {
   return { css: `[data-moksha="${mark}"]` };
 }
 
-/** The only place that presses something that changes the account. The app decides which effects may come here. */
+/** Each toggle goes through this check. The app decides which effects may come here. */
 const gate: Command<any> = (_, call: Call) => {
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
   if (!rule || call.id !== call.target || call.owner !== account()) throw new Error('This is done on the website itself');
@@ -132,6 +133,7 @@ const gate: Command<any> = (_, call: Call) => {
 };
 
 export const commands: Record<string, Command<any>> = {
+  postComment: posting(locate),
   setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
 
@@ -158,6 +160,7 @@ async function told(effect: string, id: string): Promise<string> {
 const looks = new Map<string, string>();
 
 export const commandControls = {
+  preparePost,
   readyChange: async (call: Call) => {
     const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
     if (!rule || call.owner !== account()) return { ready: false };

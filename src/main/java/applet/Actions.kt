@@ -13,7 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-enum class Outcome { DONE, FAILED, UNSURE, WEBSITE }
+enum class Outcome { DONE, FAILED, UNSURE, WEBSITE, CHANNEL }
 
 /**
  * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
@@ -109,6 +109,7 @@ class Actions(private val desk: Desk) {
     fun unsettled(change: Change): List<Submission> = desk.prefs.unsettled().filter { write ->
         // An earlier version named a playlist after the video, and what a menu did after its row.
         val (effect, id) = when (write.command) {
+            "postComment" -> "comment" to write.target
             "setLike" -> "like" to write.target
             "setSubscribed", "setFollowing" -> "subscribed" to write.target
             "setSaved" -> "saved" to write.target.substringBefore('.')
@@ -163,10 +164,71 @@ class Actions(private val desk: Desk) {
                     if (change.effect in READ) chosen[change.key] = Picked("", System.currentTimeMillis())
                     if (current()) desk.sheet = Sheets.There(change) else tell("YouTube hasn’t confirmed your change")
                 }
-                Outcome.WEBSITE -> if (current()) desk.sheet = Sheets.There(change)
+                Outcome.WEBSITE, Outcome.CHANNEL -> if (current()) desk.sheet = Sheets.There(change)
                 Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
             }
             if (result == Outcome.DONE || result == Outcome.UNSURE) desk.changed(*change.lists.toTypedArray())
+        }
+    }
+
+    /** The durable record contains only the destination. The words stay in the encrypted draft until confirmation. */
+    fun comment(draft: Sheets.Draft) = Change("comment", "${draft.video}/${draft.parent}", "", "", "Comment",
+        "Check the discussion on YouTube.", commentPath(draft.video, draft.parent).orEmpty(), "Comments")
+
+    /** Read the original receipt without submitting or using matching text as evidence. */
+    suspend fun checkPost(change: Change): Outcome {
+        if (!desk.provenHere || busy) return Outcome.UNSURE
+        val write = unsettled(change).singleOrNull() ?: return Outcome.UNSURE
+        return try {
+            val status = desk.live.session.lookup(write)?.status
+            if (!desk.provenHere) return Outcome.UNSURE
+            when (status) {
+                "confirmed" -> Outcome.DONE
+                "cancelled", "rejected" -> if (settled(write)) Outcome.FAILED else Outcome.UNSURE
+                else -> if (desk.around.tell("carried", args("id" to write.submissionId))?.optBoolean("done") == true) Outcome.DONE else Outcome.UNSURE
+            }
+        } catch (_: ClientFailure) { Outcome.UNSURE }
+    }
+
+    suspend fun finishPost(change: Change) {
+        if (desk.provenHere) unsettled(change).singleOrNull()?.let { settled(it) }
+    }
+
+    fun post(draft: Sheets.Draft, text: String, report: (Outcome) -> Unit) {
+        val change = comment(draft)
+        if (busy || text.isBlank() || change.path.isEmpty() || desk.live.guest || desk.live.person.privateViewing) return
+        if (unsettled(change).isNotEmpty()) return report(Outcome.UNSURE)
+        val sheet = desk.showing ?: return
+        val main = desk.live.main.now
+        val playing = desk.live.playing.now
+        val visit = desk.live.visits
+        val owner = desk.me
+        val words = desk.drafts.of(draft.video, draft.parent)
+        fun current() = desk.provenHere && desk.inSight && desk.showing === sheet && sheet.sheet === draft &&
+            desk.live.main.now === main && desk.live.playing.now === playing && desk.live.visits == visit &&
+            !desk.player.away && desk.player.id == draft.video && desk.me == owner && words.text == text && !words.going
+        if (!current()) return
+        running = change.key
+        desk.scope.launch {
+            try {
+                if (!current() || !words.store() || !current()) return@launch
+                val arguments = args("owner" to owner, "id" to change.id, "video" to draft.video, "parent" to draft.parent, "text" to text)
+                val outcome = submit(change, PLAYER, "postComment", arguments, ::current)
+                if (desk.app.desk !== desk) return@launch
+                if (outcome == Outcome.DONE) {
+                    val removed = words.text == text && words.discard()
+                    if (removed) finishPost(change)
+                    if (desk.showing === sheet) {
+                        if (removed) desk.sheet = null else report(Outcome.DONE)
+                    }
+                    tell(when {
+                        !removed -> "Posted. Couldn’t clear the saved draft."
+                        draft.parent.isEmpty() -> "Comment posted"
+                        else -> "Reply posted"
+                    })
+                } else if (desk.showing === sheet) report(outcome)
+                else if (outcome == Outcome.UNSURE) tell("Posting wasn’t confirmed. Check the discussion before posting again.")
+            } finally { running = null }
         }
     }
 
@@ -179,7 +241,10 @@ class Actions(private val desk: Desk) {
             fun valid() = current() && proofs.all { (proof, held) -> proof.held.value == held }
             if (!valid()) return Outcome.FAILED
             val feed = if (context == MAIN) desk.feeds else desk.around
-            if (feed.tell("readyChange", arguments)?.optBoolean("ready") != true) return Outcome.WEBSITE
+            val post = command == "postComment"
+            val ready = feed.tell(if (post) "preparePost" else "readyChange", if (post) org.json.JSONObject(arguments.toString()).apply { remove("text") } else arguments)
+            if (post && ready?.optBoolean("channel") == true) return Outcome.CHANNEL
+            if (ready?.optBoolean("ready") != true) return Outcome.WEBSITE
             if (!valid()) return Outcome.FAILED
             val write = Submission(context, command, change.id, UUID.randomUUID().toString(), UUID.randomUUID().toString(), session.actionRevision(context, command, change.id))
             if (!desk.prefs.sent(change.key, write)) return Outcome.FAILED
@@ -190,9 +255,10 @@ class Actions(private val desk: Desk) {
             sent = true
             val receipt = session.perform(write, arguments, Json).await()
             when (receipt.status) {
-                "confirmed" -> { settled(write); Outcome.DONE }
+                "confirmed" -> { if (!post) settled(write); Outcome.DONE }
                 "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
-                else -> { settled(write); Outcome.FAILED }
+                "rejected", "cancelled" -> { settled(write); Outcome.FAILED }
+                else -> Outcome.UNSURE
             }
         } catch (failure: ClientFailure) {
             if (sent) Outcome.UNSURE else Outcome.FAILED
@@ -207,7 +273,7 @@ class Actions(private val desk: Desk) {
         val main = write.context == MAIN
         if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
         while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to write.submissionId))?.optBoolean("done") != true) delay(250)
-        settled(write)
+        write.command == "postComment" || settled(write)
     } == true
 
     private companion object {

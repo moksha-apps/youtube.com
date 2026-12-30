@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. The app can also request a rating, subscription or Watch later save when the site identifies the target. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 87 partial, 66 blocked and 26 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 94 partial, 64 blocked and 21 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -53,6 +53,8 @@ The [screen inventory](#screen-inventory) covers 213 designs. **34 are done, 87 
 - [ ] The developer still needs to say whether any account has Premium, whether to build an app language picker and what may remain visible during a sign-in re-check. Private content disappears immediately today. A Premium offer proves no entitlement.
 - Posting features and new channels wait by developer choice. Existing text drafts do not grant permission to publish or create a channel.
 - [x] ✅ [Actions.kt](src/main/java/applet/Actions.kt) and [site/commands.ts](site/commands.ts) send one verified action at a time and keep an uncertain attempt across restarts. On Samsung, the video metadata carried the current video ID, both rating buttons exposed their pressed state and the Subscribe model identified the channel.
+- [x] ✅ [CommentDraft](src/main/java/applet/Comments.kt) saves the encrypted draft before sending. [Posting](site/post.ts) checks the current video, comment form, parent for a reply, and exact text. The account setup route offers a separate copy action. On Samsung the observed account needed a channel. Setup was cancelled.
+- [ ] Check an existing channel with permission to post a disposable comment and reply. Verify the editor shape, request and matching new ID, returned row, duplicate taps, interrupted cleanup, failure and read-only receipt lookup. No live post or reply has been verified. A missing form, nested reply without a known parent, or unsupported editor falls back to the original page. Restart recovery still blocks another submission to that destination if neither the host nor the page has conclusive evidence.
 - [ ] Verify successful and rejected ratings, removal, subscribing and Watch later with an authorized account. Compare fresh server state, switch video and account during preparation and interrupt after dispatch. Check Shorts and header layouts separately. Inspect the actual menu item for a single add of the named video to WL. A generic Save or an ambiguous menu still goes to the original page.
 - Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
 - Native casting needs device discovery and a supported media source. The applet can open the YouTube app for pairing and playback. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
@@ -134,8 +136,8 @@ Each number identifies one design journey. The checks below describe where to st
 | 7.3 Super Chat | Leave rules and payment on YouTube. |
 | 7.4 Premiere | Check schedule refresh and calendar handoff. No YouTube reminder. |
 | 8.1 Read | Compare supplied sorts, empty, closed and paged threads. |
-| 8.2 Comment | Recover local text after Back. Posting stays on the site. |
-| 8.3 Reply | Reopen the correct parent draft and reject late replies. |
+| 8.2 Comment | Recover draft after Back. Confirm the new comment ID before clearing text. |
+| 8.3 Reply | Require the exact parent, request and new reply ID. Reject late replies. |
 | 8.4 Comment menu | Check copy, channel and eligible links. Reactions and reports go to YouTube. |
 | 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
 | 9.1 Watch | Swipe both ways, pause and hold. Check rating and undo on the active Short. |
@@ -315,15 +317,15 @@ See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/a
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Comments `Comments` | Handoff | Read and expand comments locally. Rate or post on YouTube. |
-| Replies `Thread` | Handoff | Load replies for the selected parent. Interact on the original page. |
+| Comments `Comments` | Partial | Read comments and post through a verified form. Rate on YouTube. |
+| Replies `Thread` | Partial | Read replies and respond to a known parent through its own form. |
 | Sort comments `Csort` | Partial | Offer supplied orders. Timed needs a live example. |
-| No comments `Cempty` | Partial | Explain an empty thread. The first draft still needs posting on YouTube. |
+| No comments `Cempty` | Partial | Explain empty discussions. Check whether the first comment has a matching form. |
 | Comments off `Coff` | ✅ Done | Distinguish comments turned off from an empty thread. |
-| Write a comment `Cwrite` | Handoff | Save, copy or discard a video draft. Post on YouTube. |
-| Reply `Creply` | Handoff | Keep a separate draft per parent. Finish in the original thread. |
-| Comment posted `Cposted` | Blocked | The applet has no confirmed publication result. |
-| Comment failed `Cfail` | Blocked | YouTube handles failed submissions. No local retry of an uncertain send. |
+| Write a comment `Cwrite` | Partial | Save, post or discard a draft. Offer copy when setup or the form requires it. |
+| Reply `Creply` | Partial | Keep a draft per parent. Check parent and form before sending. |
+| Comment posted `Cposted` | Partial | Confirm a new comment ID and show a returned row. Live verification due. |
+| Comment failed `Cfail` | Partial | Keep drafts on failure. Check again reads without resending. |
 | Comment menu `Cmenu` | Handoff | Copy or visit a channel here. Open the site for translation and reports. |
 | Your comment `Cmine` | Blocked | Edit through the site. A moderation menu alone proves no authorship. |
 | Delete comment `Cdel` | Blocked | YouTube confirms deletion. No verified local outcome. |
@@ -336,7 +338,7 @@ See [Shorts.kt](src/main/java/applet/Shorts.kt), [Player.kt](src/main/java/apple
 | --- | --- | --- |
 | Short `Shorts` | Partial | Swipe to browse. Rate and subscribe with matching controls. Choose playlists on YouTube. |
 | Liked and paused `Shliked` | Partial | Double-tap to like the current Short. Tap to pause. |
-| Comments on a short `Shcomments` | Handoff | Read discussion here. React or post on YouTube. |
+| Comments on a short `Shcomments` | Partial | Read and draft here. Posting needs a matching form on the current Short. |
 | Short menu `Shmenu` | Handoff | Change speed or captions here. Open the Short for feedback or reporting. |
 | Short description `Shdesc` | ✅ Done | Open the description. Check overlap after the Android sheet settles. |
 | Skipped `Shni` | Blocked | A swipe moves on. No verified negative feedback control. |

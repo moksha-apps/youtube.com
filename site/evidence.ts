@@ -19,6 +19,14 @@ let active: Attempt | null = null;
 export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checking'>) {
   active = { ...attempt, pressedAt: Date.now(), accepted: null, checking: false };
   attempts.set(attempt.submissionId, active);
+  if (attempt.mentions.some(([key]) => key === 'commentText')) {
+    // Drop the form key and text when the observation window closes, even when the site never responds.
+    const pending = active;
+    setTimeout(() => {
+      pending.mentions = [];
+      if (active === pending) active = null;
+    }, 14_000);
+  }
   if (attempts.size > KEPT) attempts.delete(attempts.keys().next().value!);
 }
 
@@ -40,6 +48,12 @@ function outcome({ kind, status, body, asked }: Answer): boolean | null {
   if (!body || status >= 500 || status === 408) return null;
   if (status !== 200 || body.error) return false;
   if (kind === 'browse/edit_playlist') return body.status === 'STATUS_SUCCEEDED' ? true : body.status === 'STATUS_FAILED' ? false : null;
+  if (kind === 'comment/create_comment' || kind === 'comment/create_comment_reply') {
+    const action = kind === 'comment/create_comment' ? 'createCommentAction' : 'createCommentReplyAction';
+    const created = all(body.actions, action);
+    const ids = created.length === 1 ? all(created[0], 'commentId') : [];
+    return ids.length > 0 && typeof ids[0] === 'string' && ids[0] && ids.every(id => id === ids[0]) ? true : null;
+  }
   if (kind === 'feedback') {
     const said: Json[] = body.feedbackResponses ?? [];
     return asked.feedbackTokens?.length === 1 && said.length === 1 && typeof said[0].isProcessed === 'boolean' ? said[0].isProcessed : null;
@@ -58,12 +72,17 @@ export function settle(answer: Answer) {
   // Without the question it cannot be told what was changed, so it stays uncertain.
   if (!answer.asked || !waiting.mentions.every(one => holds(answer.asked, one))) return;
   const accepted = outcome(answer);
-  if (accepted !== null) return decide(waiting, accepted);
+  if (accepted !== null) {
+    decide(waiting, accepted);
+    if (accepted && answer.kind.startsWith('comment/create_comment')) return waiting.target;
+    return;
+  }
   if (answer.status === 200 && answer.body?.responseContext && waiting.check && !waiting.checking) void confirm(waiting, waiting.check);
 }
 
 function decide(attempt: Attempt, accepted: boolean) {
   attempt.accepted = accepted;
+  attempt.mentions = [];
   // A clock keeps the count rising when the page has loaded again in between.
   floor = Math.max(Date.now(), floor + 1);
   revisions.set(attempt.target, floor);

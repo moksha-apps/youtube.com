@@ -113,7 +113,7 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
     WriteBar(desk, video, thread)
 }
 
-/** The place to write rests at the bottom. What is written is posted on YouTube's own page. */
+/** Open the draft belonging to this video or reply thread. */
 @Composable
 private fun WriteBar(desk: Desk, video: String, to: Comment?) {
     if (desk.live.person.privateViewing || commentPath(video) == null) return Spacer(Modifier.height(px(LocalFrame.current.bottom)))
@@ -193,8 +193,7 @@ internal fun CommentOptions(desk: Desk, options: Sheets.CommentOptions) {
 
 private const val DRAFT_MAX = 10_000
 
-/** An encrypted draft stays on this profile until edited or explicitly discarded.
- * The person chooses when to copy it and posts on YouTube's visible page. */
+/** A draft stays on this profile until posting is confirmed or the viewer discards it. */
 @Composable
 internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     // The field belongs to this one opening and to these two proofs. With any other of them it is a new one, so whatever
@@ -225,12 +224,40 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     val text = it.text
     val failed = it.failed
     val reply = draft.parent.isNotEmpty()
+    val change = remember(draft) { desk.actions.comment(draft) }
+    val pending = desk.actions.pending(change.key)
+    val channelNeeded = remember(draft) { desk.around.info("comments:${draft.video}") }.value?.optBoolean("needsChannel") == true
+    var outcome by remember(draft, primary, playing) { mutableStateOf(if (desk.actions.unsettled(change).isNotEmpty()) Outcome.UNSURE else null) }
+    var checking by remember(draft) { mutableStateOf(false) }
+    val uncertain = outcome == Outcome.UNSURE
+    val confirmed = outcome == Outcome.DONE
+    fun check() {
+        if (!same() || checking || pending) return
+        checking = true
+        scope.launch {
+            try {
+                val result = desk.actions.checkPost(change)
+                if (same()) outcome = result
+            } finally { checking = false }
+        }
+    }
+    LaunchedEffect(draft, primary, playing, pending) {
+        if (!pending && desk.actions.unsettled(change).isNotEmpty()) {
+            outcome = Outcome.UNSURE
+            check()
+        }
+    }
+    val website = outcome == Outcome.WEBSITE || channelNeeded || outcome == Outcome.CHANNEL
     var long by remember(it) { mutableStateOf(false) }
-    fun write(next: String) { if (!same()) return; long = next.length > DRAFT_MAX; if (!long) { it.write(next); discard = false } }
+    fun write(next: String) {
+        if (!same() || confirmed || desk.actions.pending(change.key)) return
+        long = next.length > DRAFT_MAX
+        if (!long) { it.write(next); discard = false }
+    }
     fun mine() = same() && desk.app.foreground && !desk.live.website
     // The copy goes out only once the text is safe here, and only if everything still is as it was at the press.
-    fun post() { scope.launch {
-        if (!mine() || !it.store() || !mine() || !desk.copy("Draft", it.text, "")) return@launch
+    fun copyAndOpen() { scope.launch {
+        if (!mine() || desk.actions.busy || !it.store() || !mine() || desk.actions.busy || !desk.copy("Draft", it.text, "")) return@launch
         desk.sheet = null
         desk.app.website(path, if (reply) "Reply" else "Comment")
     } }
@@ -241,21 +268,52 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     Column(Modifier.padding(horizontal = Gutter)) {
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         key(primary, playing) { Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
-            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && desk.provenHere, lines = 9, high = 88.dp) }
-        Label(if (failed) "This phone could not save the draft. You can close this and come back, but it is lost when the app closes." else if (it.unkept) "Saving…" else if (long) "The last change did not fit. A draft holds up to 10,000 characters." else "Kept on this phone. The button copies it and opens the original page, where you paste and post it.",
-            Modifier.padding(vertical = 8.dp), 13, if (failed || long) colors.error else muted)
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && !pending && !confirmed && desk.provenHere, lines = 9, high = 88.dp) }
+        val hint = when {
+            failed -> "This phone couldn’t save the draft. Try saving it before closing the app."
+            pending -> "Posting… Your draft stays here until YouTube confirms."
+            checking -> "Checking your earlier post…"
+            confirmed -> "YouTube confirmed the earlier post. Discard this saved copy before writing another."
+            uncertain -> "YouTube didn’t confirm the post. Check the discussion before posting again. Your draft is still here."
+            channelNeeded || outcome == Outcome.CHANNEL -> "YouTube needs you to set up your channel first. Your draft stays here."
+            website -> "The posting form isn’t available here. Copy your draft and finish on YouTube."
+            outcome == Outcome.FAILED -> "Couldn’t post. Your draft is saved."
+            it.unkept -> "Saving…"
+            long -> "The last change didn’t fit. A draft holds up to 10,000 characters."
+            else -> "Saved on this phone. Posting makes your words public."
+        }
+        Label(hint, Modifier.padding(vertical = 8.dp), 13, if (failed || long || uncertain || outcome == Outcome.FAILED) colors.error else muted)
+        if (uncertain && !pending && !discard) Action(if (checking) "Checking…" else "Check again", enabled = !checking, action = ::check)
         if (discard) {
             Label("Discard this draft?", Modifier.padding(bottom = 8.dp), color = colors.title, weight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Action("Keep") { discard = false }
-                Action("Discard", tone = Tone.DANGER) { if (mine()) scope.launch { if (!it.discard()) discard = false else if (desk.showing === asked) desk.sheet = null } }
+                Action("Discard", tone = Tone.DANGER) {
+                    if (mine() && !desk.actions.pending(change.key)) scope.launch {
+                        if (!it.discard()) discard = false else {
+                            if (confirmed) desk.actions.finishPost(change)
+                            if (desk.showing === asked) desk.sheet = null
+                        }
+                    }
+                }
             }
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }
-            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !desk.player.now.live && !it.going) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
-            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = text.isNotEmpty() || failed) { discard = true }
+            IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !pending && !confirmed && !desk.player.now.live && !it.going) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
+            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = !pending && (text.isNotEmpty() || failed || confirmed)) { discard = true }
             Spacer(Modifier.weight(1f))
-            Action("Copy and open YouTube", tone = Tone.MAIN, icon = Glyph.SEND, enabled = text.isNotBlank() && !it.going, action = ::post)
+            if (!uncertain && !confirmed && !website) {
+                Action(if (pending) "Posting…" else if (reply) "Reply" else "Post", tone = Tone.MAIN, icon = Glyph.SEND,
+                    enabled = text.isNotBlank() && !it.going && !desk.actions.busy) {
+                    if (mine()) desk.actions.post(draft, text) { result -> outcome = result }
+                }
+            }
+        }
+        if (!discard && !pending) {
+            if (uncertain || confirmed) Action("Check on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
+                if (mine()) desk.actions.visit(change)
+            } else if (website) Action("Copy and open YouTube", Modifier.fillMaxWidth(), Tone.MAIN,
+                icon = Glyph.COPY, enabled = text.isNotBlank() && !it.going && !desk.actions.busy, action = ::copyAndOpen)
         }
     }
 }

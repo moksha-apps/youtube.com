@@ -8,7 +8,7 @@ import { listen } from './network.ts';
 import { ownPreview, playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
 import { rowControls } from './rows.ts';
-import { begin, onScreen, watchControls, watched } from './watch.ts';
+import { begin, onScreen, posted, watchControls, watched } from './watch.ts';
 
 /** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
 const shared = {
@@ -34,7 +34,8 @@ function start(page: PageRuntime) {
   connect(page, onScreen);
   listen(answer => {
     if (!answer.owner || answer.owner !== ownerId()) return;
-    settle(answer);
+    const created = settle(answer);
+    if (created) posted(created, answer);
     if (answer.kind === 'suggest') return suggested(answer);
     took(answer);
     watched(answer);

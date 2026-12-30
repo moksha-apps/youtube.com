@@ -96,6 +96,16 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean,
   announce(key, current);
 }
 
+/** A creation result adds a row, without signalling completion of a request for the next page. */
+export function appendCreated(key: string, row: Row) {
+  const list = lists.get(key);
+  if (!list || list.known.has(row.key) || list.known.size >= LIST_MAX || list.cut || list.problem) return false;
+  list.known.add(row.key);
+  send(key, list, [row]);
+  announce(key, list);
+  return true;
+}
+
 export function reject(key: string, problem: 'failed' | 'limit' | 'changed' | 'account') {
   const current = lists.get(key);
   if (current) current.problem = problem;

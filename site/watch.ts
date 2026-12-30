@@ -1,15 +1,15 @@
 import type { Control } from '@moksha/page';
 import { GUEST, ownerId, signedOut } from './identity.ts';
 import type { Answer } from './network.ts';
-import { readPage, readShort, readWatch, type Row } from './normalize.ts';
+import { comment, readPage, readShort, readWatch, type Row } from './normalize.ts';
 import { current, isPlayer } from './player.ts';
-import { accept, holds, info, reject, replies } from './store.ts';
+import { accept, appendCreated, holds, info, reject, replies } from './store.ts';
 import { all, endsOf, even, find, markOf, only, shownAt, source, text, trim, type Json } from './values.ts';
 
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
 /** The comments of the open video in the website's own order, to find one of them on its page. */
-let threads: { video: string; rows: Row[] } = { video: '', rows: [] };
+let threads: { video: string; rows: Row[]; form?: string } = { video: '', rows: [] };
 
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
@@ -163,7 +163,7 @@ function added(id: string, action: Json, mark: string) {
   const head = items.map(item => item.commentsHeaderRenderer).find(Boolean);
   if (head) info(`comments:${id}`, trim({
     count: text(head.countText) || text(head.commentsCount), mine: find(head.createRenderer, 'authorThumbnail') ? true : undefined,
-    channel: !JSON.stringify(head.createRenderer ?? '').includes('channelCreationFormEndpoint'),
+    needsChannel: !!find(head.createRenderer, 'channelCreationFormEndpoint') || !!find(head.createRenderer, 'prepareAccountEndpoint'),
     sorts: (find(head.sortMenu, 'subMenuItems') ?? []).map((one: Json) => ({ title: text(one.title), on: one.selected === true })),
   }));
   const page = readPage({ onResponseReceivedActions: [{ appendContinuationItemsAction: { continuationItems: items } }] });
@@ -177,6 +177,7 @@ function added(id: string, action: Json, mark: string) {
     const fresh = !!first || threads.video !== id;
     if (head && !page.rows.length && !page.more && !/^0(?: |$)/.test(text(head.countText) || text(head.commentsCount))) return;
     if (fresh) threads = { video: id, rows: [] };
+    if (head) threads.form = find(head.createRenderer, 'createCommentEndpoint')?.createCommentParams;
     threads.rows.push(...page.rows.filter(row => row.kind === 'comment'));
     return accept(`comments:${id}`, page.rows, page.more, !fresh, endsOf(items));
   }
@@ -200,6 +201,22 @@ function added(id: string, action: Json, mark: string) {
   ends.forEach(end => own?.ends.add(end));
   if (!first) own?.used.add(mark);
   accept(`related:${id}`, page.rows, page.more, !first, ends);
+}
+
+export function commentsFor(video: string, parent: string, form?: string | null) {
+  if (threads.video !== video || current() !== video) return false;
+  return parent ? threads.rows.some(row => row.key === parent) : !!form && threads.form === form;
+}
+
+/** A creation receipt may contain the new row. Preserve the existing cursor and only append to the original discussion. */
+export function posted(target: string, answer: Answer) {
+  const [video, parent] = target.split('/');
+  if (!video || parent === undefined || current() !== video || threads.video !== video || !partOf(video)) return;
+  const created = find(answer.body.actions, parent ? 'createCommentReplyAction' : 'createCommentAction');
+  const row = comment(find(created, 'commentRenderer'));
+  if (!row || !row.data.by || !row.data.body?.text) return;
+  const key = parent ? `replies:${video}:${parent}` : `comments:${video}`;
+  if (appendCreated(key, row) && !parent) threads.rows.push(row);
 }
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
