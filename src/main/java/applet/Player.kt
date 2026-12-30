@@ -418,7 +418,7 @@ class Player(private val desk: Desk) {
         if (item == null || stage == Stage.SHORTS || stage == Stage.HIDDEN) return close()
         queue.removeAt(0)
         ends()
-        starting?.cancel(); sizing?.cancel()
+        starting?.cancel(); sizes++; pending = null
         hush()
         if (sleep == -1L) sleepIn(0)
         repeatVideo = false; clip = null; declined = ""; over = ""; resume = null; given = false; dressedFor = ""
@@ -1052,24 +1052,33 @@ class Player(private val desk: Desk) {
     }
     /** Turns the sound on that the person had turned off in YouTube's own player. */
     fun unmute() = change("unmute", what = "turn the sound on")
-    var selectedQuality by mutableStateOf("")
-        private set
+    /** The size that is asked for now, and the last one that the page took. Both are about the video [sizedFor] only. */
+    private var pending by mutableStateOf<String?>(null)
+    private var sized by mutableStateOf("")
+    private var sizedFor by mutableStateOf("")
+    val selectedQuality get() = if (sizedFor == id) pending ?: sized else ""
+    /** The sizes that were asked for so far, and the newest of them that the page took. */
+    private var sizes = 0
+    private var sizeTaken = 0
 
-    private var sizing: Job? = null
-
-    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. What the page does not confirm is not shown as chosen, and is said when the person [asked]. */
+    /** A size of the website, "" for its own choice, or a plan: "high" and "low" pick the size once this video tells which it has. What the page does not confirm is not shown as chosen, and is said when the person [asked]. An earlier choice can still be answered after a later one was asked for, so it is the newest one taken that stays. */
     fun quality(to: String, asked: Boolean = true) {
-        val had = selectedQuality
-        selectedQuality = to
-        sizing?.cancel()
         val video = id
-        sizing = desk.scope.launch {
+        if (sizedFor != video) { sizedFor = video; sized = "" }
+        val mine = ++sizes
+        pending = to
+        desk.scope.launch {
             val plan = to == "high" || to == "low"
-            if (plan) withTimeoutOrNull(6_000) { while (choices.id != video || choices.qualities.isEmpty()) delay(300) }
-            if (id != video) return@launch
+            if (plan) withTimeoutOrNull(6_000) { while (mine == sizes && (choices.id != video || choices.qualities.isEmpty())) delay(300) }
+            if (mine != sizes) return@launch
+            if (id != video) { pending = null; return@launch }
             val size = if (plan) planned(to, choices.qualities.filter { it.playable }.map { it.id }) else to
             val answer = desk.around.tell("quality", args("id" to video, "owner" to desk.me, "to" to size))
-            if (!took(video, answer, if (asked) "change the quality" else "") && id == video && selectedQuality == to) selectedQuality = had
+            val last = mine == sizes
+            val done = took(video, answer, if (asked && last) "change the quality" else "")
+            if (sizedFor != video) return@launch
+            if (done && mine > sizeTaken) { sizeTaken = mine; sized = to }
+            if (last) pending = null
         }
     }
 
