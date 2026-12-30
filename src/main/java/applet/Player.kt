@@ -215,8 +215,8 @@ class Player(private val desk: Desk) {
     private var fresh by mutableStateOf(false)
     /** The browser has confirmed the sound of what this press asked for. A picture that moves is not enough. */
     private var released by mutableStateOf(false)
-    /** Something came between since the sound of this press was first there. Then nothing follows by itself after this video. */
-    private var broken by mutableStateOf(false)
+    /** What came between since the sound of this press was first there. Then nothing follows by itself after this video. */
+    private var broken by mutableStateOf("")
     /** From the press until that. All of it has the time of the one press, whatever else happens on the way. */
     val preparing by derivedStateOf { runs && !released }
     /** The start that is a preview. It plays without sound, and nothing follows it. */
@@ -245,14 +245,14 @@ class Player(private val desk: Desk) {
     private fun named(video: String, vararg more: Pair<String, Any?>) =
         args("owner" to desk.me, "id" to video, "request" to request, "order" to order(), "until" to System.currentTimeMillis() + left, *more)
     /** [since] is the press this belongs to, when it is another try for the same one. */
-    private fun begins(since: Long = SystemClock.elapsedRealtime()) { desk.app.stays(); turn++; pressedAt = since; runs = true; fresh = true; released = false; broken = false; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
+    private fun begins(since: Long = SystemClock.elapsedRealtime()) { uncounts("another start"); desk.app.stays(); turn++; pressedAt = since; runs = true; fresh = true; released = false; broken = ""; sample = null; sure = null; landed = 0; start = null; rested = false; given = false; aloud(null); starting?.cancel(); counting?.cancel(); pausing?.cancel(); countdown = null; proposed = null }
     /** Nothing asks for the last start any more. What plays goes on, and what does not is left to the person. */
     private fun settled() { fresh = false; start = null; starting?.cancel() }
-    private fun ends() { turn++; listed = false; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
+    private fun ends(why: String = "stopped") { uncounts(why); turn++; listed = false; sample = null; sure = null; runs = false; fresh = false; start = null; aloud(null); counting?.cancel(); countdown = null; proposed = null }
     /** The page has ended the press, by a pause or because its time was up. Nothing but the person's next Play goes on. */
     private fun rests() {
         val waited = preparing && now.ad && now.id == id && left <= 1_000
-        ends()
+        ends("page rested")
         starting?.cancel(); pausing?.cancel()
         rested = true
         if (waited) problem = AD
@@ -322,7 +322,8 @@ class Player(private val desk: Desk) {
             delay(500)
             // What still loads says nothing for a while, and has a time of its own.
             if (attested != last || preparing) { last = attested; missed = 0; continue }
-            if (++missed >= HUSHED) { broken = true; aloud(null) }
+            // A video that is over has no sound to lose, and its page has little to say while the next one is counted down to.
+            if (++missed >= HUSHED) { if (countdown == null) broken = "page silent"; aloud(null) }
             if (missed < HUNG || away) continue
             return halt(FAR)
         }
@@ -452,20 +453,20 @@ class Player(private val desk: Desk) {
     fun advance(at: Int = 0, keep: Boolean = true, only: Video? = null) {
         val waiting = queue.getOrNull(at)
         val item = if (asleep || picture || !free) null else (waiting ?: next()).takeIf { only == null || it.same(only) }
-        if (item == null) { if (countdown != null) stay(); return }
+        if (item == null) { if (countdown != null) stay("nothing to start"); return }
         val from = id
         val left = countdown
         fun same() = if (waiting != null) queue.getOrNull(at) === waiting else queue.isEmpty() && next().same(item)
         // The time stands still while the person is asked.
-        if (asks && item.id != from) if (left != null) counting?.cancel() else if (now.id == from && now.state == "ended") stay()
+        if (asks && item.id != from) if (left != null) { uncounts("mobile data asked"); counting?.cancel() } else if (now.id == from && now.state == "ended") stay()
         val mine = turn
         fun holds() = turn == mine && id == from && !asleep && !picture && free && same()
         consent(item.id, ::holds, { refused ->
             // A no is about this whole video. Nothing asks again when it ends, and nothing follows by itself.
             if (refused && id == from) declined = from
-            if (id == from && turn == mine && (left != null || now.state == "ended")) stay()
+            if (id == from && turn == mine && (left != null || now.state == "ended")) stay("mobile data refused")
         }) {
-            if (!holds()) return@consent stay()
+            if (!holds()) return@consent stay("changed while asked")
             val current = seed?.takeIf { keep && it.id == id }
             if (current != null) {
                 previous.add(current)
@@ -558,7 +559,7 @@ class Player(private val desk: Desk) {
             snapshotFlow { picture }.collectLatest { small ->
                 if (!small) return@collectLatest
                 framed = id
-                counting?.cancel(); countdown = null
+                uncounts("small window"); counting?.cancel(); countdown = null
                 snapshotFlow { id == framed && permitted }.collect { if (!it) pause() }
             }
         }
@@ -819,7 +820,7 @@ class Player(private val desk: Desk) {
     /** Loads the page that plays once more, since it did not say whose it is. That is no Play, so the video waits for one. */
     fun reprove() {
         if (path.isEmpty() || !mountedState) return
-        ends()
+        ends("page loads again")
         starting?.cancel()
         val mine = turn
         reproving?.cancel()
@@ -903,7 +904,7 @@ class Player(private val desk: Desk) {
         doubt = next
     }
     /** Gives a start up, here and in the page, and says [why] if there is something to say. The person can try again. */
-    private fun halt(why: String = UNPROVEN) { ends(); if (why.isNotEmpty()) problem = why; hush() }
+    private fun halt(why: String = UNPROVEN) { ends(when (why) { FAR -> "page silent"; UNPROVEN -> "no proof"; else -> "given up" }); if (why.isNotEmpty()) problem = why; hush() }
 
     /** What the button does now. From the press until the first picture that is to cancel it. */
     val control by derivedStateOf { Control(when { preparing -> Act.CANCEL; now.id == id && now.playing || runs && now.busy -> Act.PAUSE; else -> Act.PLAY }, pressedAt, id) }
@@ -927,7 +928,7 @@ class Player(private val desk: Desk) {
     }
     fun pause() {
         if (stage == Stage.HIDDEN) return
-        ends()
+        ends("paused")
         if (starting?.isActive == true) { starting?.cancel(); if (id.isEmpty() || now.id != id || now.state == "opening" || now.state == "idle") problem = STOPPED }
         hush()
     }
@@ -937,7 +938,7 @@ class Player(private val desk: Desk) {
      */
     private fun hush(waits: Boolean = false) {
         aloud(null)
-        if (released) broken = true
+        if (released) broken = "hushed"
         released = false
         if (now.playing) now = now.copy(time = now.time(), state = "paused")
         pausing?.cancel()
@@ -1226,7 +1227,7 @@ class Player(private val desk: Desk) {
             // Another press than the one that plays is not what is open. It changes nothing.
             if (named.isNotEmpty()) return
             // The page forgot the press, as a page does that loaded again.
-            ends()
+            ends("page forgot the press")
         }
         unsure(it.optInt("loaded"), it.optString("unsure"))
         // A word that waited for long says nothing about this moment.
@@ -1337,7 +1338,11 @@ class Player(private val desk: Desk) {
         if (desk.sheet is Sheets.Mobile) return
         if (natural && counts) count() else ends()
     }
-    private val counts get() = !broken && ready && desk.following && onward() != null
+    /** Why nothing may follow by itself now, or null when it may. */
+    private fun blocked() = when { broken.isNotEmpty() -> broken; !ready -> "no proof"; !desk.following -> "account not confirmed"; onward() == null -> "nothing next"; else -> null }
+    private val counts get() = blocked() == null
+    /** The log gets the name of what ended a countdown, and nothing about any video. */
+    private fun uncounts(why: String) { if (countdown != null) Log.i("applet", "countdown over: $why") }
     /** The video whose countdown is on the screen with its whole Cancel, in the window that has the person's touches. The screen says so. */
     internal var faced by mutableStateOf<Video?>(null)
     /** Whether the person could cancel what is counted down to now. A sheet that was just asked for already covers it. */
@@ -1345,7 +1350,8 @@ class Player(private val desk: Desk) {
     /** Counts down to the next video. */
     private fun count() {
         counting?.cancel()
-        if (!counts || declined == id) return stay()
+        (blocked() ?: if (declined == id) "declined" else null)?.let { return stay(it) }
+        uncounts("next changed")
         val from = id
         val next = onward()
         proposed = next
@@ -1362,14 +1368,15 @@ class Player(private val desk: Desk) {
                     // What changed at the very end has not been told yet, so it is looked at once more.
                 } while (away || !cancels)
             }
-            if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay()
+            if (id != from || asleep || !runs || !released || !counts || desk.sheet is Sheets.Mobile) return@launch stay(blocked() ?: "not running any more")
             if (!onward().same(next)) return@launch count()
             watch.cancel()
+            uncounts("next starts")
             countdown = null
             advance(only = next)
         }
     }
-    fun stay() { ends(); over = id }
+    fun stay(why: String = "cancelled") { ends(why); over = id }
     /** Starts [video], the one that was shown, before the countdown is over. */
     fun hasten(video: Video) { if (next().same(video)) advance(only = video) else if (countdown != null) count() }
 
@@ -1425,7 +1432,7 @@ class Player(private val desk: Desk) {
         desk.scope.launch { snapshotFlow { proof }.collectLatest { held ->
             aloud(null)
             // Every proof has a name of its own, so another one also means that there was a moment without any.
-            if (released) broken = true
+            if (released) broken = "proof changed"
             if (held != null || !runs || !released) return@collectLatest
             val mine = turn
             delay(10_000)
@@ -1579,7 +1586,7 @@ class Player(private val desk: Desk) {
         parted()
         desk.scope.launch { dropped.snapTo(0f) }
         if (stage == Stage.HIDDEN) return
-        ends()
+        ends("closed")
         starting?.cancel(); sleeping?.cancel(); pausing?.cancel()
         sleep = 0; sleepFor = 0; full = false
         stage = Stage.HIDDEN
