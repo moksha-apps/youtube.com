@@ -71,7 +71,7 @@ private fun BoxScope.StopHere(desk: Desk, frame: Frame) {
         Stage.HIDDEN -> false
         Stage.MINI -> player.docked && frame.keyboard <= low
         // The large button in the middle of the picture, or the one beside an ad. The first is away while a finger moves the time.
-        Stage.WATCH -> player.spread && (beside != null || player.stops)
+        Stage.WATCH -> beside != null || player.near && player.stops
         Stage.SHORTS -> true
     }
     if (own) return
@@ -80,12 +80,13 @@ private fun BoxScope.StopHere(desk: Desk, frame: Frame) {
     LaunchedEffect(Unit) { seen.animateTo(1f, Motion.quick()) }
     val fade = Modifier.graphicsLayer { alpha = seen.value }
     val over = player.stage == Stage.WATCH || player.stage == Stage.SHORTS || player.stage == Stage.MINI && !player.docked
-    if (over && player.spread && !player.hushing) {
+    if (over && !player.hushing) {
+        val press = if (player.preparing) Act.CANCEL else Act.PAUSE
         val rest = Stand.place(player, frame)
         val edge = if (Stand.filling(player, frame)) Modifier.windowInsetsPadding(WindowInsets.displayCutout).padding(horizontal = 8.dp, vertical = 4.dp) else Modifier
         Box(Modifier.offset { IntOffset(rest.x.roundToInt(), rest.y.roundToInt()) }.width(px(rest.width)).then(edge)) {
-            Box(Modifier.align(Alignment.TopEnd).then(fade).size(48.dp).clickable(role = Role.Button) { player.stop() }.semantics { contentDescription = "Pause" }, Alignment.Center) {
-                Box(Modifier.size(36.dp).background(Shade, Corner), Alignment.Center) { Icon(Glyph.PAUSE, color = Night.ink, size = 20.dp) }
+            Box(Modifier.align(Alignment.TopEnd).then(fade).size(48.dp).clickable(role = Role.Button) { player.stop() }.semantics { contentDescription = press.said() }, Alignment.Center) {
+                Box(Modifier.size(36.dp).background(Shade, Corner), Alignment.Center) { PressMark(press, Night.ink, 20.dp) }
             }
         }
     } else if (over) StopChip(player, Modifier.align(Alignment.TopCenter).padding(top = px(frame.top) + 6.dp).then(fade))
@@ -250,9 +251,9 @@ private fun WatchControls(desk: Desk, frame: Frame) {
                 }
             }))
 
-        val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value * 3f).coerceIn(0f, 1f) }
-        // The buttons do not move with the picture, so on its way they are gone for the finger too.
-        Box(Modifier.fillMaxSize().inert(!player.spread)) {
+        val fade = Modifier.graphicsLayer { alpha = (1f - player.folded.value / NEAR).coerceIn(0f, 1f) }
+        // The buttons do not move with the picture, so on its way they go, for the finger and for the eye at the same moment.
+        Box(Modifier.fillMaxSize().inert(!player.near)) {
             if (!waits && !ad && !shown && player.countdown == null) {
                 // The button is there from the press on. What stops for a moment later only says so, and a touch brings the button.
                 if (player.preparing) Middle(player, Modifier.align(Alignment.Center).then(fade))

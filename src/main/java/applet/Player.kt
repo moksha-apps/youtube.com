@@ -102,6 +102,9 @@ private val DOUBTS = setOf("ad", "other", "unknown", "alike", "none")
  * The one video that is open. The website's own player plays it, in a page of its own, and this only says what to do.
  * It starts a video when the person chose one, when the queue they started moves on, or when they swipe to a Short.
  */
+/** How far from its open place the picture is when the buttons over it are gone. */
+internal const val NEAR = .2f
+
 @Stable
 class Player(private val desk: Desk) {
     private val live = desk.live
@@ -116,6 +119,8 @@ class Player(private val desk: Desk) {
     val dropped = Animatable(0f).apply { updateBounds(0f, 1f) }
     /** The video's page fills the window, so what belongs to it can be used. On its way there or back it is only a picture. */
     val spread by derivedStateOf { stage == Stage.WATCH && folded.value <= .05f }
+    /** The buttons over the picture can be seen, also for the first and last bit of its way. What can be seen can be pressed. */
+    val near by derivedStateOf { stage == Stage.WATCH && folded.value < NEAR }
     /** The small bar is in its place. */
     val docked by derivedStateOf { stage == Stage.MINI && folded.value >= .95f && dropped.value <= .05f }
     /** The page and the tabs behind the video cannot be used, also where they shine through. */
