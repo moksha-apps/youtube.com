@@ -12,15 +12,15 @@ Find a moment in a long video, preview it and share a link that starts there. Th
 
 ## Find a recording
 
-On your first visit, choose **Watch without an account** or **Sign in with Google**. Search for `field recording` and choose **Channels** to narrow the loaded results. Open a channel and use **Search channel** to look for a subject such as birdsong.
+On your first visit, choose **Watch without an account** or **Sign in with Google**. Search for `field recording` and choose **Channels** to request channel results. Open a channel and use **Search this channel** to look for a subject such as birdsong.
 
-While watching, open **Transcript** if the video offers one. Tap a line to jump to that point. Turn off **Follow playback** to read ahead. To line up another recording, open its menu and choose **Play next**. Open **Queue** under the player to change the order.
+While watching, open the description and choose **Show transcript** if the video offers one. Tap a line to jump to that point. Drag the transcript to read ahead. Tap **Follow** to resume. To line up another recording, open its menu and choose **Play next**. Tap **Your queue** under the player to change the order.
 
 ## Share a passage
 
-1. Open a recorded video at least two minutes long. Once the player shows its length, tap **Share** and enter `1:24` as the start time.
-2. Turn on **Name a passage**, give it a name and enter a length of 1 to 60 seconds. Try 30 seconds and tap **Preview here**. The preview uses the video clock to pause at `1:54`. An ad or a switch to another video cancels the preview.
-3. Reopen **Share** on the same video, choose **Last preview** and tap **Share passage**. Choose where to send it in the Android share sheet.
+1. Open a recorded video at least two minutes long. Once the player shows its length, tap **Share** and turn on **Name a passage**.
+2. Enter `1:24` as the start time, give the passage a name and enter a length of 1 to 60 seconds that fits before the video ends. Try 30 seconds and tap **Preview here**. The silent preview uses the video clock to pause at `1:54`. An ad or a switch to another video cancels the preview.
+3. Reopen **Share** on the same video, turn on **Name a passage**, choose **Last preview** and tap **Share passage**. Choose where to send it in the Android share sheet.
 
 The message includes the name, time range and a link to the original video. The link starts at `1:24` and playback continues past `1:54`. The applet keeps the last preview in memory for the current video.
 
@@ -28,7 +28,17 @@ Sharing a passage doesn't publish a public clip. To create one, sign in and choo
 
 ## Choose how to watch
 
-Open **You**, then **Settings**. Under **Appearance**, switch between the default Moksha theme, Classic Light and Classic Dark. Under **Time management**, set a break reminder or a daily Shorts limit. Turn off **Show Shorts** to hide the Shorts tab and shelves.
+Open **You**, then **Settings**. Under **Appearance**, switch between the default Moksha theme, Classic Light and Classic Dark. Under **Time management**, set a break reminder or a daily Shorts limit. Under **Playback**, turn off **Show Shorts** to hide the Shorts tab and shelves.
+
+Autoplay starts on. Turn it off in Playback to stop suggested videos playing automatically. Muted feed previews start off for new profiles. The browser must confirm that it can mute the page. If it cannot, the applet can refuse to open YouTube. Retry checks the page and account. Press Play again if playback paused or the previous start was interrupted.
+
+## Accounts and local data
+
+When **Who is watching?** appears, choose a profile or guest access. If the saved list is damaged, some accounts can stay closed and a choice may last for this session only. A normal switch can also fail to save without warning. Check which account opens after a restart.
+
+If the applet reports a failed account-list change, free space and use **Force stop** in Android settings before reopening. **Go back to the last saved settings** can lose the newest change. The applet can preserve up to three damaged copies per file. Removal can erase damaged copies of shared lists. **Finish removing** retries all eligible pending removals, including that shared cleanup. Older channel data and browser sign-ins can remain. Clearing app storage would remove every local profile and session.
+
+The applet saves encrypted drafts locally, including one post draft and separate video and Short details. Continuing to YouTube can copy text to the Android clipboard. Check the account in Studio or Google because those pages open separately. You finish posting, rating, subscribing and saving on the website. Searches and playback can still affect YouTube history. See the [product guide](SPEC.md) for recovery and privacy details.
 
 ## For developers
 
@@ -68,7 +78,7 @@ The Standalone app is written to `build/outputs/apk/standalone/developer/applet-
 
 - For an unexpected list, trace [browse](site/browse.ts) and [row parsing](site/rows.ts) before changing [the native screens](src/main/java/applet/).
 - For playback, follow [watch data](site/watch.ts) and [player controls](site/player.ts). Check both the first open and switching videos.
-- For account changes, check [identity](site/identity.ts) before accepting [saved items](site/saves.ts). Treat a pending website action as unresolved until [evidence](site/evidence.ts) confirms the outcome.
+- For account changes, follow [identity](site/identity.ts), the [native action list](src/main/java/applet/Actions.kt#L32) and the [website rules](site/commands.ts#L24). Both lists are empty. The applet can refresh metadata and save local settings and drafts. It sends no native account changes. A page visit alone supplies no [evidence](site/evidence.ts) of success.
 
 ### Contributing
 

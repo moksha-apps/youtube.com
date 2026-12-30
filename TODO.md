@@ -1,148 +1,464 @@
-# YouTube tasks
+# YouTube delivery and open work
 
-The numbered sections follow the [product specification](SPEC.md). Each describes what the source implements and where the viewer continues on another screen or website. Checkmarks apply only to the cases described. Open items beginning with "On Android" need a device. The [host checks](#host-checks) use synthetic data or inspect the Dev APK.
+The applet can play a video, search its transcript and share a timed link. Saving that video to Watch later still takes the viewer to YouTube. The [product guide](SPEC.md) describes the current experience.
 
-## 1. Accounts and private viewing
+The [screen inventory](#screen-inventory) covers 213 designs at code revision `1436312`. **34 are done, 81 partial, 67 blocked and 31 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
-On the first visit, Welcome shows an arch illustration above Google sign-in and guest viewing. The settings shortcut opens Moksha Settings before the first browser session. A saved choice, previous guest history or an existing account skips Welcome. The applet keeps separate profiles, supports local account ordering and removal, and offers an isolated Incognito profile. Google handles sign-in and security checks. **Switch channel** opens YouTube's You page. The viewer then opens the account menu.
+## Due in priority order
 
-- [ ] On Android, try both first choices on fresh profiles. Reopen each, upgrade a returning guest and check that a failed page offers retry, guest access and Settings.
-- [ ] On Android, add and reorder two test accounts, restart, switch to a brand channel and reconnect after expiry. Check that previous lists and drafts disappear. Check cancellation and confirmed local removal with disposable profiles.
-- [ ] On Android, enter Incognito, search and play, then leave or restart. Check the indicator, profile cleanup, restored searches and absence of private activity in account history.
-- [ ] Add per-account controls for link handling and alerts.
+### 1. Protect the selected account and unfinished work
 
-## 2. Home and recommendations
+- [ ] In [People.kt](src/main/java/applet/People.kt#L203), confirm ordinary picks on disk. Today a failed asynchronous save gives no warning. The next start can open the previous account, correctly named or with a placeholder until verified. Show the temporary choice as such and test a cold restart after a refused save.
+- [ ] In [App.kt](src/main/java/applet/App.kt#L784), show both problems if account settings are damaged and a pick after recovery did not stick. Today the settings message hides the unsaved pick warning. Check both after the chooser closes.
+- [x] ✅ Missing choices prompt for a viewer when returning to saved profiles. Conflicting rows stay closed. Healthy rows can open temporarily when the list is read-only. A refused checked list change preserves the trusted snapshot across windows in the same process. This protection does not cover ordinary picks.
+- [ ] Exercise [Stores.kt](src/main/java/applet/Stores.kt) and [App.kt](src/main/java/applet/App.kt#L281) with disposable data. Interrupt each restore and removal step. Reopen in another window, then a new process. Verify no cleanup follows a refused change, no damaged copy is overwritten at the three-copy limit and no unrelated profile disappears. Confirm the warning before deleting shared damaged copies. Older unrecorded channels remain a cleanup gap.
+- [ ] In [Drafts.kt](src/main/java/applet/Drafts.kt), [Comments.kt](src/main/java/applet/Comments.kt) and [Creating.kt](src/main/java/applet/Creating.kt), check keyboard composition, proof loss, a full disk, immediate reopen, rotation and process death. Require the latest confirmed text after restart. Keep unreadable drafts intact until explicit discard. A failed save can survive another window in memory only.
 
-Home draws video details, channel links, Shorts shelves, live and upcoming items, posts and poll choices. YouTube supplies the topic chips. An eligible centered card can show an animated thumbnail after one second. The menu offers queue actions, sharing and site-supplied actions. Undo cancels pending "Not interested" feedback before sending. Poll voting, discussion and video reporting open YouTube. Signed-in feeds leave space below the last row for Create. On a main feed, Create moves to the top bar while the mini player is open.
+### 2. Verify playback and input under interruption
 
-- [ ] On Android, try pull to refresh, topic, live and recent chips when offered, separate channel and video taps, the mini player and Back. Check that the last row menu clears Create and that Create stays reachable with the mini player open. Check empty guest Home and retry.
-- [ ] On Android 9 or later, check preview start and stop on scroll, menu, playback, tab and foreground changes. Try missing thumbnails, Incognito, metered Wi-Fi, Data saver and Reduce motion.
-- [ ] On Android, open a shelf poll and check one discussion link, image options and return. Check that Incognito hides the link.
-- [ ] On Android, use test data to check Watch later, Undo within five seconds, leaving before dispatch, confirmation for channel feedback and recovery from a refused change.
-- [ ] Provide a way to reverse sent recommendation changes where YouTube offers one.
+- [ ] Check [Player.kt](src/main/java/applet/Player.kt), [Audio.kt](src/main/java/applet/Audio.kt) and [site/player.ts](site/player.ts) against delayed reports, a silent page, unsupported mute, ambiguous media, ads, pause before start, loss of focus and a replacement video. Require no late sound, a usable stop action until silence and a fresh Play after ambiguous interruption. Check the small window and return from chat or an external page separately.
+- [ ] At natural end check the named next item, late Cancel, covered controls, a changed suggestion, missing proof and a stale report. Require five usable countdown seconds, no advance after cancellation and no stalled automatic run. Check an explicitly empty final playlist batch separately from a missing answer.
+- [x] ✅ [Shell.kt](src/main/java/applet/Shell.kt#L106) immediately shows the selected tab on rapid reversal. Back within a tab can still rewind.
+- [ ] After returning to a tab, more rows load only on scroll. In [Feed.kt](src/main/java/applet/Feed.kt) and [Desk.kt](src/main/java/applet/Desk.kt#L525), resume paging when the end is visible, even on a short list. Keep the restored position and reject replies for another page. Hidden pages must stay idle.
+- [ ] Repeat the long run of presses through the complete shell and the unavailable-page sample. Neither ran again on the final code. Check long presses, queued Back, immediate reopen, exit animations and touches behind real dialogs in [Touch.kt](src/main/java/applet/Touch.kt) and [Overlays.kt](src/main/java/applet/Overlays.kt). A frame callback alone cannot prove a window was drawn.
+- [ ] Repeat rapid returns with distinct deeper pages. Two of twelve directed tab pairs with deeper pages could not be distinguished in the host run. Verify the visible page, selected tab and touch destination together with normal and reduced motion.
 
-## 3. Subscriptions
+### 3. Close gaps in reading and layout
 
-The feed starts in YouTube order. The channel strip includes named creators with a channel path in loaded rows and shelves. Last 24 hours uses explicit publication times or estimates from recognized age labels in the page language. A previous calendar date alone cannot establish whether an upload falls inside the window. Filters include Last 24 hours, Videos, Shorts, Live, Posts and Continue watching. Choose **All your channels** for a searchable list. Open a channel for subscription controls and YouTube alert options.
+- [ ] Match suggestion replies, topic changes and filters to the current query, channel, video and request in [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/Sift.kt) and [site/browse.ts](site/browse.ts). Check deletion, retyping, reordered replies and a refused filter. Show no stale selection or false empty list.
+- [ ] In [Filters.kt](src/main/java/applet/Filters.kt), verify localized counts and dates, the rolling 24-hour boundary and channels seen only in shelves. Keep partial activity counts explicit. Offer date-added and relevance orders only with reliable fields.
+- [ ] Check text at 200% on a 360 dp screen, including picture labels, the mini player, Shorts description and confirmation buttons. Require readable actions and reachable focus with TalkBack, keyboard and touch. Check rotation with a flat phone and delayed sensor updates.
+- [ ] Check simultaneous quality requests, refusal, speed restoration on release, caption translation, audio labels and live seek limits. Compare the requested choice with the actual picture, sound and text. See [PlayerSheets.kt](src/main/java/applet/PlayerSheets.kt) and [Controls.kt](src/main/java/applet/Controls.kt).
 
-- [ ] On Android, sign in and check channel filtering, paging, empty results and the complete channel list. Verify newest-first ordering and the unsubscribe confirmation.
-- [ ] On Android, compare the filter against live localized labels. Leave it open across the cutoff and resume after backgrounding. Select a creator found only inside a shelf and check paging and reset.
-- [ ] Add per-channel alert controls to the subscription list when supported.
+### 4. Repeat device checks at the edges of each flow
 
-## 4. Watching
+- [ ] In [Cards.kt](src/main/java/applet/Cards.kt), try a missing animation, scrolling, metered Wi-Fi, Data saver, Incognito, reduced motion and a foreground change. Check the one-second delay and that previews stop without starting player audio.
+- [ ] In [Share.kt](src/main/java/applet/Share.kt), preview at different speeds. Interrupt with buffering, a seek, an ad and a video change. Restore Last preview over edits, check the replacement question and follow the shared start link past the named end.
+- [ ] In [Broadcasts.kt](src/main/java/applet/Broadcasts.kt), compare an overdue start with a completed stream and a playable replay. Disconnect and change videos during refresh. Reject stale status without disturbing media.
+- [ ] Check verified badges against pins, creator hearts and membership labels in [Comments.kt](src/main/java/applet/Comments.kt). In [Shorts.kt](src/main/java/applet/Shorts.kt), use previous and next accessibility actions through an ad. Require the details, sound and discussion to follow the current item.
+- [ ] Search for `recent-header` and whitespace variants. Reopen Search, remove one query, cancel clearing and then confirm. Check that only the local list changes.
+- [ ] Compare local viewing totals across pauses, ads, midnight and backgrounding. Verify saved reminders after restart and require a press to resume after a break. See [Desk.kt](src/main/java/applet/Desk.kt) and [Settings.kt](src/main/java/applet/Settings.kt).
+- [ ] Check what YouTube offers for Restricted Mode, subscription and playlist privacy, ad preferences, paid chat celebrations, live rankings, email and device alerts. Verify each destination before adding a shortcut. The applet has no native switches for these.
 
-The player supports drag to minimize, full screen, seeking, previous and next, a configurable double tap and hold speed. Playback settings include quality, speed, captions, audio tracks when available, loop, sleep timer and control timeout. The watch page offers ratings, subscription, Share, Queue and Save. It shows description text, views, dates, chapters and transcript cues when supplied. Suggestions can show only the current channel.
+## Decisions and external dependencies
 
-- [ ] On Android, check rotation, manual full screen, scrubbing, drag, mini player, Back, control timeout and picture in picture. Match jump feedback to the selected interval and restore the prior speed on release.
-- [ ] On Android, check rating and subscription changes on fixtures. Check quality on Wi-Fi and mobile data, Data saver, speed, captions, size, contrast, audio track changes, loop and timer expiry across videos.
-- [ ] On Android, follow a transcript, turn following off, seek by cue or chapter, retry an unavailable transcript and follow description links and hashtags. Check the return position and both suggestion filters.
-- [ ] Fill in missing exact counts, music credits and additional relevance filters when the page supplies them.
-- [ ] Add available stable volume, voice boost and annotation controls. Check background eligibility separately from picture in picture.
-- [ ] Add eligible download and report controls beside the player. Video menus currently open YouTube for reporting.
+- [x] ✅ The developer chose **Autoplay on by default**. Keep the viewer's switch and the countdown safeguards. Feed previews have a separate default.
+- [ ] The developer still needs to say whether any account has Premium, whether to build an app language picker and what may remain visible during a sign-in re-check. Private content disappears immediately today. A Premium offer proves no entitlement.
+- Posting features and new channels wait by developer choice. Existing text drafts do not grant permission to publish or create a channel.
+- **Website writes stay on YouTube.** Both [Actions.kt](src/main/java/applet/Actions.kt#L32) and [site/commands.ts](site/commands.ts#L24) allow no account changes. Review one action at a time. First observe the exact markup in the relevant layout and browser context. Record how it identifies the verified owner, target, current state, requested direction and fresh result without retaining private content. Require refusal and ambiguous-result handling before enabling that action. Never replay an uncertain write.
+- Keep sign-in, security, membership, billing, moderation, reports, creator tools and account administration on their providers' pages. [Destinations.kt](src/main/java/applet/Destinations.kt) supplies entry points. Confirm the final destination and fallback when a form is missing. Opening a page proves no change.
+- Cast needs a receiver library and permissions. Offline playback needs provider support and a storage path. A picked file handle alone supplies no video timeline or transfer to Studio. The SDK controls browser menus and Android handles speech. A signed-in channel is needed to verify owner-only rows, alerts and creation. These blockers do not justify substitute success screens.
 
-## 5. Saving and distribution
+## Device evidence
 
-The **Save** sheet shows playlist membership. Creating a playlist opens YouTube. The applet shares videos, channels, eligible playlists and single-source sounds. On a recorded video with known duration, Share accepts a fixed start and an optional named passage of 1 to 60 seconds. The sheet shows a name counter, the selected range and the available length. The player pauses when its media clock reaches the selected end. An ad or player change cancels the preview. The applet retains the last preview in memory for that video.
+No phone run covers `1436312`. Removing an account and Finish removing were never exercised on a phone. The refused-removal sample used host data. The two-window sample refused a different change to the same list.
 
-**Share passage** sends the name, range and a start link to Android. Playback through the link continues beyond the selected end. The viewer chooses the recipient. Publishing a public clip requires re-entering details on YouTube where available.
+| Earlier build | What the phone showed |
+| --- | --- |
+| `68013e2` | Deliberate public playback, pause, resume and Back to the mini player worked. |
+| `974a720` | Live suggestions appeared. Speed changes and captions on and off worked. Automatic next stalled and landscape could persist on a flat phone. |
+| `7115582` | First display after installation took 2,534 ms. Two searches, audible playback after a press, full screen by button, return to portrait and the mini player worked. Android Home and return were silent. The run avoided removal and rapid reversal. It did not cover automatic next, Shorts, captions or the offline list. |
 
-- [ ] On Android, save to multiple test playlists, inspect fixed entries and open playlist creation. Verify recovery from rejected or interrupted saves without a duplicate change.
-- [ ] On Android, share from the beginning, current time and typed time. Try an unknown duration, a live stream, a missing chooser and a change of video with Share open.
-- [ ] On Android, preview at different speeds, interrupt with buffering, an ad or a seek, then reload Last preview. Check the outgoing message and continued playback. Check the manual Clip entry separately.
-- [ ] On Android, check channel, playlist, comment and sound links. Check private playlists, ambiguous sound sources and report destinations for each target.
-- [ ] Add supported non-video report routes for posts and channels. Keep publication and private recipient selection explicit.
+## Flow checklist
 
-## 6. Playback order and TV
+Each number identifies one design journey. The checks below describe where to stop or what to verify on a device. The screen tables give the code locations and individual gaps.
 
-The queue shows the current video, remaining time and upcoming entries. It supports drag handles, move buttons, removal, shuffle, repeat and confirmed clearing. The five-second transition offers Stay here and Play now. A nonempty queue can advance with autoplay off.
+| Flow | Finish line or boundary |
+| --- | --- |
+| 1.1 Sign in | Return from Google to the verified channel or cancel safely. Channel choice stays on YouTube. |
+| 1.2 Guest | Browse, reopen as guest and see prompts at private destinations. |
+| 1.3 Switch | Hide the previous lists and drafts immediately. Reopen the saved choice after restart. |
+| 1.4 Add | Resume an unfinished sign-in without replacing a working profile. |
+| 1.5 Manage | Persist reorder by handle or move action. Link routing and cross-account alerts remain missing. |
+| 1.6 Remove | Verify cancellation, interrupted cleanup and explicit completion with disposable profiles. |
+| 1.7 Incognito | Check the indicator, local recent searches and return after exit or restart. Do not assume browser erasure. |
+| 1.8 Expiry | Hide private rows, reconnect and reject a different channel until chosen. |
+| 2.1 Browse | Test separate video and channel taps, shelf navigation and muted preview eligibility. |
+| 2.2 Refresh | Pull down, accept new rows and recover from an offline refresh without mixing pages. |
+| 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
+| 2.4 Queue | Add, inspect and play the intended occurrence. |
+| 2.5 Watch later | Reach the right video without a false saved notice. |
+| 2.6 Feedback | Keep Not interested disabled without a unique target. No local Undo. |
+| 2.7 Hide channel | Keep recommendation changes disabled without a unique feed row. |
+| 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
+| 3.1 Channel | Select a creator, page through matching uploads and reset. |
+| 3.2 Filter | Check Shorts, live, posts, progress and recent uploads across the time boundary. |
+| 3.3 Manage subscriptions | Compare loaded activity with coverage. Change alerts and unsubscribe on YouTube. |
+| 4.1 Control | Check scrub, double tap, hold, release, rotation, drag and Back. |
+| 4.2 Subscribe | Verify the channel destination and fresh state after return. |
+| 4.3 Chapters | Open details and seek to the selected chapter. |
+| 4.4 Transcript | Search, scroll away, resume following, copy and retry missing cues. |
+| 4.5 Links | Visit a tag or outside page and return to the same context without stray sound. |
+| 4.6 Quality | Compare request, refusal and actual resolution on both network types. |
+| 4.7 Speed | Confirm presets, temporary acceleration and restoration. |
+| 4.8 Captions | Verify language, translation, styling and reset on real subtitles. |
+| 4.9 Audio | Check a multilingual video and confirm the heard track. |
+| 4.10 Timer | Check cancellation, expiry and continuation after a video change. |
+| 5.1 Save | Choose playlists on YouTube. No native multi-select. |
+| 5.2 New list | Reach YouTube playlists. Creation stays there. |
+| 5.3 Share | Check video, channel, eligible list and sound links, QR and embed output where offered. |
+| 5.4 Clip | Verify a silent bounded preview and an unbounded shared link. Publish clips only on YouTube. |
+| 5.5 Download | Check the availability link. No local file or progress. |
+| 5.6 Report | Confirm the destination without claiming receipt. |
+| 6.1 Queue | Move duplicates, repeat, remove and clear without stopping the current video. |
+| 6.2 Autoplay | Exercise Play now, Cancel and natural advance with the same named target. |
+| 6.3 Playlist | Check Play all, Shuffle, unavailable rows and the final item with Autoplay off. |
+| 6.4 TV | Blocked until device discovery, connection and disconnect are supported. |
+| 7.1 Live | Check live edge and guest chat. Write only on the site. |
+| 7.2 Chat view | Verify mode, timestamps, scrolling away and Jump to latest. |
+| 7.3 Super Chat | Leave rules and payment on YouTube. |
+| 7.4 Premiere | Check schedule refresh and calendar handoff. No YouTube reminder. |
+| 8.1 Read | Compare supplied sorts, empty, closed and paged threads. |
+| 8.2 Comment | Recover local text after Back. Posting stays on the site. |
+| 8.3 Reply | Reopen the correct parent draft and reject late replies. |
+| 8.4 Comment menu | Check copy, channel and eligible links. Reactions and reports go to YouTube. |
+| 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
+| 9.1 Watch | Swipe both ways, pause and hold. Ratings go to YouTube. |
+| 9.2 Details | Read the settled description and return to the same Short. |
+| 9.3 Skip | Swipe without sending feedback. Open YouTube for negative feedback. |
+| 9.4 Sound | Follow an unambiguous sound and check related items. Reuse is external. |
+| 9.5 Remix | Explain recording limits and open the original Short. |
+| 9.6 Limit | Verify stopping, an override for today and next-day reset. |
+| 10.1 Channel | Check tabs, About, links, sharing and an empty channel. |
+| 10.2 Bell | Open channel settings on YouTube. No inferred alert level. |
+| 10.3 Unsubscribe | Let YouTube confirm the change before showing a new state. |
+| 10.4 Channel search | Keep the scope through submission, results and Back. |
+| 10.5 Hide user | Leave moderation to the channel owner on YouTube. |
+| 10.6 Post | Check protected content on proof loss. Open the post to participate. |
+| 10.7 Join | Check the original channel route. Membership stays external. |
+| 11.1 Search | Type, erase, reuse, submit and return with the keyboard closed. |
+| 11.2 Filters | Apply, reset and check no results against the latest query. |
+| 11.3 Voice | Check recognized text, cancellation, missing speech service and settings. |
+| 11.4 Recent | Remove one or clear all locally without claiming a site deletion. |
+| 11.5 Hashtag | Check real images, result tabs and return position. |
+| 11.6 History | Find a loaded visit. Keep ambiguous row removal unavailable. |
+| 11.7 Clear history | Open site history controls. Local search clearing is separate. |
+| 11.8 Pause history | Leave the switch and confirmation on YouTube. |
+| 12.1 Own channel | Handle a missing channel. Creation waits and editing opens Studio. |
+| 12.2 Find playlists | Check available sorts and site order when dates are absent. |
+| 12.3 Order videos | Arrange a temporary selection without changing the saved playlist. |
+| 12.4 Manage playlist | Check sharing restrictions and site edit or delete routes. |
+| 12.5 Collaborate | Open the owner page. No local invitation. |
+| 12.6 Watch later | Play, shuffle and compare the progress count with the complete loaded list. |
+| 12.7 Downloads | Check site availability without promising offline playback. |
+| 12.8 Delete downloads | Blocked without an offline library. |
+| 13.1 Upload | Save details and copy text. Pick and upload the file in Studio. |
+| 13.2 Schedule | Validate the future date locally. Re-enter visibility and scheduling details in Studio. |
+| 13.3 Leave draft | Check Keep and Discard, then reopen from Create or Your videos. |
+| 13.4 Post | Recover one text, poll or quiz draft. Publishing waits. |
+| 13.5 Create Short | Recover caption and choices. Recording and upload remain external. |
+| 13.6 Broadcast | Open Studio for eligibility, setup, streaming and stop. |
+| 14.1 Statistics | Verify the Studio account and analytics destination. |
+| 14.2 Edit | Check the Studio inventory route and account before editing there. |
+| 14.3 Delete | Leave selection, confirmation and outcome in Studio. |
+| 15.1 Notifications | Check rows and destinations. No native hiding or muting. |
+| 15.2 Permission | Blocked without applet push support. |
+| 15.3 Daily limit | Save a duration and verify it on return. |
+| 15.4 Break | Check pause, reminder dismissal and subsequent playback. |
+| 15.5 Connections | Open account sharing. Unlink only on the provider page. |
+| 15.6 Language | Verify the site route for language and location. App translation awaits a decision. |
+| 15.7 Help | Check help and the fallback route to feedback. No local submission. |
 
-- [ ] On Android, check duplicate entries, previous and next, shuffle, repeat, removal, cancelled drags, accessible move buttons and both outcomes of Clear.
-- [ ] On Android, cancel or accept the countdown with autoplay on and off, including a manual queue. Open the same video in two playlists and check which list continues.
-- [ ] Add TV discovery, selection, active destination, remote controls and disconnection.
+## Screen inventory
 
-## 7. Live and scheduled viewing
+**Done** means the applet implements the principal screen behaviour. **Partial** identifies missing controls, differences or unresolved checks. **Blocked** means a required capability, site field or account state is absent even if a related link exists. **Handoff** means the applet takes the viewer to the provider to finish. The two About screens have separate identifiers.
 
-Live playback has a Go to live control. The chat panel embeds YouTube chat for the current stream. An upcoming video with a start time can show a countdown and open a local calendar editor. The viewer saves the event and chooses reminders there. A missed start stays separate from a confirmed end. **Refresh status** checks the same video's metadata without restarting playback. An elapsed broadcast end time can confirm that the stream ended.
+### Start and accounts
 
-- [ ] On Android, seek behind live, return to the live edge, open chat, change streams and check closure. Verify which chat modes and composition controls YouTube offers.
-- [ ] On Android, check local time, countdown expiry, missing calendar, cancellation and hidden calendar actions in Incognito. Verify YouTube alerts independently.
-- [ ] On Android, compare a delayed start with a completed stream. Refresh the status, interrupt the connection and change videos. Check that ads and playback continue undisturbed and that a replay can still play.
-- [ ] Complete site-supported chat participation, paid chat handoff and YouTube live or premiere reminders. Keep paid steps on YouTube.
+See [Welcome.kt](src/main/java/applet/Welcome.kt), [Cover.kt](src/main/java/applet/Cover.kt), [App.kt](src/main/java/applet/App.kt), [Accounts.kt](src/main/java/applet/Accounts.kt), [People.kt](src/main/java/applet/People.kt), [Stores.kt](src/main/java/applet/Stores.kt), [Proof.kt](src/main/java/applet/Proof.kt).
 
-## 8. Comments and replies
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Welcome `Main` | ✅ Done | Choose Google or guest, or open settings. |
+| Google sign-in page `Websignin` | Partial | Google handles entry. Check the SDK toolbar, cancellation and return. |
+| Choose a channel `Pickchannel` | Blocked | YouTube chooses the channel. No verified list of alternatives reaches the applet. |
+| Signed-out home `Signedout` | Partial | Browse as a guest and sign in from Home. Cast is absent. |
+| Session ended `Expired` | Partial | Return to guest viewing and reconnect from the banner. No Cast. |
+| First load `Firstload` | Partial | Placeholders precede topics. Show real chips when rows arrive. Cast is absent. |
+| Account switcher `Accounts` | Partial | Only the open profile supplies activity. Other accounts have no unread counts. |
+| Manage accounts `Manageacc` | Partial | Reorder by dragging or move actions. No defaults for incoming links. |
+| Account options `Accopts` | Partial | Choose the profile and open its options. No alerts across closed accounts. |
+| Remove account `Accremove` | Partial | Confirm local removal. Check browser cleanup separately and warn about untracked channels. |
+| Incognito on `Incog` | ✅ Done | A separate session shows the private viewing indicator. |
+| Turn off incognito `Incogoff` | Partial | Leaving restores the regular profile. Browser data can remain. |
 
-Comments and replies open alongside playback. The applet shows available sort choices, pins, verified author badges, channel owner highlights and creator hearts. Reply lists use video and parent IDs. Encrypted drafts belong to a profile, video and optional parent. After **Copy draft and open YouTube**, the viewer pastes, reviews and submits the text on the site. Highlighted links lead to YouTube for ratings, reports and author actions.
+### Home and subscriptions
 
-- [ ] On Android, compare closed, empty and unavailable discussions. Check top, newest and video-time sorts where offered, the website fallback, nested replies and late results after changing videos.
-- [ ] On Android, edit, dismiss and recover drafts after restart, change profiles and confirm discard. Check that YouTube opens the intended thread and the draft survives an interrupted post.
-- [ ] On Android, share a reply, open Comment history, and check rating, reporting, edit and delete availability on a disposable thread. Check that moderation alone never marks a comment as yours.
-- [ ] On Android, compare comments and replies by verified authors with those by an unverified channel owner. Check which badges YouTube supplies and how TalkBack announces them. Try long author names and large type.
-- [ ] Add native submission only with reliable confirmation and recovery after an uncertain result.
+See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Cards.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Filters.kt](src/main/java/applet/Filters.kt), [Heads.kt](src/main/java/applet/Heads.kt), [Posts.kt](src/main/java/applet/Posts.kt), [Feeds.kt](src/main/java/applet/Feeds.kt).
 
-## 9. Shorts
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Home `Home` | Partial | Browse cards or pull to refresh. No Cast. |
+| Topic chosen `Hometopic` | Partial | Select a supplied topic and inspect the refreshed rows. No Cast. |
+| Shorts and live in the feed `Homeshelf` | Partial | Open a Short or live card from a shelf. No Cast. |
+| Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. No Cast. |
+| Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. No Cast. |
+| Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. Cast is absent. |
+| Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
+| Added to queue `Queued` | Partial | The local queue notice lacks Cast on the surrounding page. |
+| Saved to Watch later `Wlsaved` | Handoff | Open the video for Watch later. A visit confirms no save. |
+| Not interested `Notint` | Blocked | No verified row for Not interested. |
+| Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
+| Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |
+| Post menu `Postmenu` | Handoff | Open the post. YouTube may omit feedback. |
+| Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. No Cast. |
+| Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. No Cast. |
+| No subscriptions `Subsempty` | Partial | Check the empty message after loading finishes. No Cast. |
+| One channel `Subsone` | Partial | Filter by channel here. Change alerts on YouTube. |
+| All subscriptions `Allsubs` | Partial | The list lacks a reliable bell level for each channel. |
+| Sort `Subsort` | Partial | New activity covers loaded uploads. YouTube supplies no relevance rank here. |
+| Offline `Offline` | Partial | Retry is available. No offline library or Cast. |
+| Could not load `Loaderr` | Partial | Retry the list or open the original page where offered. No Cast. |
+| Watch history off `Histoff` | Partial | Search or open history settings. No Cast. |
 
-Shorts supports swiping, tap to pause, hold speed, reactions, comments, subscription, saving and sharing. Its menu includes description, speed, available captions and sound actions. Sound reuse, remix and reporting depend on YouTube.
+### Watching and links
 
-- [ ] On Android, check swipes, previous and next accessibility actions, pause, hold and ad transitions. Verify the description, actions, sound and replies follow the current Short.
-- [ ] On Android, open the sound page, inspect reuse and remix availability and return. Check the daily limit on re-entry, after restart and the next day.
-- [ ] Add supported recommendation feedback and explicit full-screen controls for Shorts. Check how to handle unavailable remix or report options.
+See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/java/applet/Controls.kt), [Player.kt](src/main/java/applet/Player.kt), [Description.kt](src/main/java/applet/Description.kt), [PlayerSheets.kt](src/main/java/applet/PlayerSheets.kt), [CaptionStyle.kt](src/main/java/applet/CaptionStyle.kt).
 
-## 10. Channels
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Video page `Watch` | Handoff | Watch here. Rate, subscribe and save on YouTube. No download. |
+| Subscribed `Subscribed` | Handoff | Open the channel. Wait for fresh subscription evidence on return. |
+| Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download or Cast. |
+| Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
+| Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download or Cast. |
+| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. No Cast. |
+| Full screen, landscape `Full` | Partial | Expand by gesture or button and return to portrait. No Cast. |
+| Description `Desc` | Partial | Check exact counts and dates. Music credits need a confirmed field. |
+| Description, links and products `Descmore` | Partial | Follow supplied links. Production disclosures need a verified source. |
+| Chapters `Chapters` | ✅ Done | Tap to seek and close the chapter list. |
+| Transcript `Transcript` | ✅ Done | Search, follow, copy or seek by cue. |
+| Link with the video `Desclink` | Partial | Check return to the same video through the SDK browser. |
+| Page won't open `Desclinkfail` | Partial | The SDK owns navigation errors after opening. Check a refused launch too. |
+| Playing while you read `Desclinkmin` | Blocked | The SDK overlay cannot become an applet-controlled floating reader. |
+| Page options `Desclinkmenu` | Blocked | Browser page actions belong to the SDK. |
+| Player settings `Pset` | Partial | No verified stable volume, voice boost or annotation controls. |
+| Quality `Quality` | ✅ Done | Request a listed quality and compare the reported picture with the request. |
+| Playback speed `Speed` | ✅ Done | Choose speed. A refused request should leave the saved choice alone. |
+| Captions `Captions` | ✅ Done | Choose a track or search translations. Wait for the player to confirm. |
+| Caption style `Capstyle` | ✅ Done | Preview and reset size, colour, background, font and edge. |
+| Audio track `Audiotrack` | ✅ Done | Choose a supplied track. Extra labels depend on YouTube. |
+| Sleep timer `Sleep` | ✅ Done | Set or cancel a playback timer. |
 
-When the channel header scrolls out of view, the top bar shows a compact identity. Tap it to return to the header. A missing channel page offers **Try again** and **Search YouTube**. YouTube supplies the available tabs. The applet offers channel search, share and subscription controls. **Channel options** opens YouTube for alerts and membership. Post links open the discussion there.
+### Saving, sharing and reporting
 
-- [ ] On Android, check the header and tabs for Home, videos, Shorts, live, podcasts, playlists and posts. Search within one channel and return to the same tab.
-- [ ] On Android, check unsubscribe confirmation, alert and membership entry points and post discussion. Verify the selected channel after returning.
-- [x] ✅ On Samsung at `3d866e9`, a guest opened a channel from search results. Scrolling past the header showed the channel title and handle in the top bar. Tapping them restored the full header.
-- [ ] On Android, repeat the header check with large text and Reduce motion. Compare an empty tab, a missing page and a connection failure. Check retry, search and Back.
-- [ ] Provide a supported way to hide a channel from comments.
+See [Actions.kt](src/main/java/applet/Actions.kt), [Share.kt](src/main/java/applet/Share.kt), [Qr.kt](src/main/java/applet/Qr.kt), [Menus.kt](src/main/java/applet/Menus.kt).
 
-## 11. Search and history
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Save to playlist `Save` | Handoff | Open the video to select playlists. No verified video and playlist control. |
+| New playlist `Plnew` | Blocked | Creation needs a verified signed-in form and result on YouTube. |
+| Share `Share` | Partial | Copy, show a QR code or open Android sharing. Clip creation stays external. |
+| Clip `Clip` | Partial | A named passage shares a start link and written end time. No public clip. |
+| Download quality `Dlq` | Blocked | No supported download quality selection. |
+| Downloading `Dling` | Blocked | No offline media transfer or progress. |
+| Download needs Premium `Dlno` | Blocked | No verified download entitlement. A Premium link is inconclusive. |
+| Report video `Report` | Blocked | Open the video for YouTube's report form. |
+| Report details `Report2` | Blocked | Reasons and supporting details stay on the site. |
+| Report sent `Reported` | Blocked | No receipt reaches the applet. |
 
-Search accepts typing, suggestions, speech results, hashtags and channel queries. Outside Incognito the applet keeps up to 20 distinct recent searches per profile. It trims phrases, replaces line breaks with spaces and gives the heading and rows separate keys. Search filters and sorting operate on loaded rows. YouTube supplies extra filter links when available. Watch history has its own list and a link to YouTube for pause, resume and clear.
+### Queue, broadcasts and player states
 
-- [x] ✅ On a Samsung phone at `2e350d1`, guest search for `head` showed live suggestions and result filter labels. After Back and clearing the input, the Recent heading, saved `head` row and Clear all were visible. This path did not crash.
-- [ ] On Android, search for `recent-header` and whitespace variants. Reopen Search, remove one query, cancel and confirm Clear all, and check that YouTube history stays separate.
-- [ ] On Android, try recognized speech, denial, cancellation and a missing recognizer. Keep typing available and discard results for a search the viewer left.
-- [x] ✅ On Samsung at `3d866e9`, Back returned the guest to search results from the channel. Selecting **Playlists** filtered the results, and a playlist opened.
-- [ ] On Android, check suggestions, hashtag pages, other result types, alphabetical and reverse sorting, more results, site filters and fallback.
-- [ ] On Android, find a watched video, cancel and confirm one removal on a fixture. Check pause confirmation, resume and clearing on YouTube. Check the layout with long histories.
+See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet/Arrange.kt), [Player.kt](src/main/java/applet/Player.kt), [Broadcasts.kt](src/main/java/applet/Broadcasts.kt), [Chat.kt](src/main/java/applet/Chat.kt), [Controls.kt](src/main/java/applet/Controls.kt).
 
-## 12. Personal library
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Queue `Queue` | ✅ Done | Move or remove occurrences and select what plays next. |
+| Queue options `Queuemenu` | Handoff | Clear locally. Save opens playlists without transferring the queue. |
+| Clear queue `Queueclr` | Partial | Confirm clearing. Check immediate reopening in a real dialog. |
+| Up next `Upnext` | Partial | Check that only usable Cancel time counts and a changed target restarts the count. |
+| End of video `Endscreen` | Partial | Check replay, Play now and cancellation at a real natural end. No download. |
+| Playing from a playlist `Plplay` | Partial | Verify uninterrupted list advance and a confirmed final batch. No download. |
+| Live stream with chat `Live` | Partial | Read eligible guest chat. Participation opens YouTube. Cast is absent. |
+| Chat view `Livechatmode` | ✅ Done | Switch between Top chat and every message when offered. |
+| First message rules `Liverules` | Blocked | YouTube presents its rules before participation. |
+| Super Chat page `Superchat` | Blocked | YouTube controls eligibility, payment and receipt. |
+| Upcoming premiere `Premiere` | Partial | Show the scheduled time. No reliable premiere distinction. Notify me opens a calendar. |
+| Stream ended `Liveend` | Handoff | Show the end and suggestions here. Subscribe on YouTube. |
+| Buffering `Buffer` | Partial | Distinguish waiting from failure with slow media. No download. |
+| Age check `Agegate` | Partial | Check the offered continuation with a real restriction. No download. |
+| Members only `Members` | Partial | Show the access message and provider route. No download. |
+| Ad playing `Ad` | Partial | The site supplies ad controls. Check silence and transition with a real ad. |
+| Video unavailable `Unavail` | Partial | Portrait offers Home, retry and original page. Landscape keeps the message over the picture. |
+| Membership page `Join` | Blocked | YouTube handles eligibility and payment. |
+| Cast `Cast` | Blocked | No receiver discovery library or permissions. |
+| Playing on TV `Casting` | Blocked | No connected TV session for remote control. |
 
-The **You** tab links to History, Watch later, Liked videos, Playlists and channel tools. Local search and sorting affect loaded rows. **Play shown** uses the displayed order, skipping unavailable videos. **Arrange playback** starts a local selection from the loaded playable rows. Tap in order, choose **Review order** and move or remove entries. Only Play replaces the current queue. YouTube handles playlist creation, persistent reordering, collaboration, purchases and available downloads.
+### Comments
 
-- [ ] On Android, search and sort playlists, try Play shown, shuffle and restore YouTube order. Check removal of a video from an editable playlist, invitation options, Watch later and Liked videos restrictions.
-- [ ] On Android, open channel creation or editing, purchases and Downloads on eligible test profiles. Check the return screen and unavailable cases.
-- [x] ✅ On Samsung at `3d866e9`, a guest selected two rows in reverse order in **Arrange playback**. The count rose from one to two. In **Review order**, moving the second row up swapped the rows. After one local removal, Back restored the playlist. The run stopped before playback and included no edits to the source playlist.
-- [ ] On Android, try filtered playlist rows and repeated videos. Check that Back preserves an existing queue. Reopen **Arrange playback**, play the selection and verify the queue follows the chosen order while the playlist on YouTube stays unchanged.
-- [ ] Implement eligible offline downloads. Show size estimates for three qualities, status, expiry, renewal, individual removal and confirmed bulk removal. Provide network, quality, storage and suggested download settings.
+See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/applet/Drafts.kt), [Actions.kt](src/main/java/applet/Actions.kt).
 
-## 13. Creating
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Comments `Comments` | Handoff | Read and expand comments locally. Rate or post on YouTube. |
+| Replies `Thread` | Handoff | Load replies for the selected parent. Interact on the original page. |
+| Sort comments `Csort` | Partial | Offer supplied orders. Timed needs a live example. |
+| No comments `Cempty` | Partial | Explain an empty thread. The first draft still needs posting on YouTube. |
+| Comments off `Coff` | ✅ Done | Distinguish comments turned off from an empty thread. |
+| Write a comment `Cwrite` | Handoff | Save, copy or discard a video draft. Post on YouTube. |
+| Reply `Creply` | Handoff | Keep a separate draft per parent. Finish in the original thread. |
+| Comment posted `Cposted` | Blocked | The applet has no confirmed publication result. |
+| Comment failed `Cfail` | Blocked | YouTube handles failed submissions. No local retry of an uncertain send. |
+| Comment menu `Cmenu` | Handoff | Copy or visit a channel here. Open the site for translation and reports. |
+| Your comment `Cmine` | Blocked | Edit through the site. A moderation menu alone proves no authorship. |
+| Delete comment `Cdel` | Blocked | YouTube confirms deletion. No verified local outcome. |
 
-Create opens YouTube for posts and playlists. Upload and Go live open Studio separately. The isolated browser lacks a file picker. **Copy upload link** provides a public address for a full browser.
+### Shorts
 
-- [ ] On Android, check the copied link, separate Studio sign-in, return to Create and recovery when outside links are unavailable. Check eligible and ineligible post and live options.
-- [ ] Add file selection, upload drafts and progress outside Create. Handle interruptions, cancellation and retry without duplicate publishing.
-- [ ] Add one-handed Short recording and editing. Request media, camera and microphone access at use and recover from denial.
-- [ ] Add audience, visibility and scheduling controls with explicit publishing confirmation. Explain unmet streaming requirements and confirm ending a broadcast.
+See [Shorts.kt](src/main/java/applet/Shorts.kt), [Player.kt](src/main/java/applet/Player.kt), [Overlays.kt](src/main/java/applet/Overlays.kt).
 
-## 14. Creator library
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Short `Shorts` | Handoff | Swipe to browse. Subscription, rating and saving open the Short. |
+| Liked and paused `Shliked` | Handoff | Tap to pause. Double-tap can open YouTube for a like. |
+| Comments on a short `Shcomments` | Handoff | Read discussion here. React or post on YouTube. |
+| Short menu `Shmenu` | Handoff | Change speed or captions here. Open the Short for feedback or reporting. |
+| Short description `Shdesc` | ✅ Done | Open the description. Check overlap after the Android sheet settles. |
+| Skipped `Shni` | Blocked | A swipe moves on. No verified negative feedback control. |
+| Sound page `Sound` | Partial | Explore related Shorts. Use sound depends on the original page. |
+| Remix `Remix` | Blocked | Explain options. Recording and editing require YouTube. |
+| Daily limit reached `Shlimit` | ✅ Done | Stop at the daily limit and offer a choice. |
 
-**Your videos** opens a menu for Studio videos, analytics, channel editing, comment management and the dashboard. Studio has a separate sign-in.
+### Search
 
-- [ ] On Android, verify the selected account and channel on each Studio page, including missing channels and Back.
-- [ ] Add an owner-only video list with visibility and performance. Support metadata editing and confirmed permanent deletion with reliable outcome checks on disposable fixtures.
+See [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/Sift.kt), [Feed.kt](src/main/java/applet/Feed.kt), [Filters.kt](src/main/java/applet/Filters.kt).
 
-## 15. Notifications and account controls
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Search `Search` | ✅ Done | Enter a query or reuse a recent search. |
+| Suggestions `Typing` | Partial | Words come from YouTube. Verify a channel suggestion when available. |
+| Voice search `Voice` | Blocked | Android handles speech. No in-app recorder or microphone permission. |
+| Microphone off `Voicedeny` | Partial | No result can mean several things. Offer Android settings without claiming refusal. |
+| Clear recent `Searchclr` | Partial | Confirm local clearing. YouTube keeps its own history. |
+| Results `Results` | Handoff | Read results here. Subscribe on YouTube. |
+| Filters `Filters` | ✅ Done | Choose type, duration, date, features and order. Reset before applying. |
+| Filtered results `Resfilter` | ✅ Done | Review active filters and remove an individual choice. |
+| No results `Resnone` | ✅ Done | Explain an empty result and allow another query. |
+| Loading results `Resload` | ✅ Done | Show progress while the current query waits. |
+| Hashtag page `Hashtag` | ✅ Done | Open a tag and browse its results. |
 
-Time management shows today's local viewing and Shorts totals, break reminders, bedtime and a daily Shorts limit. App info opens Android settings. Choose **Notifications** and then open the bell on YouTube. Settings links to history, privacy and notification options, connected apps, reports, billing, feedback and help. Separate pages cover Google Account data, Takeout and Family Center help.
+### Channels and posts
 
-- [ ] On Android, compare totals across ads, pauses, backgrounding and midnight. Check that break and bedtime settings survive restart, reminders pause the video and playback resumes only on request.
-- [ ] On Android, check notification entry, report history, connected app and unlink options, privacy, memberships, billing, feedback cancellation, help, data export and Family Center help. Check App info and Back.
-- [ ] Add a grouped notification list, mention filtering, links to content and controls to suppress a source. Handle Android notification permission, categories, device alerts and email delivery.
-- [ ] Check which site controls exist for subscription and playlist privacy, live rankings, paid chat celebrations and ad preferences. Expose supported choices.
-- [ ] Provide language, location and Restricted Mode controls where supported. Distinguish applet preferences from YouTube settings.
+See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Feed.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Posts.kt](src/main/java/applet/Posts.kt).
+
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Channel home `Channel` | Handoff | Open tabs and details here. Subscribe on YouTube. No Cast. |
+| Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. No Cast. |
+| Videos `Chvideos` | Partial | Browse channel uploads. No Cast. |
+| Shorts `Chshorts` | Partial | Open the channel's Shorts. No Cast. |
+| Live `Chlive` | Partial | Browse supplied broadcasts. No Cast. |
+| Podcasts `Chpods` | Partial | Open podcast collections where supplied. No Cast. |
+| Playlists `Chlists` | Partial | Browse channel playlists. No Cast. |
+| Notification level `Bellsheet` | Blocked | No confirmed alert levels or changes for this signed-in channel. |
+| Unsubscribe `Unsub` | Handoff | Open the channel on YouTube to unsubscribe. |
+| About `Chabout` | ✅ Done | Read supplied details and links. Explain a failed request for more. |
+| Search in channel `Chsearch` | ✅ Done | Search within the channel. Wait for completion before reporting a count. |
+| Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |
+| Hide user `Chblock` | Blocked | No verified owner control or outcome for hiding a user. |
+| Post and comments `Postpage` | Handoff | Read and share here. Finish reactions and replies on YouTube. |
+| Channel with nothing yet `Chempty` | Partial | Show an empty channel. Subscribe on YouTube. |
+
+### You, history and playlists
+
+See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Heads.kt), [Filters.kt](src/main/java/applet/Filters.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Arrange.kt](src/main/java/applet/Arrange.kt), [Destinations.kt](src/main/java/applet/Destinations.kt).
+
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| You `You` | Partial | The signed-in library lacks Cast. |
+| You, signed out `Yousout` | ✅ Done | Offer sign-in and settings to a guest. |
+| Your channel `Mychannel` | Partial | Show a known channel. Open Studio to manage videos or edit. |
+| Edit channel `Editch` | Blocked | Edit the channel in Studio with a verified owner. |
+| Create a channel `Createch` | Blocked | Channel creation needs YouTube and remains deferred. |
+| History `History` | Partial | Read, search and filter. A repeated video does not identify one visit for removal. |
+| Search history `Histsearch` | ✅ Done | Search available history entries. |
+| History empty `Histempty` | ✅ Done | Explain an empty history separately from load failure. |
+| History options `Histmenu` | Handoff | Open the relevant history controls on the site. |
+| Clear history `Histclr` | Blocked | Clear watch history through YouTube. |
+| Pause history `Histpause` | Blocked | Change history recording on the site. |
+| Your comments `Mycomments` | Blocked | Open the provider's comment history. |
+| All playlists `Playlists` | Partial | Browse collections locally. Create on YouTube. |
+| Sort playlists `Plsort` | Partial | Use site order when playlist creation dates are missing. |
+| Sort videos `Plvsort` | Partial | Sort by available metadata. No reliable date added. |
+| Playlist `Playlist` | Handoff | Play locally and save on YouTube. No download or single-row removal. |
+| Playlist menu `Plmenu` | Handoff | Search or share eligible lists here. Edit and collaborate externally. |
+| Edit order `Pledit` | Blocked | Arrange playback changes this run only. Persistent order needs an owner control. |
+| Playlist details `Pldetails` | Blocked | Edit the name and description on YouTube. |
+| Collaborate `Plcollab` | Blocked | Invitations require the website's collaboration controls. |
+| Delete playlist `Pldel` | Blocked | The site owns delete confirmation and result. |
+| Watch later `Wl` | Partial | Play or shuffle. An exact removable occurrence is missing. |
+| Watch later options `Wlmenu` | Handoff | Count progress only on a complete list. YouTube decides which watched items to remove. |
+| Empty playlist `Plempty` | ✅ Done | Show the list header and empty state. |
+| Downloads `Downloads` | Blocked | The site link cannot provide a local offline library. |
+| No downloads `Dlempty` | Blocked | Without a local inventory the applet cannot confirm an empty library. |
+| Movies and memberships `Purchases` | Blocked | YouTube owns purchases and membership records. |
+
+### Create and creator library
+
+See [Creating.kt](src/main/java/applet/Creating.kt), [Drafts.kt](src/main/java/applet/Drafts.kt), [Destinations.kt](src/main/java/applet/Destinations.kt).
+
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Create `Create` | Partial | Prepare text locally. New playlists and live production open elsewhere. |
+| Pick a video `Uploadpick` | Blocked | The SDK handle lacks file details and cannot pass into Studio. |
+| Trim `Uptrim` | Blocked | No video frames or duration for trimming. |
+| Video details `Updetails` | Partial | Save text and options without a thumbnail or upload. |
+| Visibility `Upvis` | Partial | Save visibility and a future day. Repeat scheduling in Studio. |
+| Audience `Upaud` | Handoff | Record answers locally. Repeat them in Studio. |
+| Uploading `Uploading` | Blocked | Studio returns no transfer progress. |
+| Upload stopped `Upfail` | Blocked | Recovery for a failed transfer stays in Studio. |
+| Leave the upload `Updiscard` | Partial | Keep or discard the local draft. Check repeated prompts and interrupted saves. |
+| Record a Short `Shortcam` | Blocked | No camera or Short editor here. |
+| Post a Short `Shortpost` | Partial | Save caption and choices locally. No footage or publication. |
+| Go live `Golive` | Blocked | Start broadcast setup in Studio. |
+| Live not ready `Livecheck` | Blocked | Only Studio can confirm streaming eligibility. |
+| You're live `Livenow` | Blocked | No local capture, encoder or broadcast controls. |
+| End stream `Liveendq` | Blocked | Stop the broadcast and confirm its end in Studio. |
+| Create a post `Postnew` | Partial | Draft text, poll or quiz. Media and publishing need YouTube and a channel. |
+| Your videos `Myvideos` | Blocked | The published inventory belongs to Studio. Local drafts remain separate. |
+| Video numbers `Myvideo` | Blocked | Studio supplies analytics. |
+| Your video menu `Myvmenu` | Blocked | Use Studio to manage a published video. |
+| Delete video `Myvdel` | Blocked | Only Studio handles permanent deletion. |
+| Studio page `Studio` | Partial | Open Studio separately. Browser controls and sign-in can differ. |
+
+### Notifications and settings
+
+See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/applet/Feed.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Destinations.kt](src/main/java/applet/Destinations.kt), [Desk.kt](src/main/java/applet/Desk.kt).
+
+| Design screen | Status | Behaviour or remaining gap |
+| --- | --- | --- |
+| Notifications `Notif` | Partial | Read available rows. Verify signed-in row fields and a Mentions filter. |
+| Notification menu `Nmenu` | Blocked | No exact target for hiding a row or silencing its type. Settings remain available. |
+| No notifications `Notifempty` | ✅ Done | Explain an empty list and offer settings or YouTube. |
+| Allow notifications `Pushask` | Blocked | No applet push registration or permission flow. |
+| Settings `Settings` | Partial | Local preferences sit beside site links. Family Center opens help. |
+| Account `Setacc` | Partial | The channel name can appear. The user ID needs the provider page. |
+| Google Account page `Googleacc` | Handoff | Open Google Account in the external browser. Check its identity separately. |
+| Time management `Settime` | ✅ Done | Compare rolling daily averages and set break or bedtime reminders. |
+| Shorts limit `Shlimitset` | ✅ Done | Choose a daily allowance or turn the limit off. |
+| Break reminder `Breaknow` | Partial | Check pause and return. The underlying player lacks downloads and Cast. |
+| Notifications `Setnotif` | Blocked | Account notification controls stay on YouTube. |
+| Privacy `Setpriv` | Blocked | YouTube manages privacy preferences. |
+| Connected apps `Setconn` | Blocked | Review and unlink connections on the provider page. |
+| Billing page `Billing` | Handoff | Open purchases and memberships on YouTube. |
+| Family Center page `Family` | Blocked | Only the help destination is known. |
+| Playback `Setplay` | Partial | No background audio setting, stable volume, cards, annotations, ambient colour or preferred languages. |
+| Skip length `Skipset` | ✅ Done | Choose a skip interval and network quality preferences. |
+| Video quality `Setquality` | ✅ Done | Choose a skip interval and network quality preferences. |
+| Preferred languages `Langpref` | Blocked | YouTube manages preferred languages. |
+| Downloads `Setdl` | Blocked | No offline library to configure. |
+| Delete downloads `Dlclr` | Blocked | No downloaded files to clear. |
+| Data saver `Setdata` | Partial | Control mobile playback and previews. No uploads to restrict. |
+| Accessibility `Seta11y` | ✅ Done | Adjust control timeout, captions and motion. |
+| Language and location `Setlang` | Blocked | Open site settings for language and region. |
+| Location `Locpick` | Blocked | The provider owns location selection. |
+| Language `Langpick` | Blocked | English text needs resources, translations and a decision on supported languages. |
+| Your data in YouTube `Yourdata` | Blocked | Open Google Account for YouTube data. |
+| Report history `Rephist` | Blocked | Open YouTube for report history. |
+| Help and feedback `Help` | Partial | Feedback leads to the account menu. Confirm a direct form. |
+| Send feedback `Feedback` | Blocked | No verified feedback form or receipt here. |
+| Original page `Original` | Partial | The SDK owns browser options. |
+| About `About` | ✅ Done | Read app information and licence notices. |
 
 ## Recovery and device checks
 

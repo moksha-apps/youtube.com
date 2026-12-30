@@ -1,95 +1,114 @@
-# YouTube product specification
+# Watching YouTube in Moksha
 
-People can watch without signing in and move between Home, Shorts, Subscriptions and You without losing a playing video. Use native viewing controls while YouTube owns recommendations, history, subscriptions and discussion.
+You can browse as a guest, play a recording, find a sentence in its transcript and share a link to that moment. Sign in for your library, subscriptions and local drafts. YouTube provides the media and lists. The applet draws the screens and controls. The [delivery checklist](TODO.md) separates implemented screens, website handoffs, missing features and phone evidence.
 
-These are target behaviors. Verify site permissions, account eligibility and device support before offering an action. The [task list](TODO.md) tracks delivery and open decisions.
+## Starting and choosing a viewer
 
-## 1. Accounts and private viewing
+On a fresh start, Welcome offers **Sign in with Google**, **Watch without an account** and Moksha Settings. Google handles passwords and verification in the visible browser. YouTube handles channel choice. The applet can resume an unfinished sign-in. Cancelling lets the viewer return without treating the attempt as a verified account.
 
-Let guests browse, explain missing personalized history and invite sign-in for private areas. Send authentication and security checks to Google. Support channel selection including brand channels, multiple accounts, reordering, link and alert preferences, removal and reconnection. Clearly indicate incognito viewing and keep its searches and plays out of account history.
+A returning viewer normally opens the saved profile. If the applet needs a choice, **Who is watching?** appears before a profile opens, even with one saved account. Pick an available profile or use guest access. When a guest browser is signed in or the channel differs from the expected one, the applet asks before showing that account. It uses a matching name or a placeholder. An expired session can send the viewer to guest Home with a sign-in prompt.
 
-## 2. Home and recommendations
+Opening can take several attempts. While the browser starts or the account is uncertain, the applet shows progress, waiting or offline guidance. An unsuccessful start offers recovery such as Try again, Settings or guest access. A browser that cannot confirm silence can prevent opening. Retry checks whether the page and viewer are ready. It gives no new permission to play.
 
-Keep thumbnail, duration, title, views, age and channel together. Open a channel separately from its video. Offer topic, live and recent filters, pull to refresh, Shorts shelves, live broadcasts, posts and polls. Start muted previews after a centered card rests for a second when permitted. Hold or use the menu for queue, Watch later, share, report and reversible recommendation feedback. Keep Create and the mini player reachable.
+The avatar opens Accounts. Select a profile, add one, return to guest viewing or open Manage accounts. Drag to reorder or use Move up and Move down. Options include choosing the account and, where available, channel switching, notifications, Studio, Google Account and removal. Closed accounts supply no live counts. A normal switch can take effect before the phone saves it. If saving fails, the next launch can reopen the previously saved account without warning.
 
-## 3. Subscriptions
+Incognito uses a separate browser profile and an indicator. Searches there do not enter the regular local recent list. Leave Incognito to sign in or use account pages. Turning it off returns to regular viewing. The applet does not select that private session for the next launch. Browser data can remain on the phone.
 
-Show recent uploads first with a channel strip. Filter by channel, today, regular videos, Shorts, live, posts or partially watched videos. Provide a complete subscription list with per-channel alerts and unsubscribe.
+### When account data is uncertain
 
-## 4. Watching
+The browsing and playback pages each have to confirm who is using them. A sign-in re-check hides private rows, protected posts, drafts and player details immediately. A page can keep its place behind the cover. Public text can remain. An old press cannot authorize a new account just because the same screen returns. After visiting YouTube, allow time for fresh account and page information.
 
-Support inline, landscape full screen and drag-to-minimize playback. Show progress, seek, previous, next, pause, cast and captions. Double-tap either side for the configured skip and hold for double speed. Provide quality, speed, caption styling, audio language, sleep timer, stable volume, voice boost, annotations and loop controls.
+- If saved records disagree, disputed and ambiguous older entries stay closed. The applet can show unaffected accounts read-only. Picks then last for the session. Adding, reordering, removal and Incognito can be unavailable. An unreadable account list leaves retry or guest access.
+- If the phone refuses a checked account-list change, a new window in the same process asks who watches and uses the last trusted list. Cleanup and shared recovery wait. Free space, use **Force stop** in Android settings and reopen to read disk again. Leaving the screen alone does not restart the process.
+- **Go back to the last saved settings** appears when a usable spare can replace damaged settings. The applet preserves the damaged file first, up to three copies per file. It will not evict an older copy to make room. Restoring can lose the newest change. Files return one at a time, so an interruption can require another press. With no readable copy there is no in-app reconstruction.
+- After account-list recovery, choose again until a pick is saved. The warning about an unsaved recovery pick appears after opening. A damaged settings notice can take its place. The ordinary switch described above has no such warning.
+- Only the open, verified account can be removed. Confirm before removing its local data and any damaged copies of shared account lists. The applet records removal before trying to erase tracked channel settings, drafts and browser data. Older channels it never recorded can leave files behind. Browser sign-in can survive incomplete cleanup. **Finish removing** retries all eligible pending removals and can erase damaged copies of shared lists. Reopening alone does not authorize that cleanup. Clearing app storage would affect every profile and session.
 
-Offer ratings, subscription, sharing, saving, downloading and reporting beside the video. Expand descriptions for exact counts, dates, hashtags, music, chapters, a synchronized transcript and links that preserve viewing context. Filter subsequent suggestions by source and relevance.
+## Navigation and lists
 
-## 5. Saving and distribution
+Home, Shorts, Subscriptions and You are the main destinations. Search, notifications, account controls and Create depend on the page and viewer. Turning off Shorts removes its tab and shelves. A browsing tab keeps its own pages and scroll position, with room for twelve deeper pages. Tap the current tab to clear its deeper pages, then tap again at the root to return to the top. Opening another page from Shorts moves browsing to Home.
 
-Show membership in multiple playlists and allow playlist creation while saving. Support shares of videos, channels, playlists and sounds, including a start time where applicable. Create a named clip of up to 60 seconds. Respect download eligibility and provide reports appropriate to the target.
+Tabs slide in their navigation direction. A quick return during a slide shows the selected tab immediately. Back within a tab can follow the system gesture and rewind on cancellation. Sheets rise over the current page. Dismiss a menu or answer a confirmation before using the page beneath it. Back closes a list search before leaving its page. An editor can ask about the draft. At a tab root Back returns to Home. At the Home root it dismisses a remaining mini player before leaving. Reduce motion shortens or removes transitions.
 
-## 6. Playback order and TV
+A list can show placeholders, waiting, offline, retry, empty content or a request for more. A filter with no matches can still have more rows to check. Pull down to refresh where offered. Scroll toward the end or use Load more where shown. Returning to a kept tab shows existing rows first. Further automatic paging currently needs a scroll. Hidden pages can finish earlier requests. The applet can also fetch the You page for the current verified profile's name and picture.
 
-Show the current video, remaining duration and coming items. Reorder with handles, remove or clear entries, shuffle, repeat and control autoplay with a cancellable transition. Preserve playlist context. Offer TV selection, remote controls and disconnection with a clear active destination.
+### Home and subscriptions
 
-## 7. Live and scheduled viewing
+Tap a thumbnail or title to watch. Tap a channel separately to browse it. Cards can show duration, progress, age, views, live status or a scheduled start. Choose a supplied topic, open a shelf or use the new videos prompt. When watch history is off, Home can offer history settings or search. Posts can include pictures, poll choices, results and a discussion link. Voting and rating open the post on YouTube.
 
-Show live status and allow returning to the live edge. Keep chat readable alongside video, switch chat modes, compose messages and use YouTube for paid Super Chat steps. Present premieres with countdowns and reminders. Handle ended streams explicitly.
+Hold a video card or tap its menu. **Play next** puts it ahead of waiting items. **Add to queue** appends it. Share sends a link. Watch later, playlist saves and reports open YouTube where available. A video row without a unique feedback destination cannot send Not interested or Don't recommend this channel. The applet offers no delayed Undo. A post or Short can instead open its own page, which may omit those actions.
 
-## 8. Comments and replies
+On Android 9 and later a centred Home card outside Incognito can show an animated thumbnail after a second. It has no sound. New empty settings start with previews off. Profiles with other settings but no stored preview choice retain the older Wi-Fi default. Explicit choices persist. Wi-Fi only requires an unmetered Wi-Fi connection. Reduced motion, an open player or menu, or leaving the applet prevents a preview.
 
-Expand comments without losing playback. Sort by top, newest or video time. Preserve badges, pins, creator reactions and nested replies. Keep drafts attached to the correct identity and video. Support rating, replying, reporting and editing or deleting one's own contribution.
+Subscriptions requires sign-in for personal results. Choose a channel in the strip or filter the available uploads by type, progress or the last 24 hours. All subscriptions offers search and ordering. New activity uses loaded videos and reports its coverage. The bell opens subscription options. YouTube sets the alert level and handles unsubscribe.
 
-## 9. Shorts
+### Search, channels and history
 
-Swipe through vertical shorts, tap to pause and hold to accelerate. Place reactions, comments, subscription, sharing and remix beside the video. Open descriptions and sound pages, reuse audio and adjust captions, speed or full screen. Offer recommendation feedback, reports and a visible daily limit.
+Search sends text to YouTube for suggestions before submission. Select a suggestion, reuse a recent query or enter new words. Android speech recognition can return editable text. An empty answer does not prove microphone denial. The applet offers a route to system settings when appropriate. The local list keeps up to 20 distinct recent searches. Remove one or confirm Clear all. This does not clear YouTube history.
 
-## 10. Channels
+Quick filters include Unwatched and shortcuts for types, recent uploads and live results. The Filters sheet groups type, duration, upload date, features and sort. Combine features, reset choices or apply with Show results. Some filters ask YouTube for a new result set. Local filtering and sorting cover rows received so far. Results can include channels, playlists and Shorts. Open a hashtag for its own list.
 
-Collapse the identity header while scrolling. Show only available sections for Home, videos, Shorts, live, podcasts, playlists and posts. Support in-channel search, alerts, unsubscribe, comment hiding, post discussions and a site handoff for paid membership.
+A channel shows the tabs YouTube supplies, such as videos, Shorts, live, podcasts, playlists and posts. Search this channel scopes a query to an identified channel. About shows available details and links. The channel menu offers sharing, the original page and eligible moderation or report routes. Subscription, membership and hiding a user finish on YouTube. A members-only post and its discussion need current account confirmation.
 
-## 11. Search and history
+You brings together personal destinations such as History, playlists, Watch later and creator tools. Guests see a sign-in invitation. If the applet cannot identify an own channel, it can open YouTube's account page. Search or filter loaded history locally. Repeated visits can point to the same video, so individual removal stays unavailable. Use YouTube for pausing or clearing history and for past comments, posts and live messages.
 
-Support suggestions, removable recent queries, voice input with a keyboard fallback, result types, sorting, filters and hashtag pages. Separate watch and search history. Allow finding, removing, pausing and clearing entries with confirmation where appropriate.
+## Watching
 
-## 12. Personal library
+A video can expand from its thumbnail over the list. Data saver can ask before streaming on mobile data. Cancelling leaves the proposed change unapplied. **Preparing** offers Cancel. Loading, buffering, a paused picture and an active video are distinct states. The applet asks for sound only after it sees movement for the requested media and has current permission. An accepted player command alone does not prove playback. An uncertain pause or interrupted start can require another Play.
 
-Make You the entry for channel management, viewing history, playlists, downloads and purchases. Sort collections, search and rearrange items, collaborate by invitation and manage Watch later and Liked videos within their restrictions. Expose download status, expiry, renewal and selective or complete removal.
+The applet tries to keep detected ads silent and leaves ad controls to YouTube. If it cannot identify the intended video it can withhold sound. The player allows up to 30 seconds for a Play request, including retries. A call can make playback wait. After four seconds without a fresh player report the applet can withdraw sound. At ten seconds it can abandon a start or refuse automatic advance. These thresholds measure elapsed time since loading or the last accepted report. They do not measure how long Cancel was visible. A stop control can stay while the browser confirms silence. These checks cover detected media and browser mute responses. Real ad transitions still need device checks.
 
-## 13. Creating
+- Tap the picture to show or hide controls. Play or pause, use previous or next, drag the time bar or scrub horizontally. Double-tap left or right to jump by the configured interval. Live seeking needs a time range. Hold a playing recording for temporary double speed when enabled. Release to restore speed.
+- Swipe up or use the full-screen button to expand. Swipe down or go Back to leave full screen. Rotation can also change the layout. Back closes an open reply thread or player panel before minimizing the regular player. Drag down to minimize directly. With the mini player off, minimizing closes the video. Tap the mini player or drag up to restore. Drag down or close to dismiss. A short drag settles back.
+- The mini player keeps the video available while browsing. Android picture in picture is separate and depends on device and YouTube support. Home can leave a visible small window playing. Do not assume background audio. Before opening another window through the applet, the player can wait up to five seconds for silence. A changed page, Back or leaving can cancel the pending visit. The wait does not bound Android launch time or cover an SDK recording timer.
+- A reported failure without playable media can show Video unavailable with retry, Home and original-page actions. Full screen keeps the message over the picture. New playable state can clear the error. Age and membership restrictions offer the applicable continuation or provider page. An ended stream has its own message and suggestions.
 
-Offer video upload, Short recording, streaming, community posts and playlists. Ask for media, camera and microphone access at use. Support one-handed recording, editing, audience and visibility, publishing time, drafts and background upload progress. Explain unmet live requirements and confirm ending a broadcast.
+### Details and player settings
 
-## 14. Creator library
+Open the description for supplied counts, dates, text, tags, mentioned channels and links. Select a chapter to seek and close the list. A transcript follows playback until you drag the text. Search cues, clear the query, press Follow, tap a cue to seek or copy the transcript. Missing transcripts and failed loads have separate messages. Retry or open the original page where offered. Suggestions can page and show filters when the current video supplies them.
 
-List the owner's videos with visibility and performance. Allow metadata changes and confirmed permanent removal. Route detailed channel management and analytics to YouTube Studio.
+Quality offers available levels and an automatic choice. A requested level can differ from the reported picture. Speed offers presets and finer steps for recordings. Captions can be off, use a supplied track or use a searchable translation where supported. Select an audio track when several exist. The applet can report refused changes. Stable volume, voice boost and annotations have no native controls. Caption style previews size, colour, background, font and edge. Reset restores cream text on a dark 85% background.
 
-## 15. Notifications and account controls
+Set a sleep timer for a duration, the end of the video or the end of a list where offered. Timed expiry pauses playback and can offer 30 more minutes. **Stay on this video** waits at the end for a replay press. It does not loop automatically.
 
-Group alerts, filter mentions, open the relevant content and let people suppress a source. Offer Android permissions, watch-time summaries, reminders, activity and data management, linked app removal, report history, help, feedback and app information. Use Google or YouTube pages for sign-in, billing, memberships, Family Center and export.
+### Queue, playlists and Autoplay
 
-## Interaction details
+Tap Your queue below the video to play a particular occurrence, reorder by dragging or move actions, remove items, shuffle waiting videos, repeat the queue or clear it after confirmation. Clearing leaves the current video playing. Save as playlist opens YouTube playlists without transferring the queue.
 
-Match skip feedback to the selected interval and respect preview restrictions. Show estimated size for each of the three download qualities and explain eligibility and expiry.
+Playlists support search, available sorts, Play all, Shuffle and adding loaded videos to the queue. A complete list can show total duration. Arrange playback lets you select occurrences, review the order and replace the queue for this run. It skips unavailable items and leaves the saved list unchanged. Some lists offer hiding unavailable videos. Watch later can count rows with progress on a complete list. YouTube decides what counts as watched for removal. Editing, collaboration, deletion and persistent saves happen there.
 
-Support live and premiere reminders, chat participation and paid chat handoff. Confirm destructive changes, including ending a stream or clearing the queue.
+Autoplay starts on. At a natural end the queue takes precedence over the next playlist item and then a related video. With Autoplay off an uninterrupted Play all run can still continue through its list. Up next names the proposed item. Play now advances early. Cancel stops the run. The five-second countdown counts only whole seconds with Cancel accessible. A sheet or small bar can hold it. A changed target requires a new countdown. Lost permission, a stale page or an interruption can stop advance.
 
-Distinguish empty from disabled comments, show upload progress outside Create and provide a path back from microphone denial, expired downloads or missing channels.
+## Live video, discussion and Shorts
 
-## Preference coverage
+Scheduled broadcasts show a start time when known. Notify me opens a calendar entry. YouTube does not always identify a premiere separately. Refresh can distinguish waiting, an overdue start, live, ended and unknown status. Go to live returns to the live edge.
 
-Set daily Shorts limits, break and bedtime reminders, notification categories, device alerts and email delivery.
+Live chat uses a separate guest reader. The page must confirm guest access. That says nothing about whether the stream itself is public. Choose Top chat or every message when supplied, toggle timestamps, scroll back, jump to latest or hide chat. Empty, ended, offline and stalled chat have separate states. Retry or open YouTube when reading fails. First-message rules, sending, reactions and Super Chat stay on the site.
 
-Control subscription and playlist privacy, live rankings, paid chat celebrations, ad preferences, history and connected services.
+Comments can be closed, empty or available with site-provided sorts. Expand long text, open a thread, load more replies or follow a highlighted comment. The menu can copy text, share a link or open the author. Ratings, translation, reports and changes to your own comments open YouTube. A local comment belongs to a video and a reply belongs to its parent there. Save and copy the draft before finishing on the original page.
 
-Configure autoplay, muted previews, skip length, hold speed, mini player, picture in picture, background eligibility, volume, captions, audio languages and control timeout.
+Shorts opens a vertical player. Swipe up for the next item and down for the previous one. Tap to pause or resume, hold for temporary speed and double-tap to request a like when the current rating permits it. The like finishes on YouTube. Open the channel, description, comments, share sheet or sound page. More offers captions, speed and a full-screen view that hides the buttons and title. Remix explains the choices and opens YouTube. At the daily limit playback stops. Leave Shorts or choose Ignore today.
 
-Set Wi-Fi and mobile quality, data saving, download quality and network restrictions, suggested downloads and storage. Include language, location, Restricted Mode and reduced motion.
+## Sharing and creating
 
-## Recovery and decisions
+Share a video link, optionally at the current time, through Android, copy it, show a QR code or copy embed code. Create post copies the link and opens YouTube. Eligible playlists, channels, hashtags and sounds have their own share actions. Private and system lists can restrict sharing.
 
-Separate placeholders, signed-out or empty collections, offline downloads and expired sessions. Distinguish buffering, ads, age gates, membership restrictions, unavailable videos and closed comments. Keep interrupted uploads and failed comments recoverable.
+For a recording with a known length, turn on **Name a passage**. Enter a start in seconds or clock format, a name and 1 to 60 seconds within the recording. Preview here plays silently and aims to pause at the end. An ad or replacement video cancels the preview. Last preview reloads the range for that video and asks before replacing edits. Share passage sends the name, times and a start link. The recipient can keep watching past the end. Only YouTube can publish a clip.
 
-Resolve history layout, subscription management wording, skip duration, preview precedence, pause confirmation and how to resume history.
+Create offers a video, a Short, a post, Go live, New playlist and a copyable upload link. Drafts are encrypted on this phone. There is one post slot and separate video and Short details. Create can reopen them. Your videos also offers saved video and Short details.
 
-Define poll choices, scheduled time and private recipients. Restrict system playlist menus and complete chat sending, speech results, unlinking, feedback and non-video reports.
+- For a video enter title, description and details such as tags, language, comment settings, licence, playlist and location notes. Choose public, unlisted, private or a future schedule. Record audience, age and altered-content answers. Studio still needs the file and publishing choices.
+- For a Short prepare a caption, visibility, audience, remix and comment choices and a related-video note. The applet has no camera or trimming screen.
+- The post editor shows a public audience. Add up to five poll choices or four quiz choices and mark the correct answer. Copy choices individually when moving the text to YouTube. Images, video and publishing require YouTube. A draft does not create a channel.
 
-Validate creator actions, live, purchases, downloads, incognito, actual notifications, limits and offline behavior before claiming coverage.
+Back can offer Keep draft or Discard. Saving and failed saves have distinct messages. Retry an unreadable draft or confirm its discard. Unwritten edits can survive in memory across windows but can disappear when the process ends. Text the keyboard has not delivered can also be lost. Continuing to the website saves first and copies applicable text to the Android clipboard. Other apps with clipboard access can read it. Confirm the account and channel in the separate browser. Studio handles uploads, live production, published videos, analytics, channel editing and moderation. The applet receives no upload progress or publication receipt.
+
+## Notifications and settings
+
+Notifications can show available rows, destinations, menus or an empty list. Hiding a notification or disabling its kind needs a unique site control. The applet has no push registration. Account pages handle notification preferences, privacy, connections, purchases, memberships, data export and report history. Family Center opens help. Feedback points to the account menu when a direct form is unavailable.
+
+Settings offers Moksha, Classic Light and Classic Dark. Time management compares daily averages across two rolling seven-day periods ending with the current local day. Choose break reminders, a bedtime window with different start and end times or a daily Shorts limit. Break and bedtime prompts pause playback and offer Settings or Keep watching.
+
+Playback settings include Autoplay, previews, skip length, hold speed, the mini player, picture in picture and Shorts visibility. Choose quality preferences independently for Wi-Fi and mobile data. Data saver can lower mobile quality, restrict previews to Wi-Fi and ask before streaming. Accessibility extends control visibility, sets captions and reduces motion. The applet uses English. Site language and location settings affect YouTube.
+
+Moksha Settings manages browser and diagnostic options. About shows the app version, Android app information, terms, privacy and licence links. Both bundled font notices open locally. Cast, offline downloads and a native background audio switch are unavailable.
