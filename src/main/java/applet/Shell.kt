@@ -111,6 +111,8 @@ private fun Travel(desk: Desk, low: Int) {
                 still -> seek.snapTo(now)
                 part != null && beneath != null -> seek.seekTo(part * .6f, beneath)
                 seek.currentState.place !== now.place -> seek.animateTo(now)
+                // Another tab was on its way and shows already, while presses belong to this page again.
+                seek.targetState.tab != now.tab -> seek.snapTo(now)
                 seek.fraction > 0f -> {
                     // The gesture was given up, so the page goes back to where it rests.
                     coroutineScope { animate(seek.fraction, 0f, animationSpec = Motion.quick()) { at, _ -> launch { seek.seekTo(at) } } }
