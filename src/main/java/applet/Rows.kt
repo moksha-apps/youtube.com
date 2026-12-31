@@ -15,7 +15,9 @@ internal fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyLis
 internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map(::optString)
 
 /** Text with the places in it that lead somewhere: start, length and address. */
-@Immutable data class Words(val text: String, val links: List<Triple<Int, Int, String>> = emptyList())
+@Immutable data class Words(val text: String, val links: List<Triple<Int, Int, String>> = emptyList()) {
+    fun containsLink(start: Int, length: Int) = start >= 0 && length > 0 && length <= text.length - start
+}
 
 /** One row of a list, as the website sent it. */
 @Immutable sealed interface Entry { val key: String }

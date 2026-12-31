@@ -273,7 +273,7 @@ internal fun ColumnScope.ShortDetails(desk: Desk) {
     SheetTitle("Description")
     Label(player.name, Modifier.padding(start = Gutter, end = Gutter, top = 14.dp).semantics { heading() }, 17, colors.title, FontWeight.Bold)
     Facts(value, Modifier.padding(horizontal = Gutter, vertical = 14.dp))
-    if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(horizontal = Gutter), 15)
+    if (words.text.isNotEmpty()) Linked(desk, words, Modifier.padding(horizontal = Gutter), 15, video = player.id)
     else Label("The channel wrote no description.", Modifier.padding(horizontal = Gutter), color = muted)
     val whole = value?.optString("whole").orEmpty()
     if (whole.isNotEmpty()) Action("Watch the full video", Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 14.dp), icon = Glyph.PLAY) { desk.sheet = null; player.open("/watch?v=$whole") }

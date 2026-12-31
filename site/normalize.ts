@@ -1,6 +1,6 @@
 import { feedbackChoice } from './feedback.ts';
 import { publicationClock } from './publication.ts';
-import { all, endsOf, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
+import { all, endsOf, find, isVideo, picture, rich, seconds, target, text, trim, type Json } from './values.ts';
 
 /** One row of a list. `key` is unique within its list. */
 export interface Row { key: string; kind: string; data: Json }
@@ -499,7 +499,7 @@ export function readShort(data: Json): Json | null {
 }
 
 /** Everything around one video that is not its playback. */
-export function readWatch(data: Json): Json | null {
+export function readWatch(data: Json, video = ''): Json | null {
   const results = data?.contents?.singleColumnWatchNextResults;
   if (!results) return null;
   const main = results.results?.results?.contents ?? [];
@@ -520,7 +520,13 @@ export function readWatch(data: Json): Json | null {
   const teaser = find(main, 'commentsEntryPointTeaserViewModel');
   const header = find(main, 'commentsEntryPointHeaderRenderer');
   const count = text(header?.commentCount) || text(teaser?.commentCount) || text(entry?.subtitle);
-  const chapters = all(panel, 'macroMarkersListItemRenderer').map(item => trim({ title: text(item.title), time: text(item.timeDescription), at: find(item.onTap, 'startTimeSeconds') ?? 0, image: picture(item.thumbnail, 320) })).filter(item => item.title);
+  const chapters = all(panel, 'macroMarkersListItemRenderer').flatMap(item => {
+    const title = text(item?.title);
+    const watch = find(item?.onTap, 'watchEndpoint');
+    const at = seconds(find(item?.onTap, 'startTimeSeconds'));
+    if (!title || at === undefined || watch?.videoId && watch.videoId !== video) return [];
+    return [trim({ title, time: text(item.timeDescription), at, image: picture(item.thumbnail, 320) })];
+  });
   const unique = new Set<string>();
   const list = results.playlist?.playlist;
   return {

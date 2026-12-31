@@ -3,11 +3,38 @@ import test from 'node:test';
 import { readPage, readWatch } from '../site/normalize.ts';
 import { commandControls, commands } from '../site/commands.ts';
 import { account } from '../site/identity.ts';
+import { rich } from '../site/values.ts';
 import { validInbox } from '../site/browse.ts';
 import { commentTools, onScreen, posted, threadOf, voteTarget, watchControls, watched } from '../site/watch.ts';
 import { replies } from '../site/store.ts';
 import { membership } from '../site/fresh.ts';
 import { begin, settle, writeEvidence } from '../site/evidence.ts';
+
+test('only explicit in-range timestamp links survive truncation and malformed ranges', () => {
+  const watchEndpoint = { videoId: 'AAAAAAAAAAA', startTimeSeconds: 0 };
+  const onTap = { innertubeCommand: { watchEndpoint } };
+  const commandRuns = [[0, 4], [4, 1], [-1, 1], [0, -3], [0, 0], [0.4, 3], [1, 9999999999]]
+    .map(([startIndex, length]) => ({ startIndex, length, onTap }));
+  assert.deepEqual(rich({ content: '0:00 ', commandRuns }, 4), { text: '0:00', links: [[0, 4, '/watch?v=AAAAAAAAAAA&t=0']] });
+  watchEndpoint.startTimeSeconds = '90';
+  assert.deepEqual(rich({ runs: [{ text: '1:30', navigationEndpoint: onTap }] }).links, [[0, 4, '/watch?v=AAAAAAAAAAA&t=90']]);
+  watchEndpoint.startTimeSeconds = -1;
+  assert.deepEqual(rich({ content: '0:00', commandRuns }).links, [[0, 4, '/watch?v=AAAAAAAAAAA']]);
+});
+
+test('chapters require a supplied position and cannot point at a different video', () => {
+  const video = 'AAAAAAAAAAA';
+  const chapter = (startTimeSeconds, videoId = video) => ({ macroMarkersListItemRenderer: {
+    title: 'Chapter', onTap: { watchEndpoint: { videoId, startTimeSeconds } },
+  } });
+  const page = readWatch({
+    contents: { singleColumnWatchNextResults: {} },
+    engagementPanels: [{ engagementPanelSectionListRenderer: { chapters: [
+      chapter(), chapter('90', 'BBBBBBBBBBB'), chapter(0), chapter(-100), chapter(300), chapter('300'),
+    ] } }],
+  }, video);
+  assert.deepEqual(page.about.chapters.map(item => item.at), [0, 300]);
+});
 
 const channel = 'UC' + 'A'.repeat(22);
 const other = 'UC' + 'B'.repeat(22);

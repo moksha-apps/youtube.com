@@ -4,6 +4,37 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun timestampsRequireTheNamedRecordingAndNoConflictingDestination() {
+        val video = "AAAAAAAAAAA"
+        val link = "/watch?v=$video&t=90"
+        assertEquals(90.0, linkedMoment(link, video))
+        assertEquals(90.0, linkedMoment(link + "s", video))
+        assertEquals(0.0, linkedMoment("#0", video))
+        assertEquals(90.0, linkedMoment("$link&list=one", video, "one"))
+        assertNull(linkedMoment("$link&list=two", video, "one"))
+        assertNull(linkedMoment("$link&lc=comment", video))
+        assertNull(linkedMoment("$link&v=$video", video))
+        assertNull(linkedMoment("$link&t=1", video))
+        assertNull(linkedMoment(link, "BBBBBBBBBBB"))
+        assertNull(linkedMoment("#5", ""))
+        assertNull(linkedMoment("/watch?v=$video&t=-2", video))
+        assertNull(linkedMoment("/watch?v=$video#&t=2", video))
+    }
+
+    @Test fun seekTargetsRejectAdsLiveStreamsMissingDurationsAndStaleVideos() {
+        val video = "AAAAAAAAAAA"
+        val now = Now(id = video, state = "paused", duration = 30.0)
+        assertTrue(now.hasMoment(video, 0.0))
+        assertTrue(now.hasMoment(video, 29.0))
+        assertFalse(now.hasMoment(video, 30.0))
+        assertFalse(now.hasMoment(video, Double.NaN))
+        assertFalse(now.copy(id = "BBBBBBBBBBB").hasMoment(video, 1.0))
+        assertFalse(now.copy(duration = 0.0).hasMoment(video, 1.0))
+        assertFalse(now.copy(live = true).hasMoment(video, 1.0))
+        assertFalse(now.copy(ad = true).hasMoment(video, 1.0))
+        assertFalse(Words("Time").containsLink(2, Int.MAX_VALUE))
+    }
+
     @Test fun inboxFiltersKeepOnlyMatchingGroupsAndRestoreHiddenRowsInOrder() {
         val today = Title("now", "Today", "")
         val week = Title("week", "This week", "")

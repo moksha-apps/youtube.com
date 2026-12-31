@@ -72,7 +72,7 @@ function marksOf(node: Json): Map<string, string> {
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
 function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
-  const read = readWatch(data);
+  const read = readWatch(data, id);
   if (!read) return;
   // One filter is no choice, and one that leads elsewhere is none either.
   const main = data.contents?.singleColumnWatchNextResults;

@@ -174,7 +174,7 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
             Label(it.age, Modifier.padding(start = 5.dp), 12.5f, muted, lines = 1)
         }
         var all by remember { mutableStateOf(whole) }
-        Linked(desk, it.body, Modifier.fillMaxWidth().clickable(enabled = !all, onClickLabel = "Read all") { all = true }.animateContentSize(Motion.quick()).padding(top = 3.dp), 15, if (all) Int.MAX_VALUE else 5)
+        Linked(desk, it.body, Modifier.fillMaxWidth().clickable(enabled = !all, onClickLabel = "Read all") { all = true }.animateContentSize(Motion.quick()).padding(top = 3.dp), 15, if (all) Int.MAX_VALUE else 5, video = video)
         Row(Modifier.heightIn(min = 44.dp), verticalAlignment = Alignment.CenterVertically) {
             val key = "commentVote $video/${comment.key}"
             val initial = it.vote.lowercase().ifEmpty { "none" }
