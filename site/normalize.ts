@@ -1,8 +1,9 @@
-import { all, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
+import { publicationClock } from './publication.ts';
+import { all, endsOf, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
 
 /** One row of a list. `key` is unique within its list. */
 export interface Row { key: string; kind: string; data: Json }
-export interface Page { rows: Row[]; more: boolean; chips: Json[]; head: Json | null; tabs: Json[] }
+export interface Page { rows: Row[]; more: boolean; chips: Json[]; head: Json | null; tabs: Json[]; searchFilters: Json[] }
 
 const verified = (node: Json) => {
   const raw = JSON.stringify(node ?? '');
@@ -36,12 +37,26 @@ function acts(menu: Json): [string, string][] {
   });
 }
 
+/** Only an animated thumbnail supplied for this video can play while browsing. */
+export function previewFor(id: string, item: Json): string {
+  if (!isVideo(id) || !item) return '';
+  const animation = find(item, 'movingThumbnailRenderer')?.movingThumbnailDetails;
+  const address = picture(animation, 480);
+  if (!address) return '';
+  try {
+    const url = new URL(address);
+    if (url.protocol !== 'https:' || url.username || url.password || url.port || !/^i[1-4]?\.ytimg\.com$/.test(url.hostname)) return '';
+    return url.pathname.startsWith('/an_webp/' + id + '/') && url.pathname.endsWith('.webp') ? url.href : '';
+  } catch { return ''; }
+}
+
 function classicVideo(it: Json): Json | null {
   if (!isVideo(it?.videoId)) return null;
   const state = overlay(it.thumbnailOverlays);
   const badge = overlay(it.badges);
   return trim({
     id: it.videoId,
+    preview: previewFor(it.videoId, it.richThumbnail),
     title: text(it.headline ?? it.title),
     image: picture(it.thumbnail, 480),
     ...byline(it.shortBylineText ?? it.longBylineText ?? it.bylineText),
@@ -83,7 +98,7 @@ function lockup(it: Json): Row | null {
     const named = facts.length > 2 || !!(who as Json).channel;
     const last = named ? facts.slice(1) : facts;
     return { key: id, kind: 'video', data: trim({
-      id, ...common, by: named ? facts[0] : '', ...who,
+      id, ...common, preview: previewFor(id, it.richThumbnail ?? thumb?.movingThumbnail), by: named ? facts[0] : '', ...who,
       avatar: picture(avatar?.avatar?.avatarViewModel?.image, 88),
       length: badges.find(badge => /^[\d:.]+$/.test(badge.text))?.text,
       views: last[0], age: last[1],
@@ -102,7 +117,8 @@ function short(it: Json): Json | null {
   if (!isVideo(id)) return null;
   const shown = it.overlayMetadata ?? {};
   return trim({
-    id, title: text(shown.primaryText) || text(it.headline) || String(it.accessibilityText ?? '').replace(/, [^,]* - play Short$/i, ''),
+    id, title: text(shown.primaryText) || text(it.headline) || String(it.accessibilityText ?? '').replace(/, [^,]* [-–—] play Short$/i, ''),
+    ...byline(it.shortBylineText ?? it.longBylineText ?? it.bylineText),
     views: text(shown.secondaryText) || text(shown.secondRow) || text(it.viewCountText),
     image: picture(it.thumbnailViewModel?.thumbnailViewModel?.image ?? it.thumbnailViewModel?.image ?? it.thumbnail, 320),
   });
@@ -133,20 +149,36 @@ function post(it: Json): Row | null {
     poll: poll ? trim({ total: text(poll.totalVotes), choices: (poll.choices ?? []).map((choice: Json) => trim({ text: text(choice.text), share: text(choice.votePercentage), chosen: choice.selected, image: picture(choice.image, 320) })) }) : null,
     video: video ? classicVideo(video) : null,
     comments: text(find(it.actionButtons, 'replyButton')?.buttonRenderer?.text),
-    members: !!it.sponsorsOnlyBadge,
+    // Said on purpose, so that a post nobody could tell is not taken for one that everybody may read.
+    members: !!it.sponsorsOnlyBadge, open: !it.sponsorsOnlyBadge,
   }) };
+}
+
+// Only the author's own badge can vouch for the author. A check alone can
+// also mean a selected option, and other badges describe memberships.
+function verifiedCommentAuthor(badges: Json): boolean {
+  const badge = badges?.authorCommentBadgeRenderer ?? badges?.metadataBadgeRenderer;
+  if (!badge) return false;
+  if (badge.style) return badge.style === 'BADGE_STYLE_TYPE_VERIFIED';
+  const label = badge.iconTooltip ?? badge.tooltip ?? badge.accessibility?.accessibilityData?.label ?? badge.label;
+  return badge.icon?.iconType === 'CHECK_CIRCLE_FILLED' && text(label).trim().toLowerCase() === 'verified';
 }
 
 export function comment(it: Json, thread: Json = {}): Row | null {
   if (!it?.commentId) return null;
   const replies = thread.replies?.commentRepliesRenderer;
+  const by = text(it.authorText);
   return { key: it.commentId, kind: 'comment', data: trim({
-    id: it.commentId, by: text(it.authorText), avatar: picture(it.authorThumbnail, 88), ...handleOf(it.authorEndpoint),
+    id: it.commentId, by, avatar: picture(it.authorThumbnail, 88), ...handleOf(it.authorEndpoint),
     body: rich(it.contentText, 6000), age: text(it.publishedTimeText), likes: text(it.voteCount), vote: it.voteStatus === 'INDIFFERENT' ? '' : it.voteStatus,
     replies: replies ? it.replyCount || Number(/\d+/.exec(text(it.repliesCount))?.[0] ?? 0) : 0,
     owner: it.authorIsChannelOwner, pinned: text(it.pinnedCommentBadge?.pinnedCommentBadgeRenderer?.label),
-    hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart, verified: verified(it.authorCommentBadge),
-    mine: /"iconType":"DELETE"/.test(JSON.stringify(it.actionMenu ?? '')),
+    canRate: !!it.actionButtons?.commentActionButtonsRenderer?.likeButton?.toggleButtonRenderer &&
+      !!it.actionButtons.commentActionButtonsRenderer.dislikeButton?.toggleButtonRenderer,
+    hearted: !!it.actionButtons?.commentActionButtonsRenderer?.creatorHeart,
+    verifiedAuthor: !!by.trim() && verifiedCommentAuthor(it.authorCommentBadge),
+    // Moderators can remove other people's comments. Only an edit option signals authorship.
+    mine: !!find(it.actionMenu, 'updateCommentDialogEndpoint') || all(it.actionMenu, 'iconType').includes('EDIT'),
   }) };
 }
 
@@ -159,8 +191,18 @@ function playlist(it: Json): Row | null {
   }) };
 }
 
+/** One line of the bell. What it leads to can be a video, a comment under it or a post. */
+function notice(it: Json): Row | null {
+  const words = text(it.shortMessage);
+  const path = target(it.navigationEndpoint);
+  if (!words) return null;
+  return { key: `notice ${it.notificationId ?? `${path} ${words}`}`, kind: 'notice', data: trim({
+    text: words, age: text(it.sentTimeText), avatar: picture(it.thumbnail, 88), image: picture(it.videoThumbnail, 320), path, fresh: it.read === false,
+  }) };
+}
+
 const VIDEOS = new Set(['videoWithContextRenderer', 'compactVideoRenderer', 'videoCardRenderer', 'videoRenderer', 'gridVideoRenderer', 'playlistVideoRenderer', 'playlistPanelVideoRenderer']);
-const SHELVES = new Set(['shelfRenderer', 'richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel', 'horizontalShelfViewModel', 'horizontalCardListRenderer', 'verticalListRenderer', 'itemSectionRenderer', 'expandedShelfContentsRenderer']);
+const SHELVES = new Set(['shelfRenderer', 'richShelfRenderer', 'reelShelfRenderer', 'gridShelfViewModel', 'horizontalShelfViewModel', 'horizontalCardListRenderer', 'verticalListRenderer', 'itemSectionRenderer', 'expandedShelfContentsRenderer', 'multiPageMenuNotificationSectionRenderer']);
 /** Parts of a page that say nothing about the rows beside them. */
 const SKIP = new Set(['menu', 'header', 'frameworkUpdates', 'trackingParams', 'responseContext', 'commandContext', 'onTap', 'navigationEndpoint', 'subMenu', 'actionMenu', 'engagementPanels', 'richThumbnail', 'inlinePlaybackEndpoint', 'metadata']);
 
@@ -168,6 +210,17 @@ class Reader {
   rows: Row[] = [];
   more = false;
   private seen = new Map<string, number>();
+  private readonly published?: ReturnType<typeof publicationClock>;
+
+  constructor(published?: ReturnType<typeof publicationClock>) { this.published = published; }
+
+  private video(row: Row | null, item: Json) {
+    if (this.published && row?.kind === 'video' && !row.data.upcoming) {
+      const at = this.published(item, row.data.age ?? '');
+      if (at !== undefined) row.data.publishedAtMs = at;
+    }
+    this.push(row);
+  }
 
   push(row: Row | null) {
     if (!row) return;
@@ -183,9 +236,13 @@ class Reader {
   }
 
   private one(name: string, it: Json, inside: number) {
-    if (VIDEOS.has(name)) { const video = classicVideo(it); return this.push(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: it.setVideoId ? { ...video, entry: it.setVideoId } : video }); }
+    if (VIDEOS.has(name)) {
+      const video = classicVideo(it);
+      if (video && it.setVideoId) video.entry = it.setVideoId;
+      return this.video(video && { key: it.setVideoId ? `${video.id} ${it.setVideoId}` : video.id, kind: 'video', data: video }, it);
+    }
     switch (name) {
-      case 'lockupViewModel': return this.push(lockup(it));
+      case 'lockupViewModel': return this.video(lockup(it), it);
       case 'shortsLockupViewModel': case 'reelItemRenderer': { const found = short(it); return this.push(found && { key: `s ${found.id}`, kind: 'short', data: found }); }
       case 'compactChannelRenderer': case 'channelRenderer': return this.push(channel(it));
       case 'channelListItemRenderer': return this.push(channel(it));
@@ -193,11 +250,12 @@ class Reader {
       case 'backstagePostRenderer': case 'sharedPostRenderer': return this.push(post(it.originalPost?.backstagePostRenderer ?? it));
       case 'commentThreadRenderer': return this.push(comment(it.comment?.commentRenderer, it));
       case 'commentRenderer': return this.push(comment(it));
+      case 'notificationRenderer': return this.push(notice(it));
       case 'continuationItemRenderer': this.more = true; return;
       // YouTube also uses this name for reading the same rows again.
       case 'continuations': this.more ||= Array.isArray(it) && it.some(one => !one?.reloadContinuationData); return;
       case 'messageRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.text), text: text(it.subtext?.messageSubtextRenderer?.text) }) });
-      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText), again: renews(it.ctaButton?.buttonRenderer) }) });
+      case 'backgroundPromoRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.bodyText), unclear: unclear(it.ctaButton?.buttonRenderer) }) });
       case 'feedNudgeRenderer': return this.push({ key: `note ${this.rows.length}`, kind: 'note', data: trim({ title: text(it.title), text: text(it.subtitle) }) });
     }
     if (SHELVES.has(name)) return this.shelf(name, it, inside);
@@ -206,7 +264,7 @@ class Reader {
 
   /** A titled group. Shorts and side-scrolling groups become one row; the rest stay rows under a heading. */
   private shelf(name: string, it: Json, inside: number) {
-    const inner = new Reader();
+    const inner = new Reader(this.published);
     inner.walk(it, inside);
     if (!inner.rows.length) { this.more ||= inner.more; return; }
     const head = it.header ?? {};
@@ -225,8 +283,11 @@ class Reader {
   }
 }
 
-/** A list that has grown too old ends with a button that leads nowhere but reads the list again. */
-const renews = (button: Json) => {
+/**
+ * A button that names no destination. YouTube uses one to read a list again that has grown too old, but it may do
+ * anything, so it is never pressed. The app only says that there is one.
+ */
+const unclear = (button: Json) => {
   const to = button?.navigationEndpoint ?? button?.command ?? button?.serviceEndpoint;
   return !!button && !to?.signInEndpoint && !target(to);
 };
@@ -269,32 +330,108 @@ export function pageHead(data: Json): Json | null {
     editable: list.isEditable, by: text(list.ownerText), ...handleOf(list.ownerEndpoint), text: text(list.descriptionText), image: picture(find(list, 'heroPlaylistThumbnailRenderer')?.thumbnail, 720),
   });
   const page = find(data.header, 'pageHeaderViewModel');
-  if (!page) return null;
+  const about = data.metadata?.channelMetadataRenderer;
+  // Some tabs carry only the channel metadata. Do not infer subscription actions.
+  if (!page) {
+    if (!/^UC[\w-]+$/.test(about?.externalId ?? '') || !text(about.title)) return null;
+    return trim({ kind: 'channel', id: about.externalId, title: text(about.title), avatar: picture(about.avatar, 176) });
+  }
   const lines: string[] = (page.metadata?.contentMetadataViewModel?.metadataRows ?? []).flatMap((row: Json) => (row.metadataParts ?? []).map((part: Json) => text(part.text))).filter(Boolean);
   // Public playlists have the same kind of header as channels.
   const plays = all(page.actions, 'watchEndpoint').find(one => one.playlistId)?.playlistId;
-  if (plays) {
+  if (plays && !about?.externalId) {
     const maker = find(page.metadata, 'avatarStackViewModel')?.text;
     const keep = all(page.actions, 'toggleButtonViewModel').find(one => /LIBRARY/.test(find(one.defaultButtonViewModel, 'iconName') ?? ''));
     return trim({
       kind: 'playlist', id: plays, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')),
-      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, kept: keep?.isToggled === true, state: onOff(keep?.isToggled),
+      count: lines.join(' · '), text: text(find(page.description, 'description')), image: picture(find(page.heroImage, 'image'), 720), keepable: !!keep, state: onOff(keep?.isToggled),
     });
   }
-  const about = data.metadata?.channelMetadataRenderer;
+  // A sound has the picture of the Short it came from, and its maker beside that.
+  const cover = find(page.image, 'contentPreviewImageViewModel')?.image;
+  if (cover && !about) {
+    const maker = find(page.metadata, 'avatarStackViewModel')?.text;
+    return trim({ kind: 'sound', title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')), by: text(maker), ...handleOf(find(maker, 'innertubeCommand')), count: lines.join(' · '), image: picture(cover, 480) });
+  }
   const banner = find(page.banner, 'image') ?? page.banner?.imageBannerViewModel?.image;
+  let path = '';
+  if (about?.vanityChannelUrl) {
+    try { path = new URL(about.vanityChannelUrl, 'https://m.youtube.com').pathname; }
+    catch { /* A malformed vanity link does not invalidate a channel ID. */ }
+  }
   return trim({
-    kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')),
+    kind: about ? 'channel' : 'page', id: about?.externalId, title: text(page.title?.dynamicTextViewModel?.text) || text(find(page.title, 'text')) || text(about?.title),
     avatar: picture(find(page.image, 'avatarViewModel')?.image, 176), banner: picture(banner, 1080), handle: lines.find(line => line.startsWith('@')),
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
-    path: about?.vanityChannelUrl ? new URL(about.vanityChannelUrl).pathname : '',
+    path, link: text(page.attribution?.attributionViewModel?.text).trim(), links: text(page.attribution?.attributionViewModel?.suffix).trim(),
+    about: find(page.description, 'continuationCommand')?.token, join: all(page.actions, 'buttonViewModel').some(one => /^join$/i.test(one?.title ?? '')),
     subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
   });
 }
 
+/** The links, totals and dates of a channel, as its About panel says them. */
+export function readAbout(data: Json): Json | null {
+  const about = find(data, 'aboutChannelViewModel');
+  if (!about) return null;
+  const links = all(about.links, 'channelExternalLinkViewModel').map(one => trim({ title: text(one.title), shown: text(one.link), path: target(one.link?.commandRuns?.[0]?.onTap) })).filter(one => one.shown && one.path);
+  return trim({ text: typeof about.description === 'string' ? about.description.slice(0, 6000) : text(about.description), links: links.slice(0, 20), subscribers: text(about.subscriberCountText), videos: text(about.videoCountText), views: text(about.viewCountText), joined: text(about.joinedDateText), country: text(about.country) });
+}
+
+/** Use the page's own search links. The filter data is opaque and can change between queries. */
+export function searchFilters(header: Json): Json[] {
+  const options: Json[] = [];
+  const seen = new Set<string>();
+  for (const group of all(header, 'searchFilterGroupRenderer')) {
+    const category = text(group?.title).trim().slice(0, 80);
+    if (!category || !Array.isArray(group.filters)) continue;
+    for (const item of group.filters) {
+      const filter = item?.searchFilterRenderer;
+      const label = text(filter?.label).trim().slice(0, 80);
+      const address = filter?.navigationEndpoint?.commandMetadata?.webCommandMetadata?.url;
+      if (!label || typeof address !== 'string' || !address.startsWith('/results?') || address.length > 2000) continue;
+      const url = new URL(address, 'https://m.youtube.com');
+      if (!url.searchParams.get('search_query') || url.searchParams.getAll('search_query').length !== 1 ||
+          url.searchParams.getAll('sp').length > 1 || [...url.searchParams.keys()].some(name => !['sp', 'search_query'].includes(name))) continue;
+      const key = category + ' ' + label;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      options.push({ title: category + ' · ' + label, path: url.pathname + url.search, selected: filter.status === 'FILTER_STATUS_SELECTED' });
+      if (options.length >= 50) return options;
+    }
+  }
+  return options;
+}
+
+// Only a direct channel address and an explicit response can signal an unavailable page.
+// Empty tabs and missing metadata alone are normal.
+export function unavailableChannel(path: string, status: number, data?: Json): Page | null {
+  if (!/^\/(?:@[^/?#]+|(?:channel|user|c)\/[^/?#]+)(?:\/(?:videos|shorts|streams|playlists|community|posts|podcasts|featured|about))?\/?$/.test(path.split(/[?#]/)[0]!)) return null;
+  if (status !== 404 && status !== 410) {
+    if (status !== 200 || data?.metadata?.channelMetadataRenderer || !Array.isArray(data?.alerts)) return null;
+    const reported = data.alerts.some((item: Json) => {
+      const alert = item?.alertRenderer;
+      return alert?.type === 'ERROR' && /^This channel (?:does not exist|is not available|is unavailable)\.?$/i.test(text(alert.text).trim());
+    });
+    if (!reported) return null;
+  }
+  return { head: { kind: 'missingChannel' }, rows: [], tabs: [], chips: [], searchFilters: [], more: false };
+}
+
+/** What a search was read as, when that is not what was typed. */
+function corrected(contents: Json): Json | null {
+  const shown = find(contents, 'showingResultsForRenderer') ?? find(contents, 'didYouMeanRenderer');
+  const guess = text(shown?.correctedQuery);
+  if (!guess) return null;
+  const typed = text(shown.originalQuery), path = target(shown.originalQueryEndpoint);
+  return trim({ kind: 'search', guess, ...typed && path && { typed, path } });
+}
+
 /** Reads a first page, or a reply that adds to one. */
-export function readPage(data: Json): Page {
-  const reader = new Reader();
+export function readPage(data: Json, path = ''): Page {
+  const publications = path === '/feed/subscriptions'
+    ? publicationClock(Date.now(), globalThis.document?.documentElement?.lang || globalThis.navigator?.language || 'en')
+    : undefined;
+  const reader = new Reader(publications);
   const added = [...(data.onResponseReceivedActions ?? []), ...(data.onResponseReceivedEndpoints ?? []), ...(data.onResponseReceivedCommands ?? [])]
     .flatMap((action: Json) => action.appendContinuationItemsAction?.continuationItems ?? action.reloadContinuationItemsCommand?.continuationItems ?? []);
   let tabs: Json[] = [];
@@ -302,12 +439,27 @@ export function readPage(data: Json): Page {
   else {
     const found = data.contents?.singleColumnBrowseResultsRenderer?.tabs;
     if (found) {
-      tabs = found.map((tab: Json) => tab.tabRenderer).filter(Boolean).map((tab: Json) => trim({ title: text(tab.title), path: target(tab.endpoint), on: tab.selected === true })).filter((tab: Json) => tab.title && tab.path);
+      tabs = found.map((tab: Json) => tab.tabRenderer).filter(Boolean).map((tab: Json) => trim({ title: text(tab.title), path: target(tab.endpoint), on: tab.selected === true })).filter((tab: Json) => tab.title && tab.path && !tab.path.endsWith('/search'));
       const chosen = found.find((tab: Json) => tab.tabRenderer?.selected) ?? found[0];
       reader.walk(chosen?.tabRenderer?.content);
     } else reader.walk(data.contents ?? data.continuationContents);
   }
-  return { rows: reader.rows, more: reader.more, chips: chips(data), head: pageHead(data), tabs };
+  return { rows: reader.rows, more: reader.more, chips: chips(data), head: path.startsWith('/post/') ? { kind: 'post' } : pageHead(data) ?? corrected(data.contents), tabs, searchFilters: searchFilters(data.header) };
+}
+
+/** Keep only a single sound destination explicitly offered on this Short. */
+function shortSound(overlay: Json): string {
+  const found = new Set<string>();
+  for (const item of all(overlay, 'webCommandMetadata')) {
+    if (typeof item?.url !== 'string' || !item.url.includes('/source/')) continue;
+    try {
+      const url = new URL(item.url, 'https://m.youtube.com');
+      if (!['https://m.youtube.com', 'https://www.youtube.com', 'https://youtube.com'].includes(url.origin)
+          || url.username || url.password || !/^\/source\/[\w-]{11}\/shorts\/?$/.test(url.pathname)) continue;
+      found.add(url.pathname.replace(/\/$/, ''));
+    } catch { /* No usable link. */ }
+  }
+  return found.size === 1 ? [...found][0]! : '';
 }
 
 /** What the website shows over a Short. */
@@ -319,9 +471,12 @@ export function readShort(data: Json): Json | null {
   const bar = find(over, 'reelChannelBarViewModel') ?? {};
   const follow = find(bar, 'subscribeButtonViewModel')?.subscribeButtonViewModel ?? find(bar, 'subscribeButtonViewModel') ?? {};
   const said = all(over, 'buttonViewModel').find(one => one.accessibilityId === 'id.reel_comment_button') ?? {};
+  const head = find(data.engagementPanels, 'videoDescriptionHeaderRenderer') ?? {};
+  const search = all(over, 'shortsSuggestedActionViewModel').map(one => find(one, 'searchEndpoint')?.query).find(one => typeof one === 'string');
+  const whole = find(find(over, 'reelMultiFormatLinkViewModel'), 'watchEndpoint')?.videoId;
   const { channel, handle } = handleOf(find(bar.channelName, 'onTap') ?? find(bar, 'onTap')) as Json;
   return {
-    id, title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
+    id, sound: shortSound(over), soundImage: picture(find(over, 'pivotButtonViewModel')?.thumbnail, 160), search, whole: isVideo(whole) ? whole : undefined, views: text(head.views), date: text(head.publishDate), title: text(find(over, 'shortsVideoTitleViewModel')?.text), likes: text(like.likeCountText), like: find(over, 'likeStatusEntity')?.likeStatus ?? like.likeStatus,
     owner: trim({ name: text(bar.channelName), channel: follow.channelId ?? channel, handle: handle?.replace(/\/shorts$/, ''), avatar: picture(find(bar.decoratedAvatarViewModel, 'image'), 88), ...follows(data, follow) }),
     comments: /\d/.test(said.title ?? '') || /^view .*comment/i.test(said.accessibilityText ?? ''), commentCount: /\d/.test(said.title ?? '') ? said.title : undefined,
   };
@@ -369,8 +524,9 @@ export function readWatch(data: Json): Json | null {
       const reader = new Reader();
       // Shorts and what is watched next can each be a section of their own.
       const sections = main.filter((part: Json) => /related-items/.test(JSON.stringify(part?.itemSectionRenderer?.sectionIdentifier ?? part?.itemSectionRenderer?.targetId ?? '')));
-      reader.walk(sections.length ? sections : main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer));
-      return { rows: reader.rows, more: reader.more, chips: chips(main) };
+      const own = sections.length ? sections : main.filter((part: Json) => !part?.slimVideoMetadataSectionRenderer);
+      reader.walk(own);
+      return { rows: reader.rows, more: reader.more, chips: chips(main), ends: endsOf(own) };
     })(),
     list: list ? trim({ title: text(list.title), id: list.playlistId, at: list.currentIndex, items: all(list.contents, 'playlistPanelVideoRenderer').map(classicVideo).filter(Boolean).slice(0, 100) }) : null,
   };

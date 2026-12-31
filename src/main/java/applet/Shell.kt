@@ -1,29 +1,22 @@
 package applet
 
-import androidx.compose.animation.*
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.*
-import androidx.compose.foundation.gestures.*
+import androidx.compose.animation.core.*
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.*
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.semantics.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-
-internal val TopHeight = 56.dp
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun px(value: Int): Dp = with(LocalDensity.current) { value.toDp() }
@@ -34,9 +27,20 @@ fun Shell(app: App) {
     val desk = app.desk
     Box(Modifier.fillMaxSize()) {
         if (desk != null) {
-            key(desk) { Screens(desk) }
-            SheetOf(desk)
-            if (desk.sheet == null && !covering(desk.player, LocalFrame.current)) Said(app, desk)
+            key(desk) {
+                CompositionLocalProvider(LocalProven provides desk.proven, LocalGrip provides Grip.PAGE) {
+                    Screens(desk)
+                    // Each of these is a window above the pages, so it goes at once and without a movement. It is only
+                    // there again when the same account is proven.
+                    val last = remember { arrayOfNulls<Sheets>(1) }
+                    desk.sheet?.let { last[0] = it }
+                    val video = last[0]?.let(desk::onVideo) == true
+                    if (last[0].let { it == null || desk.shows(it) }) CompositionLocalProvider(LocalProven provides if (video) desk.provenHere else desk.proven, LocalGrip provides if (video) Grip.VIDEO else Grip.PAGE) {
+                        SheetOf(desk); AskOf(desk)
+                    }
+                }
+            }
+            if (desk.sheet.let { it == null || desk.asks(it) } && !covering(desk.player, LocalFrame.current)) Said(app, desk)
         }
     }
 }
@@ -45,7 +49,7 @@ fun Shell(app: App) {
 internal fun covering(player: Player, frame: Frame) = player.stage == Stage.SHORTS || Stand.filling(player, frame)
 
 /** 1 when the video's page is away, 0 when it fills the window. Read it only while drawing. */
-private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> 1f }
+private fun away(player: Player) = when (player.stage) { Stage.WATCH, Stage.MINI -> player.folded.value; else -> if (player.parting != null) player.folded.value else 1f }
 
 @Composable
 private fun BoxScope.Screens(desk: Desk) {
@@ -53,174 +57,194 @@ private fun BoxScope.Screens(desk: Desk) {
     val player = desk.player
     val small = player.stage == Stage.WATCH || player.stage == Stage.MINI
     val low = frame.bottom + frame.tabs
-    // Home first, then the page that plays, so that opening a video is quick and the first list is not slower for it.
-    LaunchedEffect(Unit) {
-        snapshotFlow { desk.feeds.list("/").known }.collect { if (it) { delay(1_500); player.prepare() } }
-    }
-    val content = @Composable {
-        Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
-            val place = desk.place
-            if (desk.tab != Tab.SHORTS && place !is Place.Search) TopBar(desk, place)
-            AnimatedContent(place, Modifier.weight(1f), transitionSpec = { fadeIn(Motion.quick()) togetherWith fadeOut(Motion.quick()) using null }, label = "place") { at ->
-                val room = PaddingValues(bottom = px(low + if (small) frame.mini else 0) + 12.dp)
-                when (at) {
-                    is Place.Page -> if (desk.tab != Tab.SHORTS || at.path != "/shorts") PageScreen(desk, at, room) else Spacer(Modifier.fillMaxSize().background(Color.Black))
-                    is Place.Search -> SearchScreen(desk, at, room)
-                    is Place.Settings -> SettingsScreen(desk, at, room)
-                    is Place.People -> PeopleScreen(desk, at, room)
-                }
-            }
-        }
-    }
     // A field left behind the video would take the keyboard with it whenever the applet has focus again.
     val focus = LocalFocusManager.current
     LaunchedEffect(player.stage == Stage.WATCH) { if (player.stage == Stage.WATCH) focus.clearFocus() }
     val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
     // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.then(if (hidden) Modifier.clearAndSetSemantics { } else Modifier)) { content() }
-    if (player.stage == Stage.WATCH || small && !hidden) WatchPage(desk, Modifier.graphicsLayer {
-        translationY = away(player) * (size.height - low - frame.mini)
-        alpha = (1f - away(player) * 1.2f).coerceIn(0f, 1f)
-    })
-    if (small) MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low)).graphicsLayer { alpha = ((away(player) - .4f) / .6f).coerceIn(0f, 1f); translationY = if (away(player) == 0f) size.height * 4 else 0f })
-    TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height })
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
+        Travel(desk, low + if (small) frame.bar else 0)
+    }
+    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
+        // The page stays under the picture on every way it takes.
+        translationY = Stand.move(player, frame).let { it.y - it.rest.y }
+        // A page without a video has nothing to show, and what says so fades over the page behind it.
+        alpha = if (player.absent) 0f else (1f - away(player) * 1.2f).coerceIn(0f, 1f)
+    }) }
+    // The Create square rests above the bars and rises with the small player.
+    if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
+        // What the Create sheet says about drafts is ready before it opens.
+        val ready = desk.proven && desk.app.foreground
+        LaunchedEffect(desk, ready) { if (ready) { delay(1_500); desk.place.list.rested(); desk.readDrafts() } }
+        val lift = animateFloatAsState(if (small) frame.bar.toFloat() else 0f, Motion.quick(), label = "lift")
+        CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
+            .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
+    }
+    if (small && !hidden || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+        alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
+        translationY = player.dropped.value * size.height
+    } }
+    CompositionLocalProvider(LocalGrip provides Grip.FREE) { TabBar(desk, Modifier.align(Alignment.BottomCenter).graphicsLayer { translationY = (1f - away(player)) * size.height }.inert(player.behind)) }
 }
 
-@Composable
-private fun TopBar(desk: Desk, place: Place) {
-    val frame = LocalFrame.current
-    val name = when (place) {
-        is Place.Page -> if (place.path == "/") "Home" else place.title.ifEmpty { desk.feeds.info("page:${place.path}").value?.optJSONObject("head")?.optString("title").orEmpty() }
-        is Place.Settings -> "Settings"
-        is Place.People -> "Accounts"
-        is Place.Search -> ""
-    }
-    Row(Modifier.fillMaxWidth().padding(top = px(frame.top)).height(TopHeight).padding(start = if (desk.deep) 4.dp else Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (desk.deep) IconButton(Glyph.BACK, "Back") { desk.back() }
-        Label(name, Modifier.weight(1f).padding(horizontal = if (desk.deep) 4.dp else 0.dp).semantics { heading() }, if (desk.deep) 18 else 24, weight = FontWeight.Bold, lines = 1)
-        if (place is Place.Page) IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
-        if (!desk.deep) Face(desk.live.person, Modifier.padding(horizontal = 8.dp)) { desk.sheet = Sheets.Accounts }
-    }
-}
+/** Whether the page on screen offers to make something. */
+private val Desk.creates get() = !live.guest && !live.person.privateViewing && tab == Tab.HOME && root(place)
 
-/** The account in use, as a picture or a letter. */
-@Composable
-fun Face(person: Person, modifier: Modifier = Modifier, size: Dp = 32.dp, press: (() -> Unit)? = null) {
-    val touch = if (press == null) Modifier else Modifier.clickable(role = Role.Button, onClick = press).semantics { contentDescription = "Accounts" }
-    Box(modifier.size(size.coerceAtLeast(if (press == null) size else 40.dp)).clip(CircleShape).then(touch), Alignment.Center) {
-        if (person.avatar.isNotEmpty()) CompositionLocalProvider(LocalImages provides LocalAlbum.current(person)) { Picture(person.avatar, with(LocalDensity.current) { size.roundToPx() }, Modifier.size(size), CircleShape) }
-        else Box(Modifier.size(size).background(surface, CircleShape), Alignment.Center) { Icon(Glyph.PERSON, color = muted, size = size * .6f) }
-    }
-}
+/**
+ * Whether the page stays built while another is open: the first page of a tab, the one a tab would show again, and the
+ * one Back leads to. Only lists are worth it, and what is written in a field is not left lying about.
+ */
+private fun Desk.keeps(place: Place) = place is Place.Page && place.path != "/shorts" && (root(place) || returns(place))
 
+/**
+ * The open page, and the way from one to the next. A deeper page comes in from the end edge and Back returns it there.
+ * Between tabs the new page is there at once and only shifts a little, in the order of the bar. While a finger holds the Back gesture, [Desk.leaving]
+ * moves the page part of the way.
+ */
 @Composable
-private fun TabBar(desk: Desk, modifier: Modifier) {
-    val frame = LocalFrame.current
-    // Under a Short the bar is black like the picture, so both read as one screen.
-    val black = desk.tab == Tab.SHORTS
-    Column(modifier.fillMaxWidth().background(if (black) Color.Black else card).pointerInput(Unit) { detectTapGestures { } }) {
-        if (!black) Divider()
-        Row(Modifier.fillMaxWidth().height(px(frame.tabs)).selectableGroup(), Arrangement.SpaceEvenly) {
-            for (tab in desk.tabs) {
-                val on = tab == desk.tab
-                val tint = if (black) Color.White.copy(alpha = if (on) 1f else .65f) else if (on) accent else muted
-                Column(Modifier.weight(1f).fillMaxHeight().clickable(role = Role.Tab) { desk.show(tab) }.semantics { selected = on }, Arrangement.Center, Alignment.CenterHorizontally) {
-                    Icon(tab.glyph, color = tint)
-                    Label(tab.title, Modifier.padding(top = 2.dp), 11, tint, if (on) FontWeight.Bold else FontWeight.Medium, 1)
+private fun Travel(desk: Desk, low: Int) {
+    val still = LocalReducedMotion.current
+    val seek = remember(desk) { SeekableTransitionState(desk.spot) }
+    LaunchedEffect(desk, still) {
+        snapshotFlow { desk.leaving to desk.spot }.collectLatest { (part, now) ->
+            val beneath = desk.beneath
+            when {
+                still -> seek.snapTo(now)
+                part != null && beneath != null -> seek.seekTo(part * .6f, beneath)
+                seek.currentState.place !== now.place -> seek.animateTo(now)
+                // Another tab was on its way and shows already, while presses belong to this page again.
+                seek.targetState.tab != now.tab -> seek.snapTo(now)
+                seek.fraction > 0f -> {
+                    // The gesture was given up, so the page goes back to where it rests.
+                    coroutineScope { animate(seek.fraction, 0f, animationSpec = Motion.quick()) { at, _ -> launch { seek.seekTo(at) } } }
+                    seek.snapTo(now)
                 }
+                else -> seek.snapTo(now)
             }
         }
-        Spacer(Modifier.height(px(frame.bottom)))
+    }
+    val move = rememberTransition(seek, "place")
+    val from = move.currentState
+    val to = move.targetState
+    // The pages on their way, in the order they came. One that was overtaken stays until all rest, because it may still be fading.
+    val going = remember { ArrayList<Spot>() }
+    if (from.place === to.place) going.removeAll { it.place !== to.place }
+    for (one in listOf(from, to)) going.indexOfFirst { it.place === one.place }.let { at -> if (at < 0) going.add(one) else going[at] = one }
+    // A list that was open is kept as it is, so that going back to it only moves it.
+    val built = remember { ArrayList<Spot>() }
+    built.removeAll { old -> going.none { it.place === old.place } && !desk.keeps(old.place) }
+    for (one in going) built.indexOfFirst { it.place === one.place }.let { at -> if (at < 0) built.add(one) else built[at] = one }
+    Box(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+        for (one in built.toList()) key(one.place) { Leaf(desk, move, one, going.indexOfFirst { it.place === one.place }, low) }
     }
 }
 
-/** Opens the small bar on a tap or a swipe up, and ends the video on a swipe down. */
-internal fun Modifier.miniTouch(player: Player): Modifier = pointerInput(player) { detectTapGestures { player.unfold() } }.pointerInput(player) {
-    var moved = 0f
-    detectVerticalDragGestures(onDragStart = { moved = 0f }, onDragEnd = { if (moved < -24.dp.toPx()) player.unfold() else if (moved > 24.dp.toPx()) player.close() }) { change, by -> change.consume(); moved += by }
+/** One page of [Travel], the [order]th of those on their way, or one that waits out of sight when that is below 0. */
+@Composable
+private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low: Int) {
+    val dp = LocalDensity.current.density
+    val shown = move.animateFloat({ fading(initialState, targetState, mine) }, "shown") { if (it.place === mine.place) 1f else 0f }
+    val shift = move.animateFloat({ sliding(initialState, targetState, mine) }, "shift") { aside(mine, it) * dp }
+    val away = rememberUpdatedState(order < 0)
+    // What waits is not laid out anew for a bar that comes or goes meanwhile.
+    val held = remember { intArrayOf(low) }
+    if (order >= 0) held[0] = low
+    Box(Modifier.zIndex(mine.depth + order * .01f).graphicsLayer { alpha = if (away.value) 0f else shown.value; translationX = shift.value }.fillMaxSize().inert(mine.place !== desk.place)) {
+        // A page that nobody can see, or that may not be seen now, begins nothing new. It goes on when it is back in sight.
+        val idle = remember { derivedStateOf { away.value || !desk.sees(mine.place) } }
+        CompositionLocalProvider(LocalAway provides away, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
+    }
 }
 
+/** Whether [place] is the open page, with its account proven, the app in front and neither a video nor the website over all of it. */
+internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
+
+/** Whether the page something is on may start nothing now, such as a picture or the next rows. */
+internal val LocalIdle = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
+
+/** Whether the page something is on waits out of sight, so that nothing on it turns for nobody. */
+internal val LocalAway = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
+
+/** Where a page lies while another is open, in dp from its place. A deeper one is to the end, one before it a little to the start. */
+private fun aside(mine: Spot, open: Spot) = when {
+    mine.place === open.place -> 0
+    mine.tab != open.tab -> if (mine.tab > open.tab) 8 else -8
+    mine.depth > open.depth -> 24
+    mine.depth < open.depth -> -8
+    else -> 0
+}
+
+/** Between tabs nothing fades. Two whole pages that can be seen through cost more to draw than all the rest of a tab change. */
+private fun fading(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
+    from.tab != to.tab -> snap()
+    mine.place === to.place -> if (to.depth > from.depth) Motion.page() else Motion.quick()
+    mine.place === from.place && to.depth != from.depth -> Motion.pageOut()
+    else -> Motion.quickOut()
+}
+
+/** Between tabs only the page that comes moves. */
+private fun sliding(from: Spot, to: Spot, mine: Spot): FiniteAnimationSpec<Float> = when {
+    mine.place === to.place -> if (from.tab == to.tab) Motion.page() else Motion.quick()
+    mine.place === from.place && from.tab == to.tab -> if (to.depth < from.depth) Motion.pageOut() else Motion.page()
+    else -> Motion.gone()
+}
+
+/** One page with the bar that belongs to it. */
 @Composable
-private fun MiniBar(desk: Desk, modifier: Modifier) {
-    val frame = LocalFrame.current
+private fun PageOf(desk: Desk, at: Place, low: Int) {
+    // Shorts lie over their page, which stays black below them.
+    if (at is Place.Page && at.path == "/shorts" && desk.root(at)) { if (desk.player.limited != null) ShortsLimit(desk, px(low)) else Spacer(Modifier.fillMaxSize().background(Color.Black)); return }
+    val clear = if (at is Place.Page && at.path == "/") FabSize + FabLift + 12.dp else 12.dp
+    val room = PaddingValues(bottom = px(low) + clear)
+    Column(Modifier.fillMaxSize().background(paper)) {
+        TopBar(desk, at)
+        val late = remember(desk) { mutableStateOf(false) }
+        Stuck(desk, late)
+        when (at) {
+            // The bar comes first and the list a frame later. A list that was kept is there already.
+            is Place.Page -> if (steps(2) > 1) PageScreen(desk, at, room, late) else if (at.shapes.alpha > 0f) Bones(at, false)
+            is Place.Arrange -> Veil(!desk.proven, lines = true) { ArrangeScreen(desk, at, room) }
+            is Place.Search -> SearchScreen(desk, at, room)
+            is Place.Settings -> SettingsScreen(desk, at, room)
+            is Place.People -> Veil(!desk.proven, lines = true) { PeopleScreen(desk, at, room) }
+            is Place.Make -> Veil(!desk.proven, lines = true) { MakeScreen(desk, at, room) }
+        }
+    }
+}
+
+/** How long the account may stay unproven before that is explained, and how long without a connection. */
+private const val SLOW = 12_000L
+private const val SLOW_OFFLINE = 2_000L
+
+/** What belongs to the account is hidden while it is not proven. When that lasts, this says so and what can be done. [late] tells the page below. */
+@Composable
+private fun Stuck(desk: Desk, late: MutableState<Boolean>) {
+    val app = desk.app
+    Unproven(desk, !desk.proven && app.foreground && !app.checking && !desk.live.website, { app.prove() }, late) { Others(app, desk.live.person) }
+}
+
+/** The page that plays is proven by itself, so it waits and is asked again by itself, whatever the page behind it says. */
+@Composable
+internal fun PlayerStuck(desk: Desk) {
     val player = desk.player
-    val now = player.now
-    val line = accent
-    Row(modifier.fillMaxWidth().height(px(frame.mini)).background(card).drawWithContent {
-        drawContent()
-        drawRect(colorOf(desk).line, size = size.copy(height = 1f))
-        if (!now.live && now.duration > 0) drawRect(line, androidx.compose.ui.geometry.Offset(0f, size.height - 2.dp.toPx()), androidx.compose.ui.geometry.Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
-    }.miniTouch(player).semantics { onClick("Open the video") { player.unfold(); true } }, verticalAlignment = Alignment.CenterVertically) {
-        // The picture itself lies above this.
-        Spacer(Modifier.width(px(frame.mini * 16 / 9)))
-        Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
-            Label(player.title, size = 14, weight = FontWeight.Medium, lines = 1)
-            Label(player.by, size = 12, color = muted, lines = 1)
-        }
-        IconButton(if (now.playing || now.busy) Glyph.PAUSE else Glyph.PLAY, if (now.playing) "Pause" else "Play") { player.toggle() }
-        IconButton(Glyph.CLOSE, "Close the video") { player.close() }
-    }
-}
-
-private fun colorOf(desk: Desk) = desk.app.palette
-
-/** A short message above the tabs. */
-@Composable
-internal fun BoxScope.Said(app: App, desk: Desk) {
-    val frame = LocalFrame.current
-    val told = app.told
-    var last by remember { mutableStateOf(told) }
-    if (told != null) last = told
-    LaunchedEffect(told) { if (told != null) { delay(if (told.action.isEmpty()) 3_500 else 6_500); if (app.told === told) app.told = null } }
-    val room = frame.bottom + if (desk.sheet != null || desk.player.stage == Stage.WATCH) 0 else frame.tabs + if (desk.player.stage == Stage.MINI) frame.mini else 0
-    // Over a full screen it stays clear of the time and the bar to seek with.
-    val lift = if (desk.sheet == null && Stand.filling(desk.player, frame)) 64.dp else 0.dp
-    AnimatedVisibility(told != null, Modifier.align(Alignment.BottomCenter).padding(bottom = px(room) + lift), enter = fadeIn(Motion.quick()) + slideInVertically(Motion.quick()) { it / 2 }, exit = fadeOut(Motion.quick())) {
-        Row(Modifier.padding(12.dp).widthIn(max = 560.dp).fillMaxWidth().heightIn(min = 48.dp).clip(RoundedCornerShape(14.dp)).background(ink).padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Label(last?.text.orEmpty(), Modifier.weight(1f).padding(vertical = 12.dp).semantics { liveRegion = LiveRegionMode.Polite }, 14, paper)
-            val action = last?.action.orEmpty()
-            if (action.isNotEmpty()) Box(Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { last?.run?.invoke(); app.told = null }.padding(horizontal = 12.dp), Alignment.Center) {
-                Label(action, size = 14, color = colors.highlight.takeIf { !colors.dark } ?: colors.accent.let { MokshaLight.accent }, weight = FontWeight.Bold)
-            }
-        }
-    }
-}
-
-/** Lies over everything for as long as it is not proven whose page is open. */
-@Composable
-fun Cover(app: App) {
-    val frame = LocalFrame.current
-    Column(Modifier.fillMaxSize().background(paper).pointerInput(Unit) { detectTapGestures { } }.padding(top = px(frame.top), bottom = px(frame.bottom))) {
-        when (val state = app.state) {
-            is State.Opening -> {
-                Row(Modifier.fillMaxWidth().height(TopHeight).padding(horizontal = Gutter), verticalAlignment = Alignment.CenterVertically) {
-                    Label("Home", Modifier.weight(1f), 24, weight = FontWeight.Bold)
-                    Face(state.person)
-                }
-                CardBones(3)
-            }
-            is State.SigningIn -> Middle("Sign in with Google", "Google's own page opens here. This applet never sees your password.") {
-                if (app.live?.website != true) Action("Open again", tone = Tone.MAIN) { app.signInAgain() }
-                Others(app, state.person)
-            }
-            is State.Expired -> Middle("Signed out", "YouTube asks ${state.person.name.ifEmpty { "this account" }} to sign in again.") {
-                Action("Sign in again", tone = Tone.MAIN) { app.signInAgain() }
-                Others(app, state.person)
-            }
-            is State.Broken -> Middle("YouTube did not open", "Check the connection and try again.") {
-                Action("Try again", tone = Tone.MAIN) { app.retry() }
-                Others(app, state.person)
-            }
-            is State.Open -> Box(Modifier.fillMaxSize(), Alignment.Center) { Spinner() }
-        }
-    }
+    // A video that does not load says so in its own place and has its own button.
+    val own = desk.live.playing.now?.owner == desk.owner || player.problem.isNotEmpty() || player.path.isEmpty()
+    Unproven(desk, !own && desk.app.foreground && !player.away && !desk.live.website, { player.reprove() })
 }
 
 @Composable
-private fun Middle(title: String, detail: String, actions: @Composable RowScope.() -> Unit) = Box(Modifier.fillMaxSize(), Alignment.Center) { Blank(title, detail, actions) }
-
-@Composable
-private fun Others(app: App, person: Person) {
-    val next = app.people.all.firstOrNull { it.handle != person.handle } ?: Person.GUEST
-    if (!person.guest) Action(if (next.guest) "Use as guest" else "Use ${next.name}") { app.switch(next) }
+private fun Unproven(desk: Desk, waits: Boolean, again: () -> Unit, late: MutableState<Boolean> = remember(desk) { mutableStateOf(false) }, more: @Composable RowScope.() -> Unit = {}) {
+    val offline = desk.app.reach.offline
+    var tries by remember(desk) { mutableIntStateOf(0) }
+    var stuck by late
+    // Once it is said it stays, also when the connection comes or goes. Only the answer or another try takes it away.
+    LaunchedEffect(desk, waits, tries, offline) { if (!waits) stuck = false else if (!stuck) { delay(if (offline) SLOW_OFFLINE else SLOW); stuck = true } }
+    Notice(stuck && waits, when {
+        offline -> "You're offline. What belongs to your account is hidden until the connection is back."
+        desk.live.guest -> "YouTube is taking a while to answer."
+        else -> "YouTube has not said whose page this is, so what belongs to your account is hidden."
+    }, if (offline) Glyph.OFFLINE else Glyph.CLOCK) {
+        Action("Try again", tone = Tone.PLAIN, small = true) { stuck = false; tries++; again() }
+        more()
+    }
 }

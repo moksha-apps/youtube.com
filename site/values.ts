@@ -28,6 +28,15 @@ export function all(node: Json, key: string, into: Json[] = [], depth = 18): Jso
   return into;
 }
 
+/** YouTube writes one and the same mark with and without its escapes. */
+export const even = (mark: Json): string => {
+  if (typeof mark !== 'string') return '';
+  try { return decodeURIComponent(mark); } catch { return mark; }
+};
+/** What a button or the end of a list asks YouTube for. Every new end has another one. */
+export const markOf = (node: Json) => even(find(node, 'continuationCommand')?.token);
+export const endsOf = (node: Json): string[] => all(node, 'continuationItemRenderer').map(markOf).filter(Boolean);
+
 /** The smallest picture at least `width` wide, or the widest there is. */
 export function picture(value: Json, width: number): string {
   const sources: Json[] = value?.sources ?? value?.thumbnails ?? value?.image?.sources ?? [];
@@ -71,10 +80,14 @@ export function target(endpoint: Json): string {
   if (at.browseEndpoint) return (base && !url.startsWith(`${base}/`) ? base : '') || (url.startsWith('/') ? url : at.browseEndpoint.browseId?.startsWith('UC') ? `/channel/${at.browseEndpoint.browseId}` : '');
   if (!url) return '';
   try {
-    const to = new URL(url, 'https://m.youtube.com');
-    if (to.pathname === '/redirect' && to.searchParams.get('q')) return to.searchParams.get('q')!;
-    if (to.hostname === 'm.youtube.com' || to.hostname === 'www.youtube.com' || to.hostname === 'youtube.com') return to.pathname + to.search;
-    return to.protocol === 'https:' || to.protocol === 'http:' ? to.href : '';
+    let to = new URL(url, 'https://m.youtube.com');
+    const own = () => ['m.youtube.com', 'www.youtube.com', 'youtube.com'].includes(to.hostname);
+    // YouTube's own way out names where it goes. That address is as unknown as any other, so it is checked like one.
+    const out = own() && to.pathname === '/redirect' ? to.searchParams.get('q') : null;
+    if (out) to = new URL(out);
+    if (to.protocol !== 'https:' && to.protocol !== 'http:') return '';
+    if (own()) return to.pathname + to.search;
+    return to.href;
   } catch { return ''; }
 }
 
@@ -106,3 +119,33 @@ export const source = (element: Element | null | undefined): Json => (element as
 
 /** The list an address of the website is about. */
 export const listIn = (address: string | null | undefined) => { try { return new URL(address!, location.origin).searchParams.get('list'); } catch { return null; } };
+
+/** Whether scrolling could bring it into the window. What the website parks beside or above the page, or beside a list, is there for nobody. */
+function reachable(element: Element): boolean {
+  let box = element.getBoundingClientRect();
+  for (let around = element.parentElement; around && around !== document.body; around = around.parentElement) {
+    if (around.scrollWidth <= around.clientWidth && around.scrollHeight <= around.clientHeight || !/auto|scroll/.test(getComputedStyle(around).overflow)) continue;
+    const frame = around.getBoundingClientRect();
+    if (box.right + around.scrollLeft <= frame.left || box.bottom + around.scrollTop <= frame.top) return false;
+    box = frame;
+  }
+  return box.right > 0 && box.left < innerWidth && box.bottom + scrollY > 0;
+}
+
+export const shownAt = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return box.width > 0 && box.height > 0 && getComputedStyle(element).visibility === 'visible' && reachable(element);
+};
+
+/** Whether some of it is in the window now, for what the website keeps ready just outside. */
+export const inWindow = (element: Element) => {
+  const box = element.getBoundingClientRect();
+  return shownAt(element) && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
+};
+
+/** The one button in sight that can be meant, or null when there are none or several. One that nobody can see is never meant. A button around another one counts as the same. */
+export function only(found: HTMLElement[]): HTMLElement | null {
+  const seen = found.filter(shownAt);
+  const shown = seen.filter(one => !seen.some(other => other !== one && one.contains(other)));
+  return shown.length === 1 ? shown[0]! : null;
+}

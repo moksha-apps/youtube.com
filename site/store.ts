@@ -6,7 +6,7 @@ import type { Json } from './values.ts';
  * What the page holds for one list. The app reads `batches` parts in order from the `batch` feed,
  * under `<list>/<run>/<number>`.
  */
-interface List { run: string; batches: number; more: boolean; problem: string; known: Set<string> }
+interface List { run: string; batches: number; more: boolean; problem: string; /** There is more, but the list is as long as it may get. */ cut?: boolean; known: Set<string>; /** Where its answers said that it goes on. */ ends: Set<string> }
 
 const LISTS_MAX = 40;
 const ROWS_MAX = 40;
@@ -39,14 +39,14 @@ export function info(key: string, value: Json) {
 export const holds = (key: string) => lists.has(key);
 export const replies = (key: string) => counts.get(key) ?? 0;
 
-function announce(key: string, { run, batches, more, problem }: Omit<List, 'known'>) {
+function announce(key: string, { run, batches, more, cut = false, problem }: Omit<List, 'known' | 'ends'>) {
   counts.set(key, replies(key) + 1);
   if (counts.size > LISTS_MAX * 5) for (const old of counts.keys()) if (old !== key && !lists.has(old)) { counts.delete(old); break; }
-  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, problem, replies: replies(key) });
+  for (const name of both('timeline')) page?.feed(name, key).set({ run, batches, more, cut, problem, replies: replies(key) });
 }
 
 function open(key: string): List {
-  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', known: new Set() };
+  const fresh: List = { run: `${Date.now().toString(36)}-${++runs}`, batches: 0, more: true, problem: '', known: new Set(), ends: new Set() };
   lists.delete(key);
   lists.set(key, fresh);
   if (lists.size > LISTS_MAX) for (const old of lists.keys()) if (old !== key && !stays(old)) { lists.delete(old); counts.delete(old); break; }
@@ -73,8 +73,8 @@ function send(key: string, current: List, rows: Row[]) {
   flush();
 }
 
-/** Starts a list, or adds to it. */
-export function accept(key: string, rows: Row[], more: boolean, append: boolean) {
+/** Starts a list, or adds to it. `ends` says where YouTube goes on after these rows. Without it nobody knows whether that moved. */
+export function accept(key: string, rows: Row[], more: boolean, append: boolean, ends: string[] = []) {
   // Next rows of a list that was let go would stand there without the first ones.
   if (append && !lists.has(key)) return reject(key, 'failed');
   const current = append ? lists.get(key)! : open(key);
@@ -82,11 +82,28 @@ export function accept(key: string, rows: Row[], more: boolean, append: boolean)
   lists.delete(key);
   lists.set(key, current);
   const fresh = rows.filter(row => !current.known.has(row.key) && current.known.add(row.key));
+  // There is more, and still not one row. That does not make the list empty.
+  if (append && more && !current.known.size) return reject(key, 'failed');
   current.problem = '';
-  // An answer with nothing new would only be asked for again.
-  current.more = more && (!append || fresh.length > 0) && current.known.size < LIST_MAX;
+  // Rows that were here already are not the end while the list goes on from another place. The app counts how often that
+  // happens. The same place again would only bring the same answer.
+  const moved = !ends.length || ends.some(end => !current.ends.has(end));
+  for (const end of ends) current.ends.add(end);
+  const goes = more && (!append || fresh.length > 0 || moved);
+  current.cut = current.known.size > LIST_MAX || goes && current.known.size === LIST_MAX;
+  current.more = goes && !current.cut;
   send(key, current, fresh);
   announce(key, current);
+}
+
+/** A creation result adds a row, without signalling completion of a request for the next page. */
+export function appendCreated(key: string, row: Row) {
+  const list = lists.get(key);
+  if (!list || list.known.has(row.key) || list.known.size >= LIST_MAX || list.cut || list.problem) return false;
+  list.known.add(row.key);
+  send(key, list, [row]);
+  announce(key, list);
+  return true;
 }
 
 export function reject(key: string, problem: 'failed' | 'limit' | 'changed' | 'account') {

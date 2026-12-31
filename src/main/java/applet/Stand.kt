@@ -2,31 +2,48 @@ package applet
 
 import android.app.Activity
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Rect
 import android.graphics.drawable.ColorDrawable
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.view.View
 import android.widget.FrameLayout
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import computer.nirvana.moksha.client.ClientFailure
+import computer.nirvana.moksha.runtime.PagePlace
 import computer.nirvana.moksha.runtime.SiteOptions
+import computer.nirvana.moksha.sdk.Session
+import kotlin.math.atan2
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /** The window in pixels, and what the system draws over it. */
-@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0) {
+@Immutable data class Frame(val width: Int = 0, val height: Int = 0, val top: Int = 0, val bottom: Int = 0, val density: Float = 1f, val keyboard: Int = 0, val fontScale: Float = 1f, val said: Int = 0) {
     val phone get() = min(width, height) < 600 * density
     val wide get() = width > height
     val tabs get() = (56 * density).roundToInt()
+    /** The room for the app's own button beside an ad. */
+    val beside get() = (56 * density).roundToInt()
+    /** The picture of the small bar. */
     val mini get() = (60 * density).roundToInt()
+    /** Large text has no room beside that picture, so all of the title and the channel stand above it, as high as they are ([said]). */
+    val title get() = if (fontScale >= LARGE) said.coerceIn((58 * density).roundToInt(), maxOf((58 * density).roundToInt(), height / 3)) else 0
+    val bar get() = mini + title
 }
 @Immutable data class Box4(val x: Float, val y: Float, val width: Int, val height: Int)
 @Immutable data class Move(val rest: Box4, val scale: Float, val x: Float, val y: Float)
@@ -42,11 +59,14 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         private set
     private var clip: FrameLayout? = null
     private var page: FrameLayout? = null
-    private var chat: FrameLayout? = null
     private var over: View? = null
+    private var chat: FrameLayout? = null
     private var base: View? = null
     private var pages: View? = null
-    val playerHeld get() = clip?.childCount ?: 0 > 0
+    /** Lies over the page that plays while nobody is proven. It is part of the picture, so it also covers the small window. */
+    private var shade: View? = null
+    private var shaded = false
+    val playerHeld get() = page != null
     /** What the window shows where nothing else does. */
     var paper = Color.BLACK
         set(value) { field = value; pages?.setBackgroundColor(value); back() }
@@ -62,18 +82,22 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         addView(cover)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> measured(insets); insets }
         scope.launch { snapshotFlow { arrange() }.collect(::draw) }
+        // Home does not use this font, so the first other tab would read its file while it slides in.
+        scope.launch(Dispatchers.IO) { runCatching { ResourcesCompat.getFont(activity, applet.android.R.font.ibm_plex_mono) } }
     }
 
     private fun measured(insets: WindowInsetsCompat? = ViewCompat.getRootWindowInsets(this)) {
         val bars = insets?.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0)
+        if (width > 0) frame = Frame(width, height, bars?.top ?: 0, bars?.bottom ?: 0, resources.displayMetrics.density, insets?.getInsets(WindowInsetsCompat.Type.ime())?.bottom ?: 0, resources.configuration.fontScale, frame.said)
     }
+    /** How high the words above the picture of the small bar came out. */
+    fun titled(high: Int) { if (frame.said != high) frame = frame.copy(said = high) }
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) { super.onSizeChanged(w, h, oldw, oldh); measured() }
 
     private fun compose(content: @Composable () -> Unit) = ComposeView(activity).apply {
         // Mounting moves this view. What it shows must survive that.
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-        setContent { Themed(app.palette) { CompositionLocalProvider(LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, content = content) } }
+        setContent { Themed(app.palette) { CompositionLocalProvider(LocalReducedMotion provides (app.desk?.still ?: app.still), LocalImages provides app.desk?.images, LocalAlbum provides app::album, LocalFrame provides frame, LocalStop provides app, content = content) } }
     }
 
     /** New views for a new session. Those of the last one are gone by now. */
@@ -83,38 +107,82 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val screen = compose { Shell(app) }.apply { setBackgroundColor(app.palette.paper.toArgb()) }
         pages = screen
         val picture = FrameLayout(activity).apply { setBackgroundColor(Color.BLACK); visibility = GONE; reach(false) }
+        // It takes the finger as well, so nothing unseen is pressed.
+        shade = View(activity).apply { setBackgroundColor(Color.BLACK); isClickable = true; importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO; visibility = GONE }
+        picture.addView(shade, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         val controls = compose { Controls(app) }
         base = slot; clip = picture; over = controls
         addView(slot, 0); addView(picture, 1); addView(controls, 2)
         live.session.mount(MAIN, slot, screen, app.palette.paper.toArgb()) { android.util.Log.w("applet", "website: $it") }
+        // It has sound only while the person looks at it. See App.seen.
+        try { live.session.setAudioMuted(MAIN, true) } catch (_: ClientFailure) { }
     }
 
     suspend fun holdPlayer(live: Live) {
         val slot = FrameLayout(activity)
         val into = clip ?: return
         page = slot
-        into.addView(slot, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
+        slot.speak(!shaded)
+        into.addView(slot, 0, LayoutParams(LayoutParams.MATCH_PARENT, app.desk?.player?.let { page(it, frame) } ?: LayoutParams.MATCH_PARENT))
         // A page with no size does not lay out, so it has one before it is seen.
-        live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
+        var attached = false
+        try {
+            live.session.mount(PLAYER, slot, View(activity).apply { setBackgroundColor(Color.BLACK) }, Color.BLACK, SiteOptions(autoplay = true)) { android.util.Log.w("applet", "player: $it") }
+            attached = true
+        } finally {
+            if (!attached) {
+                into.removeView(slot)
+                if (page === slot) page = null
+            }
+        }
     }
 
-    /** The website's own chat, which goes in the place of the page under the picture. */
+    fun dropPlayer() { page?.let { it.removeAllViews(); clip?.removeView(it) }; page = null }
+
+    /** YouTube's own chat page, for as long as the person visits it. Until it is shown it lies under the applet's own pages. */
     suspend fun holdChat(live: Live) {
-        val slot = FrameLayout(activity).apply { visibility = INVISIBLE }
+        val slot = FrameLayout(activity)
         chat = slot
-        addView(slot, 1, LayoutParams(frame.width.coerceAtLeast(1), (frame.height / 2).coerceAtLeast(1)))
-        live.session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
+        var attached = false
+        try { under(live.session, slot); attached = true } finally { if (!attached) dropChat() }
+    }
+
+    fun dropChat() { chat?.let(::drop); chat = null }
+
+    /** The page public chats are read from, in a session of its own. Nothing can reach it under the applet's own pages. */
+    suspend fun holdReader(session: Session): FrameLayout {
+        val slot = FrameLayout(activity)
+        var attached = false
+        try { under(session, slot); attached = true } finally { if (!attached) drop(slot) }
+        return slot
+    }
+
+    fun drop(slot: FrameLayout) { slot.removeAllViews(); removeView(slot) }
+
+    private suspend fun under(session: Session, slot: FrameLayout) {
+        rest(slot, true)
+        addView(slot, if (base == null) 0 else 1)
+        session.mount(CHAT, slot, View(activity).apply { setBackgroundColor(app.palette.paper.toArgb()) }, app.palette.paper.toArgb()) { android.util.Log.w("applet", "chat: $it") }
+        session.place(CHAT, PagePlace.COVERED)
+    }
+
+    /** One pixel under the applet's own page, where the runtime lets a page finish its frames. */
+    private fun rest(slot: FrameLayout, on: Boolean) {
+        slot.translationZ = if (on) -1f else 1f
+        slot.clipBounds = if (on) Rect(0, 0, 1, 1) else null
+        slot.reach(!on)
     }
 
     fun clear() {
         bare = false
+        (pages as? ComposeView)?.disposeComposition()
         listOfNotNull(base, chat, clip, over).forEach { view -> (view as? FrameLayout)?.removeAllViews(); (view as? ComposeView)?.disposeComposition(); removeView(view) }
-        base = null; chat = null; clip = null; over = null; page = null; pages = null
+        base = null; chat = null; clip = null; shade = null; over = null; page = null; pages = null
     }
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Box4?, val talks: Boolean)
+    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Boolean, val veiled: Boolean)
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
@@ -125,22 +193,18 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
         val open = app.state is State.Open && !app.checking
         return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, full, player?.full == true, player?.tall == true, player?.picture == true,
-            if (player != null && !away && !full && player.panel == Panel.CHAT && player.stage == Stage.WATCH && player.folded.value == 0f) talk(at.rest) else null, player?.talks == true)
-    }
-
-    /** Under the picture and the title of the panel, and above the keyboard. */
-    private fun talk(picture: Box4): Box4 {
-        val top = picture.y + picture.height + (TopHeight.value + 1) * frame.density
-        val width = min(frame.width, (840 * frame.density).roundToInt())
-        return Box4((frame.width - width) / 2f, top, width, (frame.height - top - maxOf(frame.bottom, frame.keyboard)).roundToInt().coerceAtLeast(1))
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true, app.live?.website == true && app.desk?.chat?.visiting == true, player?.veiled == true)
     }
 
     private fun draw(it: Arranged) {
         covered = it.covered
         cover.visibility = if (it.covered) VISIBLE else GONE
         bare = !it.covered && base != null
+        chat?.let { slot -> rest(slot, !it.chat) }
         over?.visibility = if (it.controls) VISIBLE else GONE
+        shade?.visibility = if (it.veiled) VISIBLE else GONE
+        shaded = it.veiled
+        page?.speak(!shaded)
         clip?.apply {
             // A page in a hidden view keeps asking for frames that nobody can draw. At rest it lies under the
             // applet's own page instead, one pixel large, where the runtime lets it finish.
@@ -154,15 +218,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             pivotX = 0f; pivotY = 0f
             scaleX = it.scale; scaleY = it.scale
             translationX = it.x; translationY = it.y
-        }
-        chat?.apply {
-            // A page that is out of sight does not draw itself, so until it has it is only clear.
-            visibility = if (it.chat != null) VISIBLE else INVISIBLE
-            alpha = if (it.talks) 1f else 0f
-            it.chat?.let { at ->
-                if (layoutParams.width != at.width || layoutParams.height != at.height) layoutParams = LayoutParams(at.width, at.height)
-                translationX = at.x; translationY = at.y
-            }
+            alpha = it.alpha
         }
         fill(it.full, it.asked, it.tall)
     }
@@ -170,13 +226,82 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     /** At rest the player takes neither the focus from what someone types in nor a screen reader's attention. */
     private fun FrameLayout.reach(on: Boolean) {
         descendantFocusability = if (on) FOCUS_BEFORE_DESCENDANTS else FOCUS_BLOCK_DESCENDANTS
+        speak(on)
+    }
+
+    /** Whether a screen reader finds what is in it. A cover only keeps it from the eyes. */
+    private fun FrameLayout.speak(on: Boolean) {
         importantForAccessibility = if (on) IMPORTANT_FOR_ACCESSIBILITY_AUTO else IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+    }
+
+    /** Whether the app is in front. Only then is the way the phone is held of any interest. */
+    var front = false
+        set(on) { field = on; sense() }
+    /** The full screen the person pressed for is there. */
+    private var pressed = false
+    /** Whether the app was wide before that press. Android leaves a phone that lies flat the way it was turned last, so the app goes back to this by itself. */
+    private var before: Boolean? = null
+    private var matching = false
+    private var listens = false
+    /** The sensor has said something since it was asked, also when that names no direction. */
+    private var speaks = false
+    private val sensors by lazy { activity.getSystemService(SensorManager::class.java) }
+    private val sensor by lazy { sensors?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }
+    /** Android's own listener for this keeps silent about a phone that lies flat, just as it does about a sensor that gives nothing. */
+    private val held = object : SensorEventListener {
+        override fun onSensorChanged(event: SensorEvent) = leans(event.values[0], event.values[1], event.values[2])
+        override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+    }
+    /** The phone is held the way the app stands, so from here on Android turns the app as it always does. */
+    private val free = Runnable { before = null; sense(); turn(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED) }
+
+    private fun turn(to: Int) { if (activity.requestedOrientation != to) activity.requestedOrientation = to }
+
+    private fun sense() {
+        val on = front && !pressed && before != null
+        if (on == listens) return
+        removeCallbacks(free)
+        matching = false
+        listens = on
+        if (!on) return sensors?.unregisterListener(held) ?: Unit
+        speaks = false
+        sensors?.registerListener(held, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        // A sensor that gives nothing at all would keep the app the same way for good.
+        postDelayed(free, SPEECHLESS)
+    }
+
+    /** What pulls the phone down, along its width, its height and through its glass. */
+    private fun leans(x: Float, y: Float, z: Float) {
+        if (!listens) return
+        if (!speaks) { speaks = true; removeCallbacks(free) }
+        // Lying flat it points nowhere.
+        turned(if ((x * x + y * y) * 4 < z * z) -1 else Math.floorMod(Math.toDegrees(atan2(-x, y).toDouble()).roundToInt(), 360))
+    }
+
+    /** How the phone is held, in [degrees] from its own upright, or less than nothing when it lies flat. */
+    private fun turned(degrees: Int) {
+        val wide = before ?: return
+        val own = display?.mode?.let { it.physicalWidth > it.physicalHeight } == true
+        val off = (degrees + if (wide == own) 0 else 90) % 180
+        val matches = degrees >= 0 && (off <= 20 || off >= 160)
+        if (matches == matching) return
+        matching = matches
+        // Android looks at it for a moment as well. Let go too early it would turn the app once more.
+        if (matches) postDelayed(free, 1_000) else removeCallbacks(free)
     }
 
     private var filled = false
     private fun fill(on: Boolean, asked: Boolean, tall: Boolean) {
-        val turn = when { asked && !tall -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE; asked -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT; else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED }
-        if (activity.requestedOrientation != turn) activity.requestedOrientation = turn
+        if (asked != pressed) {
+            pressed = asked
+            if (asked) before = before ?: (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
+            else if (sensor == null) before = null
+            sense()
+        }
+        turn(when {
+            asked -> if (tall) ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            else -> when (before) { null -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED; true -> ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE; false -> ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT }
+        })
         if (on == filled) return
         filled = on
         val bars = WindowCompat.getInsetsController(activity.window, this)
@@ -186,16 +311,27 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     }
 
     companion object {
+        /** How long the sensor may be silent after it was asked. */
+        private const val SPEECHLESS = 3_000L
         /** A phone on its side shows the video alone, since no room is left for its page. */
         fun filling(player: Player, frame: Frame) = player.picture || player.full && player.stage == Stage.WATCH || player.stage == Stage.WATCH && frame.wide && frame.phone
 
         /** Where the picture rests when it is not the small one. */
         fun place(player: Player?, frame: Frame): Box4 {
-            if (player != null && filling(player, frame)) return Box4(0f, 0f, frame.width, frame.height)
-            if (player?.stage == Stage.SHORTS) return Box4(0f, 0f, frame.width, frame.height - frame.bottom - frame.tabs)
+            // An ad has buttons of its own anywhere in its picture, so the app's own lie beside it.
+            val beside = if (player?.advert == true) frame.beside else 0
+            if (player != null && filling(player, frame)) return if (frame.wide) Box4(0f, 0f, frame.width - beside, frame.height) else Box4(0f, 0f, frame.width, frame.height - beside - if (beside > 0) frame.bottom else 0)
+            if (player?.stage == Stage.SHORTS) return Box4(0f, 0f, frame.width, frame.height - frame.bottom - frame.tabs - beside)
             val width = if (frame.phone) min(frame.width, frame.height) else frame.width
             val height = if (player?.tall == true) min(width * 1.25f, frame.height * .6f) else min(width * 9f / 16f, frame.height * .5f)
             return Box4(0f, frame.top.toFloat(), width, height.roundToInt().coerceAtLeast(1))
+        }
+
+        /** Where the button beside an ad is, outside of its picture. Null while the picture is not in its place. */
+        fun beside(player: Player, frame: Frame): Box4? {
+            if (!player.advert || player.stage != Stage.SHORTS && !player.spread) return null
+            val rest = place(player, frame)
+            return if (filling(player, frame) && frame.wide) Box4(rest.width.toFloat(), 0f, frame.beside, frame.height) else Box4(0f, rest.y + rest.height, frame.width, frame.beside)
         }
 
         /**
@@ -209,10 +345,16 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         fun move(player: Player, frame: Frame): Move {
             val rest = place(player, frame)
             val t = if (player.stage == Stage.SHORTS || filling(player, frame)) 0f else player.folded.value
+            val from = player.origin
+            if (from != null && t > 0f) {
+                // Out of the thumbnail that was tapped.
+                val wide = from.box.width / rest.width.coerceAtLeast(1)
+                return Move(rest, 1f + (wide - 1f) * t, rest.x + (from.box.left - rest.x) * t, rest.y + (from.box.top - rest.y) * t)
+            }
             val end = min(frame.mini / rest.height.coerceAtLeast(1).toFloat(), frame.mini * 16f / 9f / rest.width.coerceAtLeast(1))
             val low = (frame.height - frame.bottom - frame.tabs - frame.mini).toFloat()
             val scale = 1f + (end - 1f) * t
-            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else 0f)
+            return Move(rest, scale, rest.x * (1 - t), rest.y + (low - rest.y) * t + if (player.stage == Stage.SHORTS) player.pull else player.dropped.value * frame.bar)
         }
     }
 }

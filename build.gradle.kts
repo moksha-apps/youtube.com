@@ -8,11 +8,13 @@ plugins {
 android {
     namespace = "applet.android"
     compileSdk = 37
+    testBuildType = "developer"
     defaultConfig {
         applicationId = "app.moksha.a4dc3a769398cc02559fd"
         versionCode = 1
         versionName = "0.1.0"
         minSdk = 26
+        ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         targetSdk = 37
         manifestPlaceholders["labelSuffix"] = ""
     }
@@ -21,8 +23,8 @@ android {
         create("standalone") { dimension = "runtime" }
         create("lite") { dimension = "runtime"; applicationIdSuffix = ".lite" }
     }
-    sourceSets.maybeCreate("liteDeveloper").assets.srcDir("build/generated/moksha/liteDeveloperAssets")
-    sourceSets.maybeCreate("liteRelease").assets.srcDir("build/generated/moksha/liteReleaseAssets")
+    for (variant in listOf("standaloneDeveloper", "standaloneRelease", "liteDeveloper", "liteRelease"))
+        sourceSets.maybeCreate(variant).assets.srcDir("build/generated/moksha/${variant}Assets")
     buildTypes {
         create("developer") {
             initWith(getByName("debug"))
@@ -39,9 +41,13 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 }
-androidComponents.beforeVariants { it.enable = it.buildType in setOf("developer", "release") }
+androidComponents.beforeVariants {
+    it.enable = it.buildType in setOf("developer", "release")
+    if (it.name == "standaloneDeveloper") it.hostTests["unitTest"]?.enable = true
+}
 
 dependencies {
+    testImplementation(libs.junit)
     implementation("computer.nirvana.moksha:diagnostics:0.12.0")
     add("standaloneRuntimeOnly", "computer.nirvana.moksha:provider-embedded:0.12.0")
     add("liteRuntimeOnly", "computer.nirvana.moksha:provider-shared:0.12.0")

@@ -1,14 +1,14 @@
 import { definePageModule, feed, value, type PageRuntime } from '@moksha/page';
 import { lists, suggested, took } from './browse.ts';
+import { chatControls, startChat } from './chat.ts';
 import { commandControls, commands } from './commands.ts';
 import { settle, writeEvidence } from './evidence.ts';
-import { account, GUEST, inEnglish, ORIGIN, ownerId, tidyAddress } from './identity.ts';
+import { account, GUEST, ORIGIN, ownerId } from './identity.ts';
 import { listen } from './network.ts';
-import { playerControls, startPlayer } from './player.ts';
+import { ownPreview, playerControls, startPlayer } from './player.ts';
 import { connect, info } from './store.ts';
 import { rowControls } from './rows.ts';
-import { saveControls, saves } from './saves.ts';
-import { begin, onScreen, watchControls, watched } from './watch.ts';
+import { begin, onScreen, posted, watchControls, watched } from './watch.ts';
 
 /** The app watches the plain names in the page that browses and the `player` names in the page that plays. */
 const shared = {
@@ -28,23 +28,23 @@ function quiet() {
 }
 
 function start(page: PageRuntime) {
+  if (startChat(page.location)) return;
   if (page.location.origin !== ORIGIN) return;
   quiet();
-  tidyAddress();
   connect(page, onScreen);
   listen(answer => {
-    settle(answer);
+    if (!answer.owner || answer.owner !== ownerId()) return;
+    const created = settle(answer);
+    if (created) posted(created, answer);
     if (answer.kind === 'suggest') return suggested(answer);
     took(answer);
     watched(answer);
-    saves(answer);
   });
   startPlayer(page);
 
   let phase = '';
   const look = () => {
     const owner = ownerId();
-    if (owner !== null && !inEnglish()) return false;
     const next = owner === null ? 'pending' : owner === GUEST ? 'guest' : 'ready';
     if (next !== phase) page.feed('session').set({ phase: phase = next });
     if (owner !== null) info('me', { owner: account() });
@@ -54,12 +54,6 @@ function start(page: PageRuntime) {
   const early = setInterval(() => { if (look()) clearInterval(early); }, 50);
   page.onDocument(look);
 }
-
-/** Whether the website's own chat of this video is there to read. */
-const drawn = ({ id }: { id: string }) => ({
-  ready: location.pathname === '/live_chat' && new URLSearchParams(location.search).get('v') === id
-    && !!document.querySelector('yt-live-chat-text-message-renderer, yt-live-chat-message-renderer, yt-live-chat-viewer-engagement-message-renderer'),
-});
 
 export default definePageModule({
   start,
@@ -76,7 +70,7 @@ export default definePageModule({
     writeEvidence: value(writeEvidence),
   },
   commands,
-  controls: { drawn, ...lists, ...playerControls, ...watchControls, ...saveControls, ...rowControls, ...commandControls },
+  controls: { ...lists, ...playerControls, preview: ownPreview, ...watchControls, ...rowControls, ...commandControls, ...chatControls },
   // Every command names the account it was asked for, so none can run for another.
   allowCommand: (_, __, args) => {
     const owner = (args as { owner?: unknown } | null)?.owner;

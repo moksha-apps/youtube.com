@@ -76,6 +76,18 @@
     }
   },
   "commands": {
+    "postComment": {
+      "context": "player",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "setCommentVote": {
+      "context": "player",
+      "actionClass": "toggle",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setLike": {
       "context": "player",
       "actionClass": "toggle",
