@@ -165,10 +165,11 @@ private fun About(desk: Desk, modifier: Modifier) = Column(modifier) {
         if (who != null && who.id.isNotEmpty()) {
             val was = desk.follows(owner, desk.provenHere)
             val on = desk.actions.follows(who.id, was, value.optLong("at"))
-            if (was != null) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(role = Role.Button) {
-                if (on == false) desk.actions.subscribe(who.id, who.name, on, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, on)
+            val pending = desk.actions.pending("subscribed ${who.id}")
+            if (desk.following && !desk.live.person.privateViewing) Box(Modifier.padding(start = 4.dp).heightIn(min = 48.dp).clip(Corner).clickable(enabled = !pending, role = Role.Button) {
+                if (on == false) desk.actions.subscribe(who.id, who.name, on, true) else desk.sheet = Sheets.Subscription(who.id, "", who.name, on, player.id)
             }.padding(horizontal = 6.dp), Alignment.Center) {
-                Label(if (desk.actions.pending("subscribed ${who.id}")) "Subscribing…" else when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, Modifier.clip(Corner).background(if (on == false) Night.ink else Night.ink.copy(alpha = .2f)).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on == false) Night.page else Night.ink, FontWeight.Bold, 1)
+                Label(if (pending) (if (on == true) "Unsubscribing…" else "Subscribing…") else when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, Modifier.clip(Corner).background(if (on == false) Night.ink else Night.ink.copy(alpha = .2f)).padding(horizontal = 14.dp, vertical = 9.dp), 13.5f, if (on == false) Night.page else Night.ink, FontWeight.Bold, 1)
             }
         }
     }

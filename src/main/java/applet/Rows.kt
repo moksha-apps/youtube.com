@@ -81,7 +81,11 @@ object Read {
         "segment" -> Segment(key, it.getDouble("seconds"), it.getString("words"))
         "short" -> ShortVideo(key, it.getString("id"), it.optString("title"), it.optString("views"), it.optString("image"), who(it))
         "playlist" -> Playlist(key, it.getString("id"), it.optString("title"), it.optString("image"), it.optString("count"), it.optJSONArray("lines").words(), it.optString("first"), it.optBoolean("mix"))
-        "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), it.opt("subscribed") as? Boolean)
+        "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), when (it.optString("state")) {
+            "on" -> true
+            "off" -> false
+            else -> it.opt("subscribed") as? Boolean
+        })
         "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),
             it.optJSONObject("poll")?.optJSONArray("choices").objects().map { one -> Choice(one.optString("text"), one.optString("share"), one.optBoolean("chosen"), one.optString("image")) },
             it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"), it.optBoolean("open") && !it.optBoolean("members"))

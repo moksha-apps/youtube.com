@@ -134,8 +134,30 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     SheetTitle(sheet.name.ifEmpty { "Subscription" })
     val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    if (sheet.now == null) Line(Glyph.PERSON, "Check your subscription", "YouTube did not say here whether you follow this channel") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    if (sheet.now == true) Line(Glyph.PERSON_OFF, if (desk.actions.pending("subscribed ${sheet.channel}")) "Unsubscribing…" else "Unsubscribe", enabled = !desk.actions.busy, tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
+    var current by remember(sheet) { mutableStateOf(sheet.now) }
+    var checking by remember(sheet) { mutableStateOf(sheet.now == null) }
+    LaunchedEffect(sheet) {
+        if (checking) {
+            current = desk.actions.checkSubscription(sheet)
+            checking = false
+        }
+    }
+    when {
+        checking -> Line(Glyph.PERSON, "Checking subscription…", enabled = false) { }
+        current == true -> Line(Glyph.PERSON_OFF, "Unsubscribe", enabled = !desk.actions.busy, tint = colors.error) {
+            if (desk.sheet === sheet && sheet.matches(desk.player.id)) desk.sheet = Sheets.Unsubscribe(sheet.copy(now = true))
+        }
+        current == false -> Line(Glyph.PERSON, "Subscribe", enabled = !desk.actions.busy) {
+            if (desk.sheet === sheet && sheet.matches(desk.player.id)) {
+                desk.sheet = null
+                desk.actions.subscribe(sheet.channel, sheet.name, false, true, sheet.page)
+            }
+        }
+        else -> Line(Glyph.PERSON, "Check your subscription", "YouTube did not say whether you follow this channel") {
+            desk.sheet = null
+            desk.app.website(path, sheet.name.ifEmpty { "Channel" })
+        }
+    }
 }
 
 /** What can be done with a playlist before it is opened. */
@@ -207,7 +229,7 @@ internal fun HistoryMenu(desk: Desk) {
 
 /** Whether this is asked in the middle of the window, not in a sheet from the bottom. */
 internal fun Desk.asks(sheet: Sheets) = when (sheet) {
-    is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
+    is Sheets.Forget, is Sheets.Unsubscribe, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
     Sheets.Private -> live.person.privateViewing
     else -> false
 }
@@ -223,6 +245,14 @@ internal fun AskOf(desk: Desk) {
         fun leave() = answer { }
         when (val ask = one.sheet) {
             is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. If this phone kept damaged versions of the lists that all accounts share, those are deleted too. ${if (desk.app.counted(ask.person)) "" else "${App.UNCOUNTED}. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
+            is Sheets.Unsubscribe -> {
+                val source = ask.source
+                Question("Unsubscribe from ${source.name.ifEmpty { "this channel" }}?", "New videos will stop appearing in Subscriptions.", "Cancel", ::leave, "Unsubscribe", true) {
+                    desk.deletes { answer {
+                        if (source.matches(desk.player.id) && source.now == true) desk.actions.subscribe(source.channel, source.name, true, false, source.page)
+                    } }
+                }
+            }
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
             Sheets.ClearQueue -> Question("Clear the queue?", if (desk.player.stage == Stage.HIDDEN) "Remove all waiting videos?" else "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.player.clearQueue() } } }
             Sheets.Microphone -> Question("Turn on the microphone", "Your phone’s speech app may not be allowed to use it. It is only used while you search by voice.", "Not now", ::leave, "Open settings") { answer { desk.app.showMicrophone() } }

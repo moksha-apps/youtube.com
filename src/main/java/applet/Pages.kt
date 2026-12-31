@@ -75,7 +75,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
         // Asked in the middle of the window, in [AskOf].
-        is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
+        is Sheets.Forget, is Sheets.Unsubscribe, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
         is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {

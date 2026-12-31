@@ -165,7 +165,7 @@ function locate(element: Element) {
 const gate: Command<any> = (_, call: Call) => {
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
   const target = call.effect === 'later' && call.entry ? call.id + ' ' + call.entry : call.id;
-  if (!rule || target !== call.target || call.owner !== account()) throw new Error('This is done on the website itself');
+  if (!rule || target !== call.target || !call.owner || call.owner === GUEST || call.owner !== account()) throw new Error('This is done on the website itself');
   const found = rule.control(call);
   const state = found && rule.state(found, call);
   if (!found || state === null) throw new Error('The page does not say what this would change');
@@ -221,6 +221,12 @@ const looks = new Map<string, string>();
 
 export const commandControls = {
   preparePost,
+  /** A channel card sometimes omits its current subscription. Check its canonical header without moving the page. */
+  checkSubscription: async ({ owner, id }: { owner: string; id: string }) => {
+    if (!owner || owner === GUEST || owner !== account() || !CHANNEL.test(id)) return {};
+    const state = await told('subscribed', id);
+    return owner === account() && state ? { state } : {};
+  },
   /** A cached card can outlive its page. Restore only the covered browse page and leave playback alone. */
   showActionPage: (call: Call) => {
     if (!call.owner || call.owner === GUEST || call.owner !== account() || !allowed(call.page)) return { available: false };
@@ -239,7 +245,7 @@ export const commandControls = {
   },
   readyChange: (call: Call) => {
     const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
-    if (!rule || call.owner !== account()) return { ready: false };
+    if (!rule || !call.owner || call.owner === GUEST || call.owner !== account()) return { ready: false };
     const button = rule.control(call);
     return { ready: !!button && rule.state(button, call) === call.now };
   },

@@ -40,7 +40,7 @@ Hold a video card or tap its menu. **Play next** puts it ahead of waiting items.
 
 On Android 9 and later a centred Home card outside Incognito can show an animated thumbnail after a second. It has no sound. New empty settings start with previews off. Profiles with other settings but no stored preview choice retain the older Wi-Fi default. Explicit choices persist. Wi-Fi only requires an unmetered Wi-Fi connection. Reduced motion, an open player or menu, or leaving the applet prevents a preview.
 
-Subscriptions requires sign-in for personal results. Choose a channel in the strip or filter the available uploads by type, progress or the last 24 hours. All subscriptions offers search and ordering. New activity uses loaded videos and reports its coverage. The bell opens subscription options. YouTube sets the alert level. Unsubscribe works here when the channel and confirmation match.
+Subscriptions requires sign-in for personal results. Choose a channel in the strip or filter the available uploads by type, progress or the last 24 hours. All subscriptions offers search and ordering. New activity uses loaded videos and reports its coverage. The bell opens subscription options. If a row omits the subscription state, the app checks that channel first. YouTube sets the alert level. Choose Unsubscribe, then confirm the channel name. Cancelling leaves the subscription alone.
 
 ### Search, channels and history
 
@@ -65,7 +65,7 @@ The applet tries to keep detected ads silent and leaves ad controls to YouTube. 
 
 ### Rating and subscribing
 
-Tap Like or Dislike to rate the open video. Tap the selected rating again to remove it. Subscribe uses the channel ID on the current video or channel header. While a change is pending the app shows progress. It updates the selection after YouTube confirms the change. The displayed count can still reflect the last page load.
+Tap Like or Dislike to rate the open video. Tap the selected rating again to remove it. Subscribe uses the channel ID on the current video or channel header. While a change is pending the app shows progress. It updates the selection after YouTube confirms the change. When YouTube provides separate like counts for each state, the player switches counts after confirmation. Both figures come from the last page load.
 
 If the page cannot identify the control or current state, the app offers to open the original page. If confirmation is lost, check the original page before acting again. Closing the notice does not resend anything.
 

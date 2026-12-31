@@ -44,6 +44,24 @@ class Actions(private val desk: Desk) {
         else -> now("subscribed $channel", "$told", at).toBooleanStrictOrNull()
     }
 
+    /** Resolve an unknown state only while the same menu and proofs are still present. */
+    suspend fun checkSubscription(sheet: Sheets.Subscription): Boolean? {
+        val main = desk.live.main.now ?: return null
+        val playing = desk.live.playing.now
+        val owner = desk.me
+        val visit = desk.live.visits
+        fun current() = desk.proven && desk.inSight && !desk.live.guest && desk.sheet === sheet &&
+            desk.live.main.now === main && desk.me == owner && desk.live.visits == visit && sheet.matches(desk.player.id) &&
+            (!sheet.fromPlayer || desk.provenHere && desk.live.playing.now === playing)
+        if (!current() || busy) return null
+        val result = withTimeoutOrNull(8_000) {
+            desk.feeds.tell("checkSubscription", args("owner" to owner, "id" to sheet.channel))
+        }?.optString("state")?.toBooleanStrictOrNull() ?: return null
+        if (!current() || busy) return null
+        chosen["subscribed ${sheet.channel}"] = Picked(result.toString(), System.currentTimeMillis())
+        return result
+    }
+
     /** What the person is on the website for. */
     private val visiting = HashMap<String, Change>()
 
@@ -184,9 +202,9 @@ class Actions(private val desk: Desk) {
             when (result) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
-                    if (change.effect == "subscribed" && change.to == "false") {
+                    if (change.effect == "subscribed") {
                         if (current()) desk.sheet = null
-                        tell("Unsubscribed")
+                        tell(if (change.to == "true") "Subscribed" else "Unsubscribed")
                     }
                     if (change.effect == "later") {
                         if (!fromWatch && current()) desk.sheet = null

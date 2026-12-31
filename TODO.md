@@ -163,7 +163,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 9.6 Limit | Verify stopping, an override for today and next-day reset. |
 | 10.1 Channel | Check tabs, About, links, sharing and an empty channel. |
 | 10.2 Bell | Open channel settings on YouTube. No inferred alert level. |
-| 10.3 Unsubscribe | Let YouTube confirm the change before showing a new state. |
+| 10.3 Unsubscribe | Cancel the question, then confirm from a channel and from the player. Check that only the named channel changes after YouTube confirms. |
 | 10.4 Channel search | Keep the scope through submission, results and Back. |
 | 10.5 Hide user | Leave moderation to the channel owner on YouTube. |
 | 10.6 Post | Check protected content on proof loss. Open the post to participate. |
@@ -393,7 +393,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Podcasts `Chpods` | Partial | Open podcast collections where supplied. |
 | Playlists `Chlists` | Partial | Browse channel playlists. |
 | Notification level `Bellsheet` | Blocked | No confirmed alert levels or changes for this signed-in channel. |
-| Unsubscribe `Unsub` | Partial | Unsubscribe on a matched channel. Verify the confirmation on device. |
+| Unsubscribe `Unsub` | Partial | Confirm the channel in the app. The command checks the same channel in YouTube’s dialog. Verify both directions on a device. |
 | About `Chabout` | ✅ Done | Read supplied details and links. Explain a failed request for more. |
 | Search in channel `Chsearch` | ✅ Done | Search within the channel. Wait for completion before reporting a count. |
 | Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |
@@ -541,6 +541,8 @@ The [JVM tests](src/test/java/applet/JourneysTest.kt) and [page tests](tools/wat
 - [x] ✅ Check overdue, live and ended labels against synthetic timestamps. Reject stale refresh replies after an ad starts, the video changes or account proof disappears.
 - [x] ✅ Check future schedule validation, once-daily bedtime logic and single-source Short sound links.
 - [x] ✅ Check closed versus empty discussions, highlighted links, draft keys, stale reply requests and the difference between editing and moderation.
+- [x] ✅ Keep a known unsubscribed state in Search, reject conflicting channel answers, bind the confirmation to its channel or video and select the supplied count for each rating.
+- [ ] From Search, All subscriptions, a channel and the player, check the channel name and Cancel. Reopen the question, change videos or leave the app and confirm no action reaches another channel. Check an account with no supplied subscription state.
 - [x] ✅ Check duplicate history targets, ambiguous feedback, refused or stale playlist responses and unique search filter links.
 - [x] ✅ Check guest, Incognito, pending and mismatched account guards and the separation of Studio and Google destinations.
 - [x] ✅ Compare the default Dev APK's browser trust file, Reader script and both bundled font notices with their inputs. All four files matched byte for byte.

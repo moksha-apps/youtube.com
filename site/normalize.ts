@@ -127,12 +127,15 @@ function short(it: Json): Json | null {
 function channel(it: Json): Row | null {
   if (!it.channelId) return null;
   const count = text(it.videoCountText), other = text(it.subscriberCountText);
+  const button = it.subscribeButton?.subscribeButtonRenderer;
+  const state = button?.channelId && button.channelId !== it.channelId ? undefined : button?.subscribed;
   const handle = [count, other].find(line => line.startsWith('@')) ?? '';
   return { key: it.channelId, kind: 'channel', data: trim({
     id: it.channelId, name: text(it.displayName ?? it.title), avatar: picture(it.thumbnail, 176),
     path: it.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || `/channel/${it.channelId}`,
     handle, subscribers: [count, other].find(line => line && !line.startsWith('@')),
-    subscribed: it.subscribeButton?.subscribeButtonRenderer?.subscribed, verified: verified(it.ownerBadges),
+    // Keep an explicit "off" through trim. A missing button only means we need a fresh read.
+    state: onOff(state), verified: verified(it.ownerBadges),
   }) };
 }
 
@@ -315,12 +318,15 @@ const namesChannel = (key: unknown, channel: unknown) => {
 };
 
 /** Whether the account follows the channel of this button. An answer can hold the state of other channels too, so one that is not tied to the button counts as not sent. */
-function follows(data: Json, button: Json): { subscribed: boolean; state: string } {
+function follows(data: Json, button: Json, channel?: string) {
   const one = button?.subscribeButtonViewModel ?? button;
-  const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
-  const key = one?.stateEntityStoreKey;
-  const found = states.find(state => key ? state.key === key : namesChannel(state.key, one?.channelId))?.subscribed;
-  return { subscribed: found === true, state: onOff(found) };
+  if (!one || channel && one.channelId && one.channelId !== channel) return {};
+  const key = one.stateEntityStoreKey;
+  const states = all(data.frameworkUpdates, 'subscriptionStateEntity')
+    .filter(state => key ? state?.key === key : namesChannel(state?.key, one.channelId));
+  const answers = [...states.map(state => state.subscribed), one.subscribed].filter(v => typeof v === 'boolean');
+  if (!answers.length || !answers.every(value => value === answers[0])) return {};
+  return { subscribed: answers[0], state: onOff(answers[0]) };
 }
 
 export function pageHead(data: Json): Json | null {
@@ -365,7 +371,7 @@ export function pageHead(data: Json): Json | null {
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
     path, link: text(page.attribution?.attributionViewModel?.text).trim(), links: text(page.attribution?.attributionViewModel?.suffix).trim(),
     about: find(page.description, 'continuationCommand')?.token, join: all(page.actions, 'buttonViewModel').some(one => /^join$/i.test(one?.title ?? '')),
-    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
+    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel'), about?.externalId), verified: verified(page.title),
   });
 }
 
@@ -491,11 +497,13 @@ export function readWatch(data: Json): Json | null {
   const line = find(about, 'videoSubtitleViewModel') ?? {};
   const bar = find(main, 'channelBarHeaderViewModel') ?? {};
   const owner = find(main, 'compactChannelBarViewModel') ?? {};
-  const like = find(main, 'likeStatusEntity')?.likeStatus ?? line.likeStatusEntity?.likeStatus ?? '';
+  const like = line.likeStatusEntity?.likeStatus ?? find(main, 'likeStatusEntity')?.likeStatus ?? '';
   const panel = (data.engagementPanels ?? []).map((one: Json) => one.engagementPanelSectionListRenderer).filter(Boolean);
   const described = panel.find((one: Json) => /description/.test(one.panelIdentifier ?? one.targetId ?? ''));
   const head = find(described, 'videoDescriptionHeaderRenderer') ?? {};
   const body = find(described, 'attributedDescriptionBodyText') ?? find(described, 'descriptionBodyText');
+  const author = handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint) as Json;
+  const subscription = find(main, 'subscribeButtonViewModel');
   const likes = line[like === 'LIKE' ? 'likeCountIfLiked' : 'likeCountIfIndifferent']?.likeCount;
   // The website has two ways to lead to the comments, and gives each video one of them.
   const entry = all(main, 'carouselTitleViewModel').find(one => /COMMENT/.test(one.teaserType ?? ''));
@@ -508,10 +516,11 @@ export function readWatch(data: Json): Json | null {
   return {
     about: trim({
       title: text(about?.title) || text(head.title), views: text(line.viewCount) || text(head.views), age: text(line.date) || text(head.publishDate), date: text(head.publishDate),
-      likes: text(likes), like, text: body ? rich(body, 5000) : undefined,
+      likes: text(likes), likedCount: text(line.likeCountIfLiked?.likeCount), neutralCount: text(line.likeCountIfIndifferent?.likeCount),
+      like, text: body ? rich(body, 5000) : undefined,
       owner: trim({
-        name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
-        subscribers: text(bar.subtitle), verified: verified(bar.title), ...follows(data, find(main, 'subscribeButtonViewModel')),
+        name: text(bar.title) || text(head.channel), ...author, avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
+        subscribers: text(bar.subtitle), verified: verified(bar.title), ...follows(data, subscription, author.channel),
       }),
       // Some videos, such as those made for children, cannot be talked about. YouTube says why in place of the comments.
       closed: text(find(main, 'commentsEntryPointMessageViewModel')?.messageText).replace(/\s*Learn more\.?$/, '').slice(0, 200),

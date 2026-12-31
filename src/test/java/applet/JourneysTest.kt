@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun subscriptionQuestionsStayWithTheirOrigin() {
+        val header = Sheets.Subscription("UCdemo", "/channel/UCdemo", "Demo", true)
+        assertFalse(header.fromPlayer)
+        assertTrue(header.matches(""))
+        val watch = header.copy(page = "", video = "AAAAAAAAAAA")
+        assertTrue(watch.fromPlayer)
+        assertTrue(watch.matches("AAAAAAAAAAA"))
+        assertFalse(watch.matches("BBBBBBBBBBB"))
+        assertFalse(watch.matches(""))
+        assertFalse(watch.copy(video = "").matches(""))
+        assertEquals("/channel/UCdemo", Sheets.Unsubscribe(header).source.page)
+    }
+
     @Test fun playbackDraftKeepsDuplicateOccurrencesAndNeverEditsTheSource() {
         val first = Video("a", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",
             false, false, 0L, 0, false, "", "PLdemo", "a", acts = listOf("take" to "Remove"))

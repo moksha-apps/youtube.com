@@ -738,8 +738,12 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Sifting(val page: Place.Page) : Sheets
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
-    /** [video] is the open one, whose button is used when there is no [page]. */
-    data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean?) : Sheets
+    /** A nonempty page belongs to browsing. Otherwise this question belongs to just one open video. */
+    data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean?, val video: String = "") : Sheets {
+        val fromPlayer get() = page.isEmpty()
+        fun matches(currentVideo: String) = !fromPlayer || video.isNotEmpty() && video == currentVideo
+    }
+    data class Unsubscribe(val source: Subscription) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class AlertMenu(val alert: Alert) : Sheets

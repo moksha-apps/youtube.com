@@ -234,7 +234,9 @@ private fun Votes(desk: Desk, value: JSONObject?) {
         Row(Modifier.fillMaxHeight().clickable(enabled = told != null && !pending, role = Role.Button) { if (told != null) desk.actions.like(id, vote, if (liked) "none" else "like") }
             .semantics(true) { contentDescription = "Like"; selected = liked }.padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.LIKE, Modifier.pop(liked), tint, 19.dp, if (liked) tint else Color.Transparent)
-            Rolling(if (pending) "Saving…" else value?.optString("likes").orEmpty().ifEmpty { "Like" }, Modifier.padding(start = 8.dp), 14f, tint, FontWeight.Bold)
+            val count = value?.optString(if (liked) "likedCount" else "neutralCount").orEmpty()
+                .ifEmpty { if (told == vote) value?.optString("likes").orEmpty() else "" }
+            Rolling(if (pending) "Saving…" else count.ifEmpty { "Like" }, Modifier.padding(start = 8.dp), 14f, tint, FontWeight.Bold)
         }
         Spacer(Modifier.width(1.dp).height(24.dp).background(line))
         val disliked = vote == "dislike"
