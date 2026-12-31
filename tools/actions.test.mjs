@@ -201,3 +201,115 @@ test('a failed edit beats a delayed membership check and ignores unrelated edits
   await pending;
   assert.equal(writeEvidence(null, attempt).accepted, false);
 });
+
+const feedbackItem = (name, iconType, feedbackToken) => ({
+  text: { simpleText: name }, icon: { iconType }, serviceEndpoint: { feedbackEndpoint: { feedbackToken } },
+});
+
+function recommendation(t, effect = 'hide') {
+  const owner = page(t, '/');
+  const call = { owner, effect, target: effect === 'hide' ? video + '.hide' : video + '.block.' + channel,
+    id: video, page: '/', list: '', entry: '', channel: effect === 'block' ? channel : '', video: '',
+    now: 'offered', to: 'sent', submissionId: 'suggestion-' + effect, attemptId: 'one' };
+  const data = effect === 'hide' ? feedbackItem('Not interested', 'HIDE', 'expected')
+    : feedbackItem("Don’t recommend this channel", 'REMOVE', 'expected');
+  const row = item({ matches: () => false, data: { videoId: video,
+    shortBylineText: { runs: [{ navigationEndpoint: { browseEndpoint: { browseId: channel } } }] },
+    menu: { menuRenderer: { items: [{ menuServiceItemRenderer: data }] } } } });
+  const button = item({ textContent: data.text.simpleText });
+  const menu = item({ data: structuredClone(data), matches: () => false, querySelectorAll: () => [button] });
+  const rows = [row];
+  const choices = [menu];
+  globalThis.document = { querySelectorAll: selector => selector.includes('video-renderer') ? rows : choices };
+  return { call, data, row, button, menu, rows, choices };
+}
+
+test('a recommendation needs the exact visible menu, direction, row and one-time command', t => {
+  const { call, data, row, button, menu, rows, choices } = recommendation(t);
+  assert.equal(commandControls.readyChange(call).ready, true);
+  assert.throws(() => commands.setRow(null, call));
+  assert.throws(() => commands.sendRelatedRecommendation(null, call));
+  assert.throws(() => commands.sendRecommendation(null, { ...call, target: video }));
+  const plan = commands.sendRecommendation(null, call);
+  assert.equal(plan.steps.length, 1);
+  const ready = () => commandControls.readyChange(call).ready;
+  rows.push(row);
+  assert.equal(ready(), false);
+  rows.pop();
+  rows.push({ ...row, data: { ...row.data, videoId: second } });
+  assert.equal(ready(), false);
+  rows.pop();
+  choices.push(menu);
+  assert.equal(ready(), false);
+  choices.pop();
+  data.icon.iconType = 'REMOVE';
+  assert.equal(ready(), false);
+  data.icon.iconType = 'HIDE';
+  button.textContent = "Don't recommend this channel";
+  assert.equal(ready(), false);
+  button.textContent = 'Not interested';
+  menu.data.serviceEndpoint.feedbackEndpoint.feedbackToken = 'changed';
+  assert.equal(ready(), false);
+  data.serviceEndpoint.feedbackEndpoint.feedbackToken = 'changed';
+  assert.equal(ready(), true);
+  assert.equal(plan.guard(button, 0), false, 'changed between planning and input');
+  location.pathname = '/feed/history';
+  assert.equal(ready(), false);
+  assert.equal(commandControls.readyChange({ ...call, page: '/feed/history' }).ready, false);
+});
+
+test('channel feedback is bound to the author and a single matching server receipt', t => {
+  const { call, row, button } = recommendation(t, 'block');
+  assert.equal(commandControls.readyChange({ ...call, channel: other }).ready, false);
+  const plan = commands.sendRecommendation(null, call);
+  const author = row.data.shortBylineText.runs[0].navigationEndpoint.browseEndpoint;
+  author.browseId = other;
+  assert.equal(plan.guard(button, 0), false);
+  author.browseId = channel;
+  assert.equal(plan.guard(button, 0), true);
+  const answer = { kind: 'feedback', sentAt: Date.now(), status: 200, asked: { feedbackTokens: ['expected'] },
+    body: { feedbackResponses: [{ isProcessed: true }] } };
+  settle({ ...answer, asked: { feedbackTokens: ['different'], nested: answer.asked } });
+  settle({ ...answer, asked: { feedbackTokens: ['expected', 'different'] } });
+  settle({ ...answer, body: { feedbackResponses: [null] } });
+  assert.equal(writeEvidence(null, call).accepted, undefined);
+  settle(answer);
+  assert.equal(writeEvidence(null, call).accepted, true);
+});
+
+test('only qualified actions leave the recommendation model, without their values', () => {
+  const item = feedbackItem('Not interested', 'NOT_INTERESTED', 'private-option');
+  const read = () => readPage({ contents: { compactVideoRenderer: {
+    videoId: video, title: { simpleText: 'Demo' }, menu: { menuRenderer: { items: [{ menuServiceItemRenderer: item }] } },
+  } } }).rows[0].data;
+  assert.deepEqual(read().acts, [['hide', 'Not interested']]);
+  assert.equal(JSON.stringify(read()).includes('private-option'), false);
+  item.serviceEndpoint.feedbackEndpoint.feedbackToken = '';
+  assert.deepEqual(read().acts ?? [], []);
+  item.serviceEndpoint.feedbackEndpoint.feedbackToken = 'private-option';
+  item.text.simpleText = 'Hide';
+  assert.deepEqual(read().acts ?? [], []);
+});
+
+test('a related response belongs only to its current watch page and a refusal stays a refusal', t => {
+  const { call, button } = recommendation(t);
+  call.page = 'related:' + second;
+  call.video = second;
+  call.submissionId += '-related';
+  location.pathname = '/watch';
+  location.search = '?v=' + second;
+  const plan = commands.sendRelatedRecommendation(null, call);
+  assert.throws(() => commands.sendRecommendation(null, call));
+  location.search = '?v=' + video;
+  assert.equal(plan.guard(button, 0), false);
+  location.pathname = '/shorts/' + second;
+  assert.equal(plan.guard(button, 0), false);
+  location.pathname = '/watch';
+  location.search = '?v=' + second;
+  assert.equal(plan.guard(button, 0), true);
+  const reply = processed => ({ kind: 'feedback', sentAt: Date.now(), status: 200, asked: { feedbackTokens: ['expected'] },
+    body: { feedbackResponses: [{ isProcessed: processed }] } });
+  settle(reply(false));
+  settle(reply(true));
+  assert.equal(writeEvidence(null, call).accepted, false);
+});

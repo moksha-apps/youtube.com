@@ -8,7 +8,7 @@ export type Mention = [name: string, value: string];
 export type Check = () => Promise<boolean>;
 
 /** What one press was meant to change, and what YouTube answered to it. */
-interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: Mention[]; pressedAt: number; accepted: boolean | null; check?: Check; checking: boolean }
+interface Attempt { target: string; submissionId: string; attemptId: string; kinds: RegExp; mentions: Mention[]; pressedAt: number; accepted: boolean | null; check?: Check; checking: boolean; expires?: ReturnType<typeof setTimeout> }
 
 const KEPT = 60;
 const attempts = new Map<string, Attempt>();
@@ -26,10 +26,10 @@ export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checkin
       if (active === pending && pending.accepted === null && pending.check && !pending.checking) void confirm(pending, pending.check);
     }, 600);
   }
-  if (attempt.mentions.some(([key]) => key === 'commentText' || key === 'actions')) {
-    // Drop the form key and text when the observation window closes, even when the site never responds.
+  if (attempt.mentions.some(([key]) => key === 'commentText' || key === 'actions' || key === 'feedbackTokens')) {
+    // Drop form data and feedback tokens even when the site never responds.
     const pending = active;
-    setTimeout(() => {
+    pending.expires = setTimeout(() => {
       pending.mentions = [];
       if (active === pending) active = null;
     }, 14_000);
@@ -73,7 +73,7 @@ function outcome({ kind, status, body, asked }: Answer): boolean | null {
   }
   if (kind === 'feedback') {
     const said: Json[] = body.feedbackResponses ?? [];
-    return asked.feedbackTokens?.length === 1 && said.length === 1 && typeof said[0].isProcessed === 'boolean' ? said[0].isProcessed : null;
+    return Array.isArray(said) && said.length === 1 && typeof said[0]?.isProcessed === 'boolean' ? said[0].isProcessed : null;
   }
   if (kind.startsWith('subscription/')) {
     const said = all(body.actions, 'updateSubscribeButtonAction').find(one => holds(asked, ['channelIds', one.channelId]));
@@ -88,6 +88,11 @@ export function settle(answer: Answer) {
   if (!waiting || waiting.accepted !== null || answer.sentAt < waiting.pressedAt || !waiting.kinds.test(answer.kind)) return;
   // Without the question it cannot be told what was changed, so it stays uncertain.
   if (!answer.asked || !waiting.mentions.every(one => holds(answer.asked, one))) return;
+  if (answer.kind === 'feedback') {
+    const sent = answer.asked.feedbackTokens;
+    if (!Array.isArray(sent) || sent.length !== 1 || waiting.mentions.length !== 1 ||
+        waiting.mentions[0]?.[0] !== 'feedbackTokens' || sent[0] !== waiting.mentions[0][1]) return;
+  }
   if (answer.kind === 'browse/edit_playlist' && waiting.mentions.some(([key]) => key === 'action')) {
     const edits = answer.asked.actions;
     if (!Array.isArray(edits) || edits.length !== 1 || !waiting.mentions.every(([key, value]) =>
@@ -104,6 +109,7 @@ export function settle(answer: Answer) {
 
 function decide(attempt: Attempt, accepted: boolean) {
   attempt.accepted = accepted;
+  clearTimeout(attempt.expires);
   attempt.mentions = [];
   // A clock keeps the count rising when the page has loaded again in between.
   floor = Math.max(Date.now(), floor + 1);

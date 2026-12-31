@@ -19,10 +19,17 @@ enum class Outcome { DONE, FAILED, UNSURE, WEBSITE, CHANNEL }
  * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
  * [title] and [how] tell the person what to do there. [lists] show something else afterwards.
  */
-data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList(), val entry: String = "", val list: String = "") {
+data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList(), val entry: String = "", val list: String = "", val channel: String = "") {
     val editsList get() = effect == "later" || effect == "playlist"
-    val key get() = if (effect == "playlist") "playlist $id/$list" else "$effect $id"
+    val feedback get() = effect == "hide" || effect == "block"
+    val key get() = when (effect) {
+        "playlist" -> "playlist $id/$list"
+        "block" -> "block $channel"
+        else -> "$effect $id"
+    }
     val target get() = when {
+        effect == "hide" -> "$id.hide"
+        effect == "block" -> "$id.block.$channel"
         effect == "playlist" -> "$id/$list/$entry"
         entry.isNotEmpty() -> "$id $entry"
         else -> id
@@ -121,12 +128,23 @@ class Actions(private val desk: Desk) {
         editList(change, from)
     }
 
+    fun recommend(sheet: Sheets.Feedback) {
+        if (desk.sheet !== sheet || !desk.proven || !desk.inSight || busy || !sheet.change.feedback ||
+            !sheet.current(desk) || chosen[sheet.change.key]?.to == "sent") return
+        press(sheet.change, sheet.from.path, sheet.from.context)
+    }
+
+    /** Only the card that received a confirmed response changes. Keep the rest of the list and scroll position. */
+    private val responses = mutableStateMapOf<Pair<String, String>, String>()
+    fun feedback(from: From?, id: String) = from?.takeIf { it.recommendations }?.let { responses[it.path to id] }
+
     private fun press(change: Change, page: String = "", context: String = if (page.isEmpty()) PLAYER else MAIN) {
         if (desk.live.guest) return desk.app.tell("Sign in to do this", "Sign in", open = true) { desk.app.add() }
         val command = when {
             change.effect == "like" -> "setLike"
             change.effect == "commentVote" -> "setCommentVote"
             change.effect == "subscribed" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
+            change.feedback -> if (context == PLAYER) "sendRelatedRecommendation" else "sendRecommendation"
             change.editsList -> if (context == PLAYER) "setRelated" else "setRow"
             change.effect == "kept" -> "setKept"
             else -> null
@@ -171,6 +189,10 @@ class Actions(private val desk: Desk) {
 
     /** Tries about the same thing that were sent, by this version or an earlier one, and that YouTube never confirmed. */
     fun unsettled(change: Change, writes: List<Submission> = desk.prefs.unsettled()): List<Submission> = writes.filter { write ->
+        if (change.feedback && write.command in setOf("sendRecommendation", "sendRelatedRecommendation", "setRow", "setRelated")) {
+            return@filter if (change.effect == "hide") write.target == change.target
+                else write.target.endsWith(".block.${change.channel}") || write.target.endsWith(".block")
+        }
         if (change.editsList) {
             if (write.command == "setSaved" && write.target.substringBefore('.') == change.id) return@filter true
             if (write.command == "setRelated" || write.command == "setRow") {
@@ -211,6 +233,7 @@ class Actions(private val desk: Desk) {
         if (busy) return tell("Finishing your last change…")
         if (unsettled(change).isNotEmpty()) { desk.sheet = Sheets.There(change); return }
         val video = desk.player.id
+        val suggestion = desk.sheet as? Sheets.Feedback
         val picker = desk.sheet as? Sheets.SaveVideo
         val fromWatch = change.editsList && (picker?.fromPlayer == true || desk.sheet == null && change.id == video)
         val spot = desk.spot
@@ -218,10 +241,11 @@ class Actions(private val desk: Desk) {
         val visit = desk.live.visits
         val owner = desk.me
         fun current() = desk.proven && desk.inSight && desk.live.visits == visit && desk.me == owner &&
-            desk.spot == spot && desk.showing === sheet && (!fromWatch || desk.provenHere && !desk.player.away && desk.player.id == video) && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
+            desk.spot == spot && desk.showing === sheet && (suggestion == null || suggestion.current(desk)) &&
+            (!fromWatch || desk.provenHere && !desk.player.away && desk.player.id == video) && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
         if (!current()) return tell("Wait for YouTube to finish loading")
         val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
-            "owner" to owner, "video" to video, "page" to page, "entry" to change.entry, "list" to change.list)
+            "owner" to owner, "video" to video, "page" to page, "entry" to change.entry, "list" to change.list, "channel" to change.channel)
         running = change.key
         desk.scope.launch {
             val result = try { submit(change, context, command, arguments, ::current) } finally { running = null }
@@ -229,6 +253,11 @@ class Actions(private val desk: Desk) {
             when (result) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
+                    if (change.feedback) {
+                        responses[page to change.id] = change.effect
+                        if (current()) desk.sheet = null
+                        tell("YouTube received your feedback")
+                    }
                     if (change.effect == "subscribed") {
                         if (current()) desk.sheet = null
                         tell(if (change.to == "true") "Subscribed" else "Unsubscribed")
@@ -247,7 +276,12 @@ class Actions(private val desk: Desk) {
                     if (change.effect in READ) chosen[change.key] = Picked("", System.currentTimeMillis())
                     if (current()) desk.sheet = Sheets.There(change) else tell("YouTube hasn’t confirmed your change")
                 }
-                Outcome.WEBSITE, Outcome.CHANNEL -> if (current()) desk.sheet = Sheets.There(change)
+                Outcome.WEBSITE, Outcome.CHANNEL -> if (current()) {
+                    if (change.feedback) {
+                        desk.sheet = null
+                        tell("YouTube couldn’t identify that recommendation. No feedback sent.")
+                    } else desk.sheet = Sheets.There(change)
+                }
                 Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
             }
             if (result == Outcome.DONE || result == Outcome.UNSURE) desk.changed(*change.lists.toTypedArray())
@@ -326,7 +360,7 @@ class Actions(private val desk: Desk) {
             // A same-document move can interrupt the response. The next read still requires the exact route.
             if (result != null && !result.optBoolean("available")) return false
         }
-        var opened = !change.editsList
+        var opened = !change.editsList && !change.feedback
         repeat(32) { turn ->
             if (proof.take(800)?.owner != desk.owner || !current()) return false
             if (!opened) {
@@ -345,7 +379,7 @@ class Actions(private val desk: Desk) {
         val session = desk.live.session
         var sent = false
         return try {
-            val list = change.editsList || command == "setFollowing" || command == "setKept"
+            val list = change.editsList || change.feedback || command == "setFollowing" || command == "setKept"
             if (change.editsList && change.to == "true") {
                 val proof = desk.live.main.now ?: return Outcome.FAILED
                 if (!current()) return Outcome.FAILED

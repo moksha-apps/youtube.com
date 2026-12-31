@@ -5,12 +5,13 @@ import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
 import { posting, preparePost } from './post.ts';
-import { openVideoMenu, rowIsCurrent } from './rows.ts';
+import { feedbackEffect } from './feedback.ts';
+import { openVideoMenu, recommendation, rowIsCurrent } from './rows.ts';
 import { all, find, isVideo, source } from './values.ts';
 import { partOf, voteTarget } from './watch.ts';
 
 /** Fields the host adds to every command, the account the app asked for, and the change: `effect` on `id`, from `now` to `to`. */
-interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string; entry: string; list: string }
+interface Call { target: string; submissionId: string; attemptId: string; owner: string; effect: string; id: string; now: string; to: string; video: string; page: string; entry: string; list: string; channel: string }
 
 /** How the website shows one effect. Every part of it has to come from markup that was seen on the website and written down. */
 interface Rule {
@@ -159,7 +160,29 @@ const playlistRule: Rule = {
   check: call => async () => account() === call.owner && await playlistChanged(listOf(call), call.id, call.entry) && account() === call.owner,
 };
 
+function validRecommendation(call: Call) {
+  if (!feedbackEffect(call.effect) || !isVideo(call.id) || call.entry || call.list ||
+      call.now !== 'offered' || call.to !== 'sent') return false;
+  if (call.effect === 'block' ? !CHANNEL.test(call.channel) : !!call.channel) return false;
+  return call.page === '/' || location.pathname === '/watch' && isVideo(call.video) && call.video !== call.id && call.page === 'related:' + call.video;
+}
+
+const suggestion = (call: Call) => validRecommendation(call)
+  ? underVideo(() => recommendation(call.page, call.id, call.effect, call.channel)) : null;
+
+const feedbackRule: Rule = {
+  control: call => suggestion(call)?.button ?? null,
+  state: () => 'offered',
+  kinds: () => /^feedback$/,
+  mentions: call => {
+    const found = suggestion(call);
+    return found ? [['feedbackTokens', found.token]] : [];
+  },
+};
+
 const RULES: Record<string, Rule> = {
+  hide: feedbackRule,
+  block: feedbackRule,
   like: {
     control: call => underVideo(() => rating(call)?.button ?? null),
     state: (_, call) => underVideo(() => rating(call)?.state ?? null),
@@ -193,10 +216,14 @@ function locate(element: Element) {
   return { css: `[data-moksha="${mark}"]` };
 }
 
-/** Each toggle goes through this check. The app decides which effects may come here. */
-const gate: Command<any> = (_, call: Call) => {
+/** A recommendation is a one-time response in the context that offered it. A toggle cannot send one. */
+const plan = (kind: 'toggle' | 'home' | 'related'): Command<any> => (_, call: Call) => {
+  if (feedbackEffect(call.effect) !== (kind !== 'toggle') || kind === 'home' && call.page !== '/' ||
+      kind === 'related' && call.page !== 'related:' + call.video) throw new Error('The action belongs to another page');
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
-  const target = call.effect === 'playlist' ? [call.id, call.list, call.entry].join('/')
+  const target = call.effect === 'block' ? call.id + '.block.' + call.channel
+    : call.effect === 'hide' ? call.id + '.hide'
+    : call.effect === 'playlist' ? [call.id, call.list, call.entry].join('/')
     : call.effect === 'later' && call.entry ? call.id + ' ' + call.entry : call.id;
   if (!rule || target !== call.target || !call.owner || call.owner === GUEST || call.owner !== account()) throw new Error('This is done on the website itself');
   const found = rule.control(call);
@@ -204,6 +231,8 @@ const gate: Command<any> = (_, call: Call) => {
   if (!found || state === null) throw new Error('The page does not say what this would change');
   if (state === call.to) return already(call);
   if (state !== call.now) throw new Error('It is not as the app showed it');
+  const expected = rule.mentions(call);
+  if (!expected.length) throw new Error('The page did not identify the action');
   const leaving = call.effect === 'subscribed' && call.to === 'false';
   const confirm = leaving ? dialogAction(document, 'Unsubscribe', dialog => {
     const ids = [dialog, ...dialog.querySelectorAll('ytm-confirm-dialog-renderer,ytm-button-renderer,button-view-model')]
@@ -217,7 +246,10 @@ const gate: Command<any> = (_, call: Call) => {
       if (completed === 1 && confirm) return account() === call.owner &&
         (call.page ? here() === call.page : !!partOf(call.video)) && underVideo(() => confirm.accepts(at));
       if (at !== found || account() !== call.owner || rule.control(call) !== found || rule.state(found, call) !== call.now) return false;
-      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds(call), mentions: rule.mentions(call), check: rule.check?.(call) });
+      // An element can survive while its menu data changes. Match the same action again at input.
+      const current = rule.mentions(call);
+      if (current.length !== expected.length || current.some(([name, value], i) => name !== expected[i]![0] || value !== expected[i]![1])) return false;
+      begin({ target: call.target, submissionId: call.submissionId, attemptId: call.attemptId, kinds: rule.kinds(call), mentions: expected, check: rule.check?.(call) });
       return true;
     },
     until: () => settled(call.submissionId),
@@ -225,8 +257,10 @@ const gate: Command<any> = (_, call: Call) => {
   };
 };
 
+const gate = plan('toggle');
 export const commands: Record<string, Command<any>> = {
   postComment: posting(locate),
+  sendRecommendation: plan('home'), sendRelatedRecommendation: plan('related'),
   setCommentVote: gate, setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
 
@@ -263,7 +297,8 @@ export const commandControls = {
   /** A cached card can outlive its page. Restore only the covered browse page and leave playback alone. */
   showActionPage: (call: Call) => {
     if (!call.owner || call.owner === GUEST || call.owner !== account() || !allowed(call.page)) return { available: false };
-    const supported = call.effect === 'later' || call.effect === 'playlist' ? isVideo(call.id) && editableList(listOf(call))
+    const supported = feedbackEffect(call.effect) ? call.page === '/' && validRecommendation(call)
+      : call.effect === 'later' || call.effect === 'playlist' ? isVideo(call.id) && editableList(listOf(call))
       : call.effect === 'kept' ? editableList(call.id) && call.id !== 'WL' && call.page === '/playlist?list=' + call.id
       : call.effect === 'subscribed' && CHANNEL.test(call.id);
     if (!supported) return { available: false };
@@ -272,7 +307,10 @@ export const commandControls = {
   },
   /** Only the overflow button can be opened here. A second call must never close the same menu. */
   showVideoMenu: (call: Call) => {
-    if (!['later', 'playlist'].includes(call.effect) || !call.owner || call.owner === GUEST || call.owner !== account()) return { opened: false };
+    if (!call.owner || call.owner === GUEST || call.owner !== account()) return { opened: false };
+    if (feedbackEffect(call.effect)) return { opened: validRecommendation(call) &&
+      (!!suggestion(call) || openVideoMenu(call.page, call.id, '')) };
+    if (!['later', 'playlist'].includes(call.effect)) return { opened: false };
     return { opened: !!underVideo(() => playlistButton(call)) || openVideoMenu(call.page, call.id, call.entry) };
   },
   savedLists: async ({ owner }: { owner: string }) => {

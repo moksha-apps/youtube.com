@@ -312,7 +312,11 @@ private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().
 
 @Composable
 fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
-    is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    is Video -> {
+        val feedback = desk.actions.feedback(LocalFrom.current, row.id)
+        if (feedback != null) FeedbackNotice(feedback)
+        else if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    }
     is ShortVideo -> ShortCard(desk, row, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp).fillMaxWidth())
     is Playlist -> PlaylistRow(desk, row)
     is Channel -> ChannelRow(desk, row)

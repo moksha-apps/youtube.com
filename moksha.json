@@ -82,6 +82,18 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "sendRecommendation": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
+    "sendRelatedRecommendation": {
+      "context": "player",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "setCommentVote": {
       "context": "player",
       "actionClass": "toggle",

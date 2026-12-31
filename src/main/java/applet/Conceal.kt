@@ -120,6 +120,7 @@ internal fun Desk.onVideo(sheet: Sheets) = when (sheet) {
     Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft -> true
     is Sheets.Share -> sheet.boundTo != null
     is Sheets.VideoMenu -> sheet.from?.context == PLAYER
+    is Sheets.Feedback -> sheet.from.context == PLAYER
     is Sheets.SaveVideo -> sheet.fromPlayer || sheet.source?.context == PLAYER
     is Sheets.Subscription -> sheet.fromPlayer
     is Sheets.Unsubscribe -> sheet.source.fromPlayer

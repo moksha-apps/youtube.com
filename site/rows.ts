@@ -2,7 +2,8 @@ import type { Control } from '@moksha/page';
 import { allowed, here } from './browse.ts';
 import { current, drawnControl, oneControl, underVideo } from './player.ts';
 import { editableList } from './fresh.ts';
-import { isVideo, listIn, source } from './values.ts';
+import { feedbackChoice, feedbackName } from './feedback.ts';
+import { all, isVideo, listIn, source, type Json } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 
@@ -31,6 +32,58 @@ function videoMenu(path: string, id: string, entry: string) {
   return oneControl([...row.querySelectorAll<HTMLElement>(selector)].filter(button =>
     !button.closest(':disabled, [aria-disabled=true], [inert]') &&
       /^(more actions|more options|action menu)$/i.test((button.ariaLabel ?? button.getAttribute('aria-label') ?? '').trim())));
+}
+
+const recommendationMenu = (row: Json) => row?.metadata?.lockupMetadataViewModel?.menuButton ?? row?.menu;
+
+/** For a channel-wide choice the card, live row and its byline must agree on the channel ID. */
+function byChannel(row: Json, channel: string) {
+  if (!/^UC[\w-]{22}$/.test(channel)) return false;
+  const about = row.metadata?.lockupMetadataViewModel;
+  const sources = about ? [about.image?.decoratedAvatarViewModel?.rendererContext?.commandContext?.onTap, about.metadata]
+    : [row.shortBylineText ?? row.longBylineText ?? row.bylineText];
+  const authors = all(sources, 'browseEndpoint').map(one => one?.browseId).filter(id => /^UC/.test(id));
+  return authors.length > 0 && authors.every(id => id === channel);
+}
+
+/** The open menu can cover the row and mark it aria-hidden. Only its own visible action can receive the press. */
+export function recommendation(path: string, id: string, effect: string, channel: string) {
+  if (!isVideo(id) || !rowIsCurrent(path)) return null;
+  const rows = [...document.querySelectorAll<HTMLElement>(ROWS)].filter(row => {
+    if (!row.isConnected) return false;
+    const box = row.getBoundingClientRect();
+    return box.width > 0 && box.height > 0;
+  });
+  const matched = rows.filter(row => {
+    const data = source(row);
+    return row.matches('yt-lockup-view-model')
+      ? data?.contentId === id && data.contentType !== 'LOCKUP_CONTENT_TYPE_PLAYLIST'
+      : data?.videoId === id;
+  });
+  if (matched.length !== 1) return null;
+  const row = matched[0]!;
+  const data = source(row);
+  if (effect === 'block' && !byChannel(data, channel)) return null;
+  const menu = recommendationMenu(data);
+  const options = [...all(menu, 'menuServiceItemRenderer'), ...all(menu, 'listItemViewModel')]
+    .map(feedbackChoice).filter(choice => choice?.effect === effect);
+  const action = options.length === 1 && options[0];
+  if (!action || all(menu, 'feedbackToken').filter(value => value === action.token).length !== 1) return null;
+  // A token present under another card cannot prove which recommendation the site will change.
+  if (rows.some(other => other !== row && all(recommendationMenu(source(other)), 'feedbackToken').includes(action.token))) return null;
+  const choices = [...document.querySelectorAll<HTMLElement>('ytm-menu-service-item-renderer, yt-list-item-view-model')];
+  const visible = choices.filter(choice => {
+    if (!drawnControl(choice)) return false;
+    const offered = feedbackChoice(source(choice));
+    return offered?.effect === effect && offered.token === action.token;
+  });
+  if (visible.length !== 1) return null;
+  const choice = visible[0]!;
+  const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
+  if (!button || button.closest(':disabled, [aria-disabled=true], [inert], [aria-hidden=true]')) return null;
+  const label = button.getAttribute('aria-label') || button.textContent || '';
+  if (feedbackName(label) !== action.name) return null;
+  return { button, token: action.token };
 }
 
 export const rowControls = {

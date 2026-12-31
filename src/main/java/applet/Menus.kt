@@ -45,8 +45,10 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
         if (desk.sheet === sheet) desk.sheet = cardShare(video.id, video.title, video.image, false, sheet.from)
     }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
-    if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
-    if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }
+    if (!desk.live.guest && !desk.live.person.privateViewing && sheet.from?.recommendations == true) {
+        if ("hide" in acts) FeedbackOption(desk, sheet, "hide")
+        if ("block" in acts) FeedbackOption(desk, sheet, "block")
+    }
     if (!watchLater && "take" in acts) {
         val change = sheet.from?.let { source -> removal(video, source) }
         when {

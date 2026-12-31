@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 99 partial, 64 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 101 partial, 62 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -121,8 +121,8 @@ Each number identifies one design journey. The checks below describe where to st
 | 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
 | 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
 | 2.5 Watch later | Reopen the card after saving and check for a confirmed result or a read-only review route. |
-| 2.6 Feedback | Keep Not interested disabled without a unique target. No local Undo. |
-| 2.7 Hide channel | Keep recommendation changes disabled without a unique feed row. |
+| 2.6 Feedback | Confirm Not interested on a single Home or related card. Check the matching action and server response. No local Undo. |
+| 2.7 Hide channel | Match the author’s channel ID and require separate confirmation. Check refusal and duplicate rows. |
 | 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
 | 3.1 Channel | Select a creator, page through matching uploads and reset. |
 | 3.2 Filter | Check Shorts, live, posts, progress and recent uploads across the time boundary. |
@@ -237,12 +237,12 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. |
 | Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. |
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
-| Video menu `Vidmenu` | Partial | Queue, share, check playlists and save to Watch later. No download or row feedback. |
+| Video menu `Vidmenu` | Partial | Queue, share, check playlists and save to Watch later. Give feedback on an identified suggestion. No download. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | ✅ Done | On Samsung, the sheet closed and the card menu showed Saved on reopening. |
-| Not interested `Notint` | Blocked | No verified row for Not interested. |
-| Tell us why `Why` | Blocked | No reason form without an identified feedback action. |
-| Channel hidden `Notchan` | Blocked | A channel link alone cannot identify a recommendation to hide. |
+| Not interested `Notint` | Partial | [Feedback](src/main/java/applet/Feedback.kt) checks the card, open menu and receipt. Live verification due. No Undo. |
+| Tell us why `Why` | Blocked | No verified follow-up reason form or receipt. |
+| Channel hidden `Notchan` | Partial | The byline, card and menu must agree. No Undo. Live verification due. |
 | Post menu `Postmenu` | Handoff | Open the post. YouTube may omit feedback. |
 | Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. |
 | Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. |

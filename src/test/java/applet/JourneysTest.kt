@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun suggestionResponsesKeepTheTargetAndResourceDistinct() {
+        val channel = "UC" + "C".repeat(22)
+        val home = From(MAIN, "/")
+        val row = Video("first", "AAAAAAAAAAA", "Demo", "", Who("Creator", "", "", channel), "", "", "", "",
+            false, false, 0L, 0, false, "", "", "", acts = listOf("hide" to "Not interested", "block" to "Don't recommend this channel"))
+        val hide = recommendation(row, home, "hide")!!
+        assertEquals("AAAAAAAAAAA.hide", hide.target)
+        val block = recommendation(row, home, "block")!!
+        assertEquals("AAAAAAAAAAA.block.$channel", block.target)
+        val second = recommendation(row.copy(id = "BBBBBBBBBBB"), From(PLAYER, "related:CCCCCCCCCCC"), "block")!!
+        assertEquals(block.key, second.key)
+        assertNotEquals(block.target, second.target)
+        assertNull(recommendation(row.copy(by = row.by.copy(id = "")), home, "block"))
+        assertNull(recommendation(row.copy(acts = row.acts + row.acts), home, "hide"))
+        assertNull(recommendation(row, From(MAIN, "/feed/history"), "hide"))
+        assertNull(recommendation(row, From(PLAYER, "related:AAAAAAAAAAA"), "block"))
+        assertNull(recommendation(row, From(MAIN, "related:CCCCCCCCCCC"), "block"))
+    }
+
     @Test fun sharingUsesTheSelectedCardAndOnlyItsOriginalPlayerWhenNeeded() {
         val watch = Sheets.Share("AAAAAAAAAAA", "Original", 75, 200)
         assertEquals("https://youtu.be/AAAAAAAAAAA?t=75", watch.link(true))

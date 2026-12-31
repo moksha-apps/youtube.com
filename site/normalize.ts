@@ -1,3 +1,4 @@
+import { feedbackChoice } from './feedback.ts';
 import { publicationClock } from './publication.ts';
 import { all, endsOf, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
 
@@ -38,8 +39,9 @@ function acts(menu: Json, video: string): [string, string][] {
       if (edit.playlistId === 'WL') return [['later', name]];
       if (/^PL[\w-]{1,78}$/.test(edit.playlistId)) return [['save:' + edit.playlistId, name]];
     }
-    const act = icon === 'ADD_TO_WATCH_LATER' ? 'later' : icon === 'HIDE' || icon === 'NOT_INTERESTED' ? 'hide' : icon === 'REMOVE' ? 'block'
-      : icon !== 'DELETE' ? '' : find(it, 'playlistEditEndpoint') ? 'take' : find(it, 'feedbackEndpoint') ? 'forget' : '';
+    const act = icon === 'ADD_TO_WATCH_LATER' ? 'later' : icon === 'DELETE'
+      ? find(it, 'playlistEditEndpoint') ? 'take' : find(it, 'feedbackEndpoint') ? 'forget' : ''
+      : feedbackChoice(it)?.effect;
     return act && name ? [[act, name]] : [];
   });
 }
