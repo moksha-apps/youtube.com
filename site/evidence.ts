@@ -20,7 +20,7 @@ export function begin(attempt: Omit<Attempt, 'pressedAt' | 'accepted' | 'checkin
   active = { ...attempt, pressedAt: Date.now(), accepted: null, checking: false };
   attempts.set(attempt.submissionId, active);
   // Closing the menu can interrupt the command. A fresh read of the named playlist can still verify the result.
-  if (attempt.check && attempt.mentions.some(([key, value]) => key === 'playlistId' && value === 'WL')) {
+  if (attempt.check && attempt.mentions.some(([key]) => key === 'action')) {
     const pending = active;
     setTimeout(() => {
       if (active === pending && pending.accepted === null && pending.check && !pending.checking) void confirm(pending, pending.check);
@@ -54,7 +54,12 @@ const holds = (asked: Json, [name, value]: Mention): boolean => !!asked && typeo
 function outcome({ kind, status, body, asked }: Answer): boolean | null {
   if (!body || status >= 500 || status === 408) return null;
   if (status !== 200 || body.error) return false;
-  if (kind === 'browse/edit_playlist') return body.status === 'STATUS_SUCCEEDED' ? true : body.status === 'STATUS_FAILED' ? false : null;
+  if (kind === 'browse/edit_playlist') {
+    if (body.status === 'STATUS_FAILED') return false;
+    // The response alone does not say which copy remains. Check the exact playlist for a typed edit.
+    if (asked.actions) return null;
+    return body.status === 'STATUS_SUCCEEDED' ? true : null;
+  }
   if (kind === 'comment/create_comment' || kind === 'comment/create_comment_reply') {
     const action = kind === 'comment/create_comment' ? 'createCommentAction' : 'createCommentReplyAction';
     const created = all(body.actions, action);
@@ -83,6 +88,11 @@ export function settle(answer: Answer) {
   if (!waiting || waiting.accepted !== null || answer.sentAt < waiting.pressedAt || !waiting.kinds.test(answer.kind)) return;
   // Without the question it cannot be told what was changed, so it stays uncertain.
   if (!answer.asked || !waiting.mentions.every(one => holds(answer.asked, one))) return;
+  if (answer.kind === 'browse/edit_playlist' && waiting.mentions.some(([key]) => key === 'action')) {
+    const edits = answer.asked.actions;
+    if (!Array.isArray(edits) || edits.length !== 1 || !waiting.mentions.every(([key, value]) =>
+      (key === 'playlistId' ? answer.asked[key] : edits[0]?.[key]) === value)) return;
+  }
   const accepted = outcome(answer);
   if (accepted !== null) {
     decide(waiting, accepted);
@@ -108,7 +118,9 @@ async function confirm(attempt: Attempt, check: Check) {
   for (const ms of ASKS) {
     await new Promise(done => setTimeout(done, ms));
     if (attempt.accepted !== null) return;
-    if (await check().catch(() => false)) return decide(attempt, true);
+    const matched = await check().catch(() => false);
+    if (attempt.accepted !== null) return;
+    if (matched) return decide(attempt, true);
   }
 }
 

@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 94 partial, 64 blocked and 20 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 99 partial, 64 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -58,7 +58,8 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 94 
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
 - [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The sheet closed. Reopening that card’s menu showed Saved to Watch later and prevented a duplicate press.
 - [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. On Samsung, opening the menu marked the underlying rows aria-hidden. The app now requires one attached row with both IDs and a nonempty layout, plus a visible removal button.
-- [ ] Check the unconfirmed menu state and removal from the original page followed by Back. Verify that an incomplete playlist cannot confirm absence.
+- [x] ✅ The page tests reject a removal from a different list or entry, a conflicting library control, an incomplete answer and a late positive check after refusal. The applet asks YouTube about the exact playlist again after each edit.
+- [ ] Check Save to playlist on a Search result, a playing video and a Short. Check another list, close without saving, select Watch later and tap Done. Verify the changed list, a refusal, an interrupted check, a custom list with two copies and a return after using the original page. No custom playlist edit has been confirmed on a phone.
 - [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
 - [x] On Samsung, a video discussion that previously timed out loaded after checking the controls under the player cover. Reply opened a draft and requested channel setup. The site supplied no rating buttons for the sampled rows. The final build showed read-only counts, expanded replies and opened the subscription menu. Watch later was visible in the player. No vote, subscription change or message was sent.
 - [ ] Verify comment thumbs in both directions, Unsubscribe, and Watch later from the player after changing videos. Check the destination and result before repeating an uncertain action.
@@ -136,7 +137,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 4.8 Captions | Verify language, translation, styling and reset on real subtitles. |
 | 4.9 Audio | Check a multilingual video and confirm the heard track. |
 | 4.10 Timer | Check cancellation, expiry and continuation after a video change. |
-| 5.1 Save | Choose playlists on YouTube. No native multi-select. |
+| 5.1 Save | Check a playlist, change one supported choice and tap Done. Verify dismissal, a duplicate entry, an incomplete list and a lost confirmation. |
 | 5.2 New list | Reach YouTube playlists. Creation stays there. |
 | 5.3 Share | Check video, channel, eligible list and sound links, QR and embed output where offered. |
 | 5.4 Clip | Verify a silent bounded preview and an unbounded shared link. Publish clips only on YouTube. |
@@ -179,7 +180,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 12.1 Own channel | Handle a missing channel. Creation waits and editing opens Studio. |
 | 12.2 Find playlists | Check available sorts and site order when dates are absent. |
 | 12.3 Order videos | Arrange a temporary selection without changing the saved playlist. |
-| 12.4 Manage playlist | Check sharing restrictions and site edit or delete routes. |
+| 12.4 Manage playlist | Verify library Save and Remove on an identified playlist, then check sharing restrictions and site edit or delete routes. |
 | 12.5 Collaborate | Open the owner page. No local invitation. |
 | 12.6 Watch later | Remove the newly saved entry and compare the remaining list with YouTube. Check playback, shuffle and progress on a complete list. |
 | 12.7 Downloads | Check site availability without promising offline playback. |
@@ -236,7 +237,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. |
 | Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. |
 | Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
-| Video menu `Vidmenu` | Handoff | Queue and share here. Open the video for saves or reports. No download or row feedback. |
+| Video menu `Vidmenu` | Partial | Queue, share, check playlists and save to Watch later. No download or row feedback. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | ✅ Done | On Samsung, the sheet closed and the card menu showed Saved on reopening. |
 | Not interested `Notint` | Blocked | No verified row for Not interested. |
@@ -259,7 +260,7 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Video page `Watch` | Partial | A supported card brings Watch later into the player. Rate or subscribe in the player. Pick playlists on YouTube. No download. |
+| Video page `Watch` | Partial | A supported card brings Watch later into the player. Rate or subscribe in the player. Check playlist membership. No download. |
 | Subscribed `Subscribed` | Partial | Wait for confirmation before switching to Subscribed. Verify the channel before unsubscribing. |
 | Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
@@ -288,7 +289,7 @@ See [Actions.kt](src/main/java/applet/Actions.kt), [Share.kt](src/main/java/appl
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Save to playlist `Save` | Handoff | Open the video to select playlists. No verified video and playlist control. |
+| Save to playlist `Save` | Partial | [Save to](src/main/java/applet/SaveVideo.kt) checks membership. Change one supported list at a time. Generic Save and new playlists need YouTube. |
 | New playlist `Plnew` | Blocked | Creation needs a verified signed-in form and result on YouTube. |
 | Share `Share` | Partial | Copy, show a QR code or open Android sharing. Clip creation stays external. |
 | Clip `Clip` | Partial | A named passage shares a start link and written end time. No public clip. |
@@ -351,7 +352,7 @@ See [Shorts.kt](src/main/java/applet/Shorts.kt), [Player.kt](src/main/java/apple
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Short `Shorts` | Partial | Swipe to browse. Rate and subscribe with matching controls. Choose playlists on YouTube. |
+| Short `Shorts` | Partial | Swipe to browse. Rate and subscribe with matching controls. Check playlist membership here. Open the Short for other saves. |
 | Liked and paused `Shliked` | Partial | Double-tap to like the current Short. Tap to pause. |
 | Comments on a short `Shcomments` | Partial | Read and draft here. Posting needs a matching form on the current Short. |
 | Short menu `Shmenu` | Handoff | Change speed or captions here. Open the Short for feedback or reporting. |
@@ -372,7 +373,7 @@ See [Search.kt](src/main/java/applet/Search.kt), [Sift.kt](src/main/java/applet/
 | Voice search `Voice` | Blocked | Android handles speech. No in-app recorder or microphone permission. |
 | Microphone off `Voicedeny` | Partial | No result can mean several things. Offer Android settings without claiming refusal. |
 | Clear recent `Searchclr` | Partial | Confirm local clearing. YouTube keeps its own history. |
-| Results `Results` | Handoff | Read results here. Subscribe on YouTube. |
+| Results `Results` | Partial | Read results and use the identified channel header for subscriptions. Check unknown states on a device. |
 | Filters `Filters` | ✅ Done | Choose type, duration, date, features and order. Reset before applying. |
 | Filtered results `Resfilter` | ✅ Done | Review active filters and remove an individual choice. |
 | No results `Resnone` | ✅ Done | Explain an empty result and allow another query. |
@@ -422,8 +423,8 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | All playlists `Playlists` | Partial | Browse collections locally. Create on YouTube. |
 | Sort playlists `Plsort` | Partial | Use site order when playlist creation dates are missing. |
 | Sort videos `Plvsort` | Partial | Sort by available metadata. No reliable date added. |
-| Playlist `Playlist` | Handoff | Play locally and save on YouTube. No download or single-row removal. |
-| Playlist menu `Plmenu` | Handoff | Search or share eligible lists here. Edit and collaborate externally. |
+| Playlist `Playlist` | Partial | Play and remove one identified entry. Verify two copies in a custom playlist. No download. |
+| Playlist menu `Plmenu` | Partial | Search, share and save eligible lists. Edit and collaborate externally. |
 | Edit order `Pledit` | Blocked | Arrange playback changes this run only. Persistent order needs an owner control. |
 | Playlist details `Pldetails` | Blocked | Edit the name and description on YouTube. |
 | Collaborate `Plcollab` | Blocked | Invitations require the website's collaboration controls. |

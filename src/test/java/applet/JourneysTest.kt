@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun playlistEditsBindTheOccurrenceAndShareOnePendingResource() {
+        val source = From(MAIN, "/playlist?list=PLsample")
+        val first = Video("first", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",
+            false, false, 0L, 0, false, "", "PLsample", "entry1", acts = listOf("take" to "Remove"))
+        val removeFirst = removal(first, source)!!
+        val removeNext = removal(first.copy(entry = "entry2"), source)!!
+        assertEquals("AAAAAAAAAAA/PLsample/entry1", removeFirst.target)
+        assertNotEquals(removeFirst.target, removeNext.target)
+        assertEquals(removeFirst.key, removeNext.key)
+        assertNull(removal(first, source.copy(context = PLAYER)))
+        assertNull(removal(first, source.copy(path = "/playlist?list=PLother")))
+        assertNull(removal(first.copy(set = ""), source.copy(path = "/playlist?list=LL")))
+        assertNull(removal(first.copy(entry = ""), source))
+        assertNull(removal(first.copy(entry = "a".repeat(221)), source))
+        assertNull(removal(first.copy(acts = emptyList()), source))
+    }
+
     @Test fun subscriptionQuestionsStayWithTheirOrigin() {
         val header = Sheets.Subscription("UCdemo", "/channel/UCdemo", "Demo", true)
         assertFalse(header.fromPlayer)

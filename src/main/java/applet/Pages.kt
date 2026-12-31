@@ -23,6 +23,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
         Sheets.ShortMenu -> ShortMenu(desk)
         Sheets.Remix -> Remix(desk)
         is Sheets.VideoMenu -> VideoMenu(desk, sheet)
+        is Sheets.SaveVideo -> SaveVideo(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)
         is Sheets.ChannelAbout -> ChannelAbout(desk, sheet.head)

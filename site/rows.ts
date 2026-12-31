@@ -1,7 +1,8 @@
 import type { Control } from '@moksha/page';
 import { allowed, here } from './browse.ts';
 import { current, drawnControl, oneControl, underVideo } from './player.ts';
-import { isVideo, source } from './values.ts';
+import { editableList } from './fresh.ts';
+import { isVideo, listIn, source } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 
@@ -19,7 +20,7 @@ function videoMenu(path: string, id: string, entry: string) {
   if ([...document.querySelectorAll('[role=menuitem], ytm-menu-item')].some(drawnControl)) return null;
   const row = oneControl([...document.querySelectorAll<HTMLElement>(ROWS)].filter(one => {
     const data = source(one);
-    if (entry) return path === '/playlist?list=WL' && one.matches('ytm-playlist-video-renderer') &&
+    if (entry) return editableList(listIn(path)) && path === '/playlist?list=' + listIn(path) && one.matches('ytm-playlist-video-renderer') &&
       data?.videoId === id && data.setVideoId === entry;
     return one.matches('yt-lockup-view-model')
       ? data?.contentId === id && data.contentType !== 'LOCKUP_CONTENT_TYPE_PLAYLIST'

@@ -36,14 +36,28 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
             else -> Line(icon, change.title) { desk.actions.later(change, sheet.from) }
         }
     }
-    if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
+    if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", enabled = desk.proven && !desk.actions.busy) {
+        if (desk.sheet === sheet) desk.actions.save(video.id, video.title, card = sheet)
+    }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
     Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
     if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
     if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }
-    if (!watchLater && "take" in acts) Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+    if (!watchLater && "take" in acts) {
+        val change = sheet.from?.let { source -> removal(video, source) }
+        when {
+            change == null -> Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+            desk.actions.pending(change.key) -> Line(Glyph.DELETE, "Removing…", enabled = false) { }
+            desk.actions.unsettled(change).isNotEmpty() -> Line(Glyph.CLOCK, "Check playlist", "Earlier change not confirmed") {
+                desk.sheet = Sheets.There(change)
+            }
+            else -> Line(Glyph.DELETE, change.title, enabled = desk.proven && !desk.actions.busy) {
+                if (desk.sheet === sheet) desk.actions.editList(change, sheet.from)
+            }
+        }
+    }
     if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
@@ -194,7 +208,17 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         if (now == null || !desk.proven) Line(Glyph.SAVE, "Save to your playlists", "YouTube does not say whether it is there", enabled = false) {}
         else {
             val on = desk.actions.now("kept $id", "$now", head.optLong("at")).toBooleanStrictOrNull()
-            Line(Glyph.SAVE, when (on) { true -> "Remove from your playlists"; false -> "Save to your playlists"; null -> "Save or remove this playlist" }, "On YouTube's own page") { desk.actions.keep(id, name, now, !(on ?: now)) }
+            val pending = desk.actions.pending("kept $id")
+            val title = when {
+                pending -> if (on == true) "Removing…" else "Saving…"
+                on == true -> "Remove from your playlists"
+                on == false -> "Save to your playlists"
+                else -> "Check this playlist"
+            }
+            Line(Glyph.SAVE, title, enabled = !desk.actions.busy) {
+                if (on == null) { leave(); desk.app.website(path, name) }
+                else desk.actions.keep(id, name, on, !on)
+            }
         }
     }
     if (videos.isNotEmpty()) {

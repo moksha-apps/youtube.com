@@ -695,6 +695,9 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
+    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val offered: Set<String>, val fromPlayer: Boolean) : Sheets {
+        val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
+    }
     data class PostMenu(val post: Post) : Sheets
     data object History : Sheets
     /** [head] is what the website says about the channel, and [path] the page that is open. */
