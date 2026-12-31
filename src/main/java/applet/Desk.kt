@@ -318,9 +318,26 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     private var quiet by mutableStateOf(store.getString("quiet", "").orEmpty().split(' ').filter(String::isNotEmpty).toSet())
     fun hidden(write: Submission) = write.submissionId in quiet
     fun hide(write: Submission) { quiet = quiet + write.submissionId; store.edit().putString("quiet", quiet.joinToString(" ")).apply() }
+    /** Save a final result under the original identity before the host forgets its receipt. */
+    fun reviewed(write: Submission): Outcome? = when (store.getString(reviewKey(write), "")) {
+        "yes" -> Outcome.DONE
+        "no" -> Outcome.FAILED
+        else -> null
+    }
+
+    suspend fun reviewing(write: Submission, result: Outcome): Boolean = withContext(Dispatchers.IO) {
+        synchronized(store) {
+            if (result != Outcome.DONE && result != Outcome.FAILED || write !in unsettled() || lost || fixed ||
+                reviewed(write)?.let { it != result } == true) return@synchronized false
+            store.edit().putString(reviewKey(write), if (result == Outcome.DONE) "yes" else "no").commit()
+        }
+    }
+
+    private fun reviewKey(write: Submission) = "review " + digest(line(write))
+
     /** Forgets this write, and never a newer one about the same thing. */
     fun settled(write: Submission) = synchronized(store) {
-        val edit = store.edit()
+        val edit = store.edit().remove(reviewKey(write))
         for ((name, value) in store.words.orEmpty()) if (name.startsWith("write ") && value == line(write)) edit.remove(name)
         edit.apply()
     }

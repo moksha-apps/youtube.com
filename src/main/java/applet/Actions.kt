@@ -15,6 +15,18 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Outcome { DONE, FAILED, UNSURE, WEBSITE, CHANNEL }
 
+/** A missing receipt, a dispatch in progress or conflicting evidence cannot authorize another send. */
+internal fun receiptResult(status: String?, page: String? = null): Outcome = when (status) {
+    "confirmed" -> Outcome.DONE
+    "rejected", "cancelled" -> Outcome.FAILED
+    "uncertain", null -> when (page) {
+        "confirmed" -> Outcome.DONE
+        "rejected" -> Outcome.FAILED
+        else -> Outcome.UNSURE
+    }
+    else -> Outcome.UNSURE
+}
+
 /**
  * One change on YouTube: [effect] on [id], from [now] to [to]. [path] is where YouTube itself shows that very thing, and
  * [title] and [how] tell the person what to do there. [lists] show something else afterwards.
@@ -175,15 +187,22 @@ class Actions(private val desk: Desk) {
         val affected = back.flatMap { it.lists }.toMutableSet()
         if (!desk.live.guest) affected.add(WATCH_LATER)
         if (affected.isNotEmpty()) desk.changed(*affected.toTypedArray())
-        for ((key, asked) in chosen.filter { it.value.to.isEmpty() && !it.key.startsWith("subscribed @") }) desk.scope.launch {
+        for ((key, asked) in chosen.filter { it.value.to.isEmpty() && !it.key.startsWith("subscribed @") }) refresh(key, asked)
+    }
+
+    private fun refresh(key: String, asked: Picked) {
+        desk.scope.launch {
+            val main = desk.live.main.now ?: return@launch
+            val visit = desk.live.visits
+            fun present() = desk.proven && desk.live.main.now === main && desk.live.visits == visit && chosen[key] == asked
             val question = args("effect" to key.substringBefore(' '), "id" to key.substringAfter(' '), "turn" to UUID.randomUUID().toString())
             val said = withTimeoutOrNull(20_000) {
                 var said = ""
-                while (said.isEmpty()) { said = desk.feeds.tell("look", question)?.optString("said").orEmpty(); if (said.isEmpty()) delay(300) }
+                while (said.isEmpty() && present()) { said = desk.feeds.tell("look", question)?.optString("said").orEmpty(); if (said.isEmpty()) delay(300) }
                 said
             } ?: return@launch
             // Another visit since then makes this answer an old one.
-            if (chosen[key] == asked) chosen[key] = Picked(said, System.currentTimeMillis())
+            if (said.isNotEmpty() && present()) chosen[key] = Picked(said, System.currentTimeMillis())
         }
     }
 
@@ -217,7 +236,12 @@ class Actions(private val desk: Desk) {
     fun hide(attempt: Submission) = desk.prefs.hide(attempt)
 
     /** Tells the host that a write is over, and forgets it only then. */
-    private suspend fun settled(write: Submission): Boolean {
+    private suspend fun settled(write: Submission, result: Outcome = Outcome.DONE): Boolean {
+        val main = desk.live.main.now ?: return false
+        val playing = desk.live.playing.now
+        fun current() = desk.proven && desk.live.main.now === main &&
+            (write.context == MAIN || write.context == PLAYER && desk.provenHere && desk.live.playing.now === playing)
+        if (!current() || !desk.prefs.reviewing(write, result) || !current()) return false
         try { desk.live.session.markReviewed(write) } catch (failure: ClientFailure) {
             // `conflict` means that it was reviewed already, or that the host never heard of it.
             if (failure.code != FailureCode.conflict) return false
@@ -295,19 +319,48 @@ class Actions(private val desk: Desk) {
     fun comment(draft: Sheets.Draft) = Change("comment", "${draft.video}/${draft.parent}", "", "", "Comment",
         "Check the discussion on YouTube.", commentPath(draft.video, draft.parent).orEmpty(), "Comments")
 
-    /** Read the original receipt without submitting or using matching text as evidence. */
-    suspend fun checkPost(change: Change): Outcome {
-        if (!desk.provenHere || busy) return Outcome.UNSURE
+    /** Read the original attempt without a second press. A matching current state alone proves nothing. */
+    private suspend fun previous(write: Submission): String? {
+        val source = if (write.context == MAIN) desk.feeds else desk.around
+        return source.tell("previous", args("id" to write.submissionId, "attempt" to write.attemptId,
+            "target" to write.target, "owner" to desk.me))?.optString("status")
+    }
+
+    suspend fun checkEarlier(change: Change): Outcome {
         val write = unsettled(change).singleOrNull() ?: return Outcome.UNSURE
-        return try {
-            val status = desk.live.session.lookup(write)?.status
-            if (!desk.provenHere) return Outcome.UNSURE
-            when (status) {
-                "confirmed" -> Outcome.DONE
-                "cancelled", "rejected" -> if (settled(write)) Outcome.FAILED else Outcome.UNSURE
-                else -> if (desk.around.tell("carried", args("id" to write.submissionId))?.optBoolean("done") == true) Outcome.DONE else Outcome.UNSURE
-            }
+        val main = desk.live.main.now ?: return Outcome.UNSURE
+        val playing = desk.live.playing.now
+        val sheet = desk.showing ?: return Outcome.UNSURE
+        val visit = desk.live.visits
+        val post = change.effect == "comment"
+        fun current() = !busy && desk.inSight && desk.proven && !desk.live.guest && desk.live.main.now === main &&
+            desk.showing === sheet && desk.live.visits == visit && (write.context == MAIN ||
+            write.context == PLAYER && desk.provenHere && desk.live.playing.now === playing)
+        if (!current()) return Outcome.UNSURE
+        val result = desk.prefs.reviewed(write) ?: try {
+            withTimeoutOrNull(8_000) {
+                val reply = desk.live.session.lookup(write)
+                if (!current() || reply != null && (reply.submissionId != write.submissionId || reply.attemptId != write.attemptId))
+                    return@withTimeoutOrNull Outcome.UNSURE
+                val status = reply?.status
+                val page = if (status == null || status == "uncertain") previous(write) else null
+                receiptResult(status, page)
+            } ?: Outcome.UNSURE
         } catch (_: ClientFailure) { Outcome.UNSURE }
+        if (!current() || result == Outcome.UNSURE || unsettled(change).singleOrNull() != write) return Outcome.UNSURE
+        // The draft must outlive the receipt until the viewer discards that saved copy.
+        if (post && result == Outcome.DONE) return result
+        if (!settled(write, result) || !current()) return Outcome.UNSURE
+        if (change.feedback && result == Outcome.DONE && change.target == write.target)
+            chosen[change.key] = Picked("sent", System.currentTimeMillis())
+        // The button used to check may now point in the opposite direction. Read the current state separately.
+        if (change.effect in READ) {
+            val unknown = Picked("", System.currentTimeMillis())
+            chosen[change.key] = unknown
+            refresh(change.key, unknown)
+        }
+        if (!post) desk.changed(*change.lists.toTypedArray())
+        return result
     }
 
     suspend fun finishPost(change: Change) {
@@ -421,12 +474,16 @@ class Actions(private val desk: Desk) {
                 return Outcome.FAILED
             }
             sent = true
-            val status = try { session.perform(write, arguments, Json).await().status } catch (_: ClientFailure) { "uncertain" }
+            val status = try {
+                val reply = session.perform(write, arguments, Json).await()
+                if (reply.submissionId != write.submissionId || reply.attemptId != write.attemptId) return Outcome.UNSURE
+                reply.status
+            } catch (_: ClientFailure) { "uncertain" }
             if (status == "uncertain" && change.editsList && verifyList(write, arguments)) return Outcome.DONE
             when (status) {
                 "confirmed" -> { if (!post) settled(write); Outcome.DONE }
                 "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
-                "rejected", "cancelled" -> { settled(write); Outcome.FAILED }
+                "rejected", "cancelled" -> { settled(write, Outcome.FAILED); Outcome.FAILED }
                 else -> Outcome.UNSURE
             }
         } catch (failure: ClientFailure) {
@@ -441,7 +498,13 @@ class Actions(private val desk: Desk) {
     private suspend fun carried(write: Submission): Boolean = withTimeoutOrNull(8_000) {
         val main = write.context == MAIN
         if ((if (main) desk.live.main else desk.live.playing).take()?.owner != desk.owner) return@withTimeoutOrNull false
-        while ((if (main) desk.feeds else desk.around).tell("carried", args("id" to write.submissionId))?.optBoolean("done") != true) delay(250)
+        while (true) {
+            when (previous(write)) {
+                "confirmed" -> break
+                "rejected" -> return@withTimeoutOrNull false
+                else -> delay(250)
+            }
+        }
         write.command == "postComment" || settled(write)
     } == true
 

@@ -271,7 +271,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         checking = true
         scope.launch {
             try {
-                val result = desk.actions.checkPost(change)
+                val result = desk.actions.checkEarlier(change)
                 if (same()) outcome = result
             } finally { checking = false }
         }

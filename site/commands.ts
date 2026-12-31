@@ -1,5 +1,5 @@
 import { dialogAction, type Command, type Control } from '@moksha/page';
-import { already, begin, carried, settled, type Check, type Mention } from './evidence.ts';
+import { already, begin, previous, settled, type Check, type Mention } from './evidence.ts';
 import { editableList, headNow, membershipNow, playlistChanged, savedLists, videoNow } from './fresh.ts';
 import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
@@ -339,5 +339,6 @@ export const commandControls = {
     return { said: looks.get(turn) ?? '' };
   },
   /** The website moves inside its page when a menu closes, and that can hide the receipt of a write that was carried out. */
-  carried: ({ id }: { id: string }) => ({ done: carried(id) }),
+  previous: ({ owner, id, attempt, target }: { owner: string; id: string; attempt: string; target: string }) =>
+    owner && owner !== GUEST && owner === account() ? previous(id, attempt, target) : {},
 } satisfies Record<string, Control>;

@@ -220,8 +220,12 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
                 else -> "Check this playlist"
             }
             Line(Glyph.SAVE, title, enabled = !desk.actions.busy) {
-                if (on == null) { leave(); desk.app.website(path, name) }
-                else desk.actions.keep(id, name, on, !on)
+                if (on == null) {
+                    val check = Change("kept", id, "", "", "Check this playlist", "Check your library on YouTube.",
+                        path, name, listOf("/feed/library", "/feed/playlists"))
+                    if (desk.actions.unsettled(check).isNotEmpty()) desk.sheet = Sheets.There(check)
+                    else { leave(); desk.app.website(path, name) }
+                } else desk.actions.keep(id, name, on, !on)
             }
         }
     }

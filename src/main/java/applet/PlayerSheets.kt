@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 // What the open video can be told: how it looks, sounds and ends, and where it is saved.
 
@@ -221,15 +222,42 @@ internal fun SleepSheet(desk: Desk) {
 /** A change that is made on YouTube's own page, and what became of an earlier try from here. */
 @Composable
 internal fun There(desk: Desk, change: Change) {
+    val sheet = remember(change) { desk.showing }
+    val scope = rememberCoroutineScope()
+    var checking by remember(sheet) { mutableStateOf(false) }
+    var result by remember(sheet) { mutableStateOf<Outcome?>(null) }
+    fun here() = desk.showing === sheet && desk.proven && desk.inSight
+    fun check() {
+        if (!here() || checking || desk.actions.busy) return
+        checking = true
+        scope.launch {
+            try {
+                val answer = desk.actions.checkEarlier(change)
+                if (here()) result = answer
+            } finally { checking = false }
+        }
+    }
+    if (result == Outcome.DONE || result == Outcome.FAILED) {
+        SheetTitle(if (result == Outcome.DONE) "Earlier change confirmed" else "Earlier change didn’t go through",
+            "Nothing was sent again. Refresh to see the current state.")
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+        return
+    }
     val open = desk.actions.unsettled(change)
-    SheetTitle(change.title, if (open.isEmpty()) change.how else "Check the original page before trying again. This app won’t repeat the change.")
+    SheetTitle(if (open.isEmpty()) change.title else "Check an earlier change",
+        if (open.isEmpty()) change.how else "Check the result before trying again. This app won’t repeat the change.")
     val noted = open.filterNot(desk.prefs::hidden)
-    if (noted.isNotEmpty()) Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
-    else if (open.isNotEmpty()) Note("An earlier try is not confirmed.")
+    if (open.size == 1) {
+        Line(Glyph.REFRESH, if (checking) "Checking…" else "Check again",
+            if (result == Outcome.UNSURE) "Still unconfirmed. Nothing was sent again." else "Read the original result without sending anything.",
+            enabled = !checking && !desk.actions.busy && desk.proven) { check() }
+    } else if (open.size > 1) Note("Several earlier changes need checking on YouTube.")
     // Each try by itself, because they can be about different playlists or directions.
-    noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { desk.actions.hide(attempt) } }
+    noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { if (here()) desk.actions.hide(attempt) } }
     if (change.feedback) {
         Label("YouTube has no direct link to this recommendation.", Modifier.padding(Gutter), color = muted)
-        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { desk.sheet = null }
-    } else Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN) { desk.actions.visit(change) }
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+    } else Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN, enabled = !checking) {
+        if (here()) desk.actions.visit(change)
+    }
 }

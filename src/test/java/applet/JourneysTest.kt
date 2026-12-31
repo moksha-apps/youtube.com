@@ -4,6 +4,18 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun recoveryRequiresASettledReceiptOrEvidenceOfTheOriginalAttempt() {
+        assertEquals(Outcome.UNSURE, receiptResult(null))
+        assertEquals(Outcome.UNSURE, receiptResult("uncertain", ""))
+        assertEquals(Outcome.UNSURE, receiptResult("dispatched", "confirmed"))
+        assertEquals(Outcome.UNSURE, receiptResult("unknown", "confirmed"))
+        assertEquals(Outcome.DONE, receiptResult("confirmed"))
+        assertEquals(Outcome.DONE, receiptResult("uncertain", "confirmed"))
+        assertEquals(Outcome.FAILED, receiptResult("uncertain", "rejected"))
+        assertEquals(Outcome.FAILED, receiptResult("cancelled", "confirmed"))
+        assertEquals(Outcome.FAILED, receiptResult("rejected"))
+    }
+
     @Test fun localCommentOrdersLeaveUnknownValuesLastAndTiesInOriginalOrder() {
         val first = Comment("first", Who("Person", "", ""), Words("a"), "2 years ago", "1.2K", "", 0, false, "", false, false)
         val second = first.copy(key = "second", age = "2 seconds ago", likes = "1,200")

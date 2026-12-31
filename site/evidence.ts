@@ -135,6 +135,13 @@ export const settled = (submissionId: string) => attempts.get(submissionId)?.acc
 /** Whether YouTube has carried out this very write. */
 export const carried = (submissionId: string) => attempts.get(submissionId)?.accepted === true;
 
+/** Recovery must refer to the original press, even when another gesture would reverse the direction. */
+export function previous(id: string, attempt: string, target: string) {
+  const entry = attempts.get(id);
+  if (!entry || entry.attemptId !== attempt || entry.target !== target || entry.accepted === null) return {};
+  return { status: entry.accepted ? 'confirmed' : 'rejected' };
+}
+
 export function writeEvidence(_: Document, args?: any) {
   const target = String(args?.target ?? '');
   const revision = String(revisions.get(target) ?? 0);

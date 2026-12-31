@@ -368,3 +368,23 @@ test('a confirmed first reply opens only the matching discussion and is deduplic
   posted(video + '/parent', { body: { actions: [{ createCommentReplyAction: { commentRenderer: model('late') } }] } });
   assert.equal(replies(key), 1);
 });
+
+test('recovery reads only the matching owner, submission, attempt and exact target', t => {
+  const owner = page(t, '/');
+  const target = 'video.hide';
+  const args = { owner, target, id: 'recovery', attempt: 'first' };
+  begin({ target, submissionId: args.id, attemptId: args.attempt, kinds: /^feedback$/, mentions: [['feedbackTokens', 'one']] });
+  assert.deepEqual(commandControls.previous(args), {});
+  settle({ kind: 'feedback', sentAt: Date.now(), status: 200, asked: { feedbackTokens: ['one'] },
+    body: { feedbackResponses: [{ isProcessed: true }] } });
+  assert.deepEqual(commandControls.previous(args), { status: 'confirmed' });
+  for (const different of [{ owner: 'guest' }, { owner: 'wrong' }, { target: 'another.hide' }, { id: 'later' }, { attempt: 'second' }])
+    assert.deepEqual(commandControls.previous({ ...args, ...different }), {});
+  begin({ target, submissionId: 'later', attemptId: 'second', kinds: /^feedback$/, mentions: [['feedbackTokens', 'two']] });
+  settle({ kind: 'feedback', sentAt: Date.now(), status: 200, asked: { feedbackTokens: ['two'] },
+    body: { feedbackResponses: [{ isProcessed: false }] } });
+  assert.deepEqual(commandControls.previous({ ...args, id: 'later', attempt: 'second' }), { status: 'rejected' });
+  assert.deepEqual(commandControls.previous(args), { status: 'confirmed' });
+  window.ytcfg.get = () => false;
+  assert.deepEqual(commandControls.previous(args), {});
+});
