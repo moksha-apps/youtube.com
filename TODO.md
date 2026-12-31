@@ -68,7 +68,13 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 94 
 
 - [ ] Check the Play on sheet in a narrow window and in full screen. Open it with the YouTube app disabled, then installed. Require no sound from this applet after leaving. Pair and stop on YouTube with an available TV. Opening the app alone confirms neither step.
 
+## Reactive reads
+
+Feed and player lists share the SDK batch policy within each context. A refused request now stops when the start attempts end. It does not wait for a reply nobody promised. A failed suggestion lookup leaves keyboard Search available. Recheck proof replacement during decode and a rejected start on a slow connection. Do not infer a complete player or upload workflow from these checks.
+
 ## Device evidence
+
+On the upgraded default Dev app, filtered a search to Videos, opened two different results and paused each. Back restored the filter and mini-player. Opened Share and Comments without submitting. Closed the mini-player, visited Subscriptions and You, returned to the filtered list and opened and paused Shorts. No account switch or write was tested in this pass.
 
 Removing an account and Finish removing were never exercised on a phone. The refused-removal sample used host data. The two-window sample refused a different change to the same list.
 
