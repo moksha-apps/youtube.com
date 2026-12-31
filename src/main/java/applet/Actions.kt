@@ -288,6 +288,9 @@ class Actions(private val desk: Desk) {
         }
     }
 
+    private val replied = mutableStateMapOf<String, Boolean>()
+    fun replied(video: String, parent: String) = replied["$video/$parent"] == true
+
     /** The durable record contains only the destination. The words stay in the encrypted draft until confirmation. */
     fun comment(draft: Sheets.Draft) = Change("comment", "${draft.video}/${draft.parent}", "", "", "Comment",
         "Check the discussion on YouTube.", commentPath(draft.video, draft.parent).orEmpty(), "Comments")
@@ -334,9 +337,19 @@ class Actions(private val desk: Desk) {
                 if (desk.app.desk !== desk) return@launch
                 if (outcome == Outcome.DONE) {
                     val removed = words.text == text && words.discard()
+                    if (draft.parent.isNotEmpty()) replied[change.id] = true
                     if (removed) finishPost(change)
                     if (desk.showing === sheet) {
-                        if (removed) desk.sheet = null else report(Outcome.DONE)
+                        if (!removed) report(Outcome.DONE)
+                        else {
+                            desk.returnToDiscussion(draft.video)
+                            if (draft.parent.isNotEmpty() && desk.provenHere && desk.player.id == draft.video &&
+                                (desk.sheet == Sheets.Talk || desk.player.panel == Panel.COMMENTS)) {
+                                val thread = desk.around.list("comments:${draft.video}").rows
+                                    .singleOrNull { it is Comment && it.key == draft.parent } as? Comment
+                                if (thread != null) desk.player.thread = thread
+                            }
+                        }
                     }
                     tell(when {
                         !removed -> "Posted. Couldn’t clear the saved draft."

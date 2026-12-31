@@ -417,7 +417,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun dismiss() {
         val left = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }
         val draft = left?.let { drafts.of(it.video, it.parent) }
-        sheet = null
+        val video = when (val current = sheet) {
+            is Sheets.Option -> current.commentsOf
+            is Sheets.Draft -> current.video
+            is Sheets.CommentOptions -> current.video
+            else -> ""
+        }
+        returnToDiscussion(video)
         if (left == null || draft == null || draft.shut || !draft.unkept) return
         scope.launch {
             if (draft.store() || !draft.unkept || app.desk !== this@Desk || sheet == left) return@launch
@@ -425,6 +431,11 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
                 if (player.id == left.video && provenHere) sheet = left else app.tell("The draft is under the comments of its video", open = true)
             }
         }
+    }
+
+    /** Shorts replaces the discussion with a sheet. Watch leaves its panel under the sheet. */
+    fun returnToDiscussion(video: String) {
+        sheet = if (video.isNotEmpty() && player.id == video && player.stage == Stage.SHORTS && following) Sheets.Talk else null
     }
 
     fun show(next: Tab) {
@@ -734,7 +745,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     /** A suggestion belongs to the video it appeared under. A browse card needs no player at all. */
     data class Share(val videoId: String, val title: String, val seconds: Long = 0, val duration: Long = 0,
                      val short: Boolean = false, val image: String = "", val boundTo: String? = videoId) : Sheets
-    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val choose: (String) -> Unit) : Sheets
+    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val commentsOf: String = "", val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets
     data object ClearSearches : Sheets

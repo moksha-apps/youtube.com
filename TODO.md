@@ -53,7 +53,7 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 101
 - [ ] The developer still needs to say whether any account has Premium, whether to build an app language picker and what may remain visible during a sign-in re-check. Private content disappears immediately today. A Premium offer proves no entitlement.
 - Community publishing and channel creation remain on YouTube. A saved draft never starts a submission by itself.
 - [x] ✅ [Actions.kt](src/main/java/applet/Actions.kt) and [site/commands.ts](site/commands.ts) send one verified action at a time and keep an uncertain attempt across restarts. On Samsung, the video metadata carried the current video ID, both rating buttons exposed their pressed state and the Subscribe model identified the channel.
-- [x] ✅ [CommentDraft](src/main/java/applet/Comments.kt) saves the encrypted draft before sending. [Posting](site/post.ts) checks the current video, comment form, parent for a reply, and exact text. The account setup route offers a separate copy action. On Samsung the observed account needed a channel. Setup was cancelled.
+- [x] ✅ [CommentDraft](src/main/java/applet/Comments.kt) saves the encrypted draft before sending. [Posting](site/post.ts) checks the current video, comment form, parent for a reply, and exact text. The editor explains the channel requirement before typing and reads setup evidence without opening a form. The account setup route offers a separate copy action. On Samsung the observed account needed a channel. Setup was cancelled.
 - [ ] Check an existing channel with permission to post a disposable comment and reply. Verify the editor shape, request and matching new ID, returned row, duplicate taps, interrupted cleanup, failure and read-only receipt lookup. No live post or reply has been verified. A missing form, nested reply without a known parent, or unsupported editor falls back to the original page. Restart recovery still blocks another submission to that destination if neither the host nor the page has conclusive evidence.
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
 - [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The sheet closed. Reopening that card’s menu showed Saved to Watch later and prevented a duplicate press.
@@ -334,8 +334,8 @@ See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/a
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Comments `Comments` | Partial | Read comments and post through a verified form. Rate a matched comment here. Check the fallback for a missing vote control. |
-| Replies `Thread` | Partial | Read replies and respond to a known parent through its own form. |
-| Sort comments `Csort` | Partial | Offer supplied orders. Timed needs a live example. |
+| Replies `Thread` | Partial | Read replies and use the parent's own form. A fixture covers a first reply returned for an unopened thread. Verify a live submission on a channel with permission. |
+| Sort comments `Csort` | Partial | Verify YouTube's order after a chip press. Sort loaded rows by displayed age or likes, with a separate load more action. Timed needs a live example. |
 | No comments `Cempty` | Partial | Explain empty discussions. Check whether the first comment has a matching form. |
 | Comments off `Coff` | ✅ Done | Distinguish comments turned off from an empty thread. |
 | Write a comment `Cwrite` | Partial | Save, post or discard a draft. Offer copy when setup or the form requires it. |

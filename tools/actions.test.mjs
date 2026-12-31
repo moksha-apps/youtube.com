@@ -3,6 +3,8 @@ import test from 'node:test';
 import { readPage, readWatch } from '../site/normalize.ts';
 import { commandControls, commands } from '../site/commands.ts';
 import { account } from '../site/identity.ts';
+import { commentTools, onScreen, posted, threadOf, voteTarget, watchControls, watched } from '../site/watch.ts';
+import { replies } from '../site/store.ts';
 import { membership } from '../site/fresh.ts';
 import { begin, settle, writeEvidence } from '../site/evidence.ts';
 
@@ -312,4 +314,57 @@ test('a related response belongs only to its current watch page and a refusal st
   settle(reply(false));
   settle(reply(true));
   assert.equal(writeEvidence(null, call).accepted, false);
+});
+
+test('opening a comment draft reads channel setup and the unambiguous sort chips without pressing them', t => {
+  page(t, '/watch?v=AAAAAAAAAAA#player');
+  const taps = [];
+  const chip = (textContent, on = false) => item({ textContent, click: () => taps.push(textContent),
+    getAttribute: name => name === 'aria-pressed' ? String(on) : null });
+  const choices = [chip('Top', true), chip('Newest first'), chip('Reply'), chip('Report')];
+  const header = item({ data: { createRenderer: { command: { prepareAccountEndpoint: {} } } }, querySelectorAll: () => choices });
+  assert.deepEqual(commentTools(header), { needsChannel: true,
+    sorts: [{ title: 'Top', on: true }, { title: 'Newest first', on: false }] });
+  delete header.data.createRenderer;
+  assert.equal(commentTools(header).needsChannel, false);
+  assert.equal(commentTools(header, item({ data: { channelCreationFormEndpoint: {} } })).needsChannel, true);
+  choices.push(chip('TOP'));
+  assert.deepEqual(commentTools(header).sorts, []);
+  assert.deepEqual(taps, []);
+});
+
+test('a confirmed first reply opens only the matching discussion and is deduplicated', t => {
+  const video = 'AAAAAAAAAAA', path = '/watch?v=' + video + '#player';
+  page(t, path);
+  const model = commentId => ({ commentId, authorText: 'Demo', contentText: { simpleText: 'Message' } });
+  const row = commentId => item({ data: { comment: { commentRenderer: model(commentId) } }, querySelector: () => null });
+  const rows = [row('wrong'), row('parent')];
+  const metadata = item({ data: { videoId: video } });
+  const header = item({ querySelectorAll: () => [] });
+  globalThis.document = {
+    querySelector: selector => selector === '#movie_player' ? { getVideoData: () => ({ video_id: video }) } : null,
+    querySelectorAll: selector => selector.includes('metadata-section') ? [metadata] : selector.includes('comment-thread') ? rows :
+      selector.includes('comments-header') ? [header] : [],
+  };
+  watched({ path, kind: 'next', sentAt: 1, body: { onResponseReceivedEndpoints: [{
+    reloadContinuationItemsCommand: { targetId: 'comments-section', continuationItems: [{ commentThreadRenderer: rows[1].data }] },
+  }] } });
+  assert.equal(threadOf('parent'), rows[1]);
+  rows.push(row('parent'));
+  assert.equal(threadOf('parent'), null);
+  rows.pop();
+  const key = 'replies:' + video + ':parent';
+  const answer = { body: { actions: [{ createCommentReplyAction: { commentRenderer: model('child') } }] } };
+  posted(video + '/missing', answer);
+  assert.equal(replies('replies:' + video + ':missing'), 0);
+  posted(video + '/parent', answer);
+  posted(video + '/parent', answer);
+  assert.equal(replies(key), 1);
+  assert.equal(onScreen(key), true);
+  assert.equal(voteTarget(video, 'child'), true);
+  location.search = 'v=BBBBBBBBBBB';
+  assert.deepEqual(watchControls.commentTools({ id: video }), {});
+  assert.equal(onScreen(key), false);
+  posted(video + '/parent', { body: { actions: [{ createCommentReplyAction: { commentRenderer: model('late') } }] } });
+  assert.equal(replies(key), 1);
 });

@@ -13,7 +13,10 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 
 // What people wrote under the open video. The same list serves the watch page and the sheet over a Short.
@@ -36,7 +39,7 @@ internal fun Comments(desk: Desk, modifier: Modifier, close: () -> Unit) {
     val player = desk.player
     val id = player.id
     val list = remember(id) { desk.around.list("comments:$id") }
-    val state = remember(id) { LazyListState() }
+    val state = list.discussion.position
     val still = LocalReducedMotion.current
     AnimatedContent(player.thread, modifier, transitionSpec = {
         val deeper = targetState != null
@@ -55,41 +58,51 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     val player = desk.player
     val closed = player.about.value?.optString("closed").orEmpty()
     val header = remember(id) { desk.around.info("comments:$id") }.value
-    val sorts = remember(header) { header?.optJSONArray("sorts").objects().map { it.optString("title") to it.optBoolean("on") }.filter { it.first.isNotBlank() } }
     val held by desk.live.playing.held.collectAsState()
     val watched by remember(id) { derivedStateOf { desk.watches(list.key) } }
+    val view = list.discussion
+    val order = view.order
+    val source = list.rows
+    var projection by remember(view, source, order) { mutableStateOf<Pair<List<Entry>, List<String>>?>(null) }
+    LaunchedEffect(view, source, order) {
+        projection = withContext(Dispatchers.Default) { orderComments(source, order) to loadedOrders(source) }
+    }
+    val rows = projection?.first ?: source
+    val local = projection?.second.orEmpty()
+    var live by remember(id, held) { mutableStateOf<org.json.JSONObject?>(null) }
+    LaunchedEffect(id, held, watched, list.known, view.changing) {
+        if (!watched || !list.known || view.changing || closed.isNotEmpty()) return@LaunchedEffect
+        val result = withTimeoutOrNull(3_000) { desk.around.tell("commentTools", args("id" to id)) }
+        if (watched && held == desk.live.playing.now && player.id == id) live = result
+    }
+    val sorts = remember(header, live) { live.orders().ifEmpty { header.orders() } }
     LaunchedEffect(id, held, watched) { if (watched && closed.isEmpty() && !list.known) desk.around.ask(list, "comments", args("id" to id)) }
     LaunchedEffect(id) {
-        snapshotFlow { (desk.watches(list.key) && list.ready && state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 }) to list.answers }
+        snapshotFlow { (desk.watches(list.key) && view.order == SUPPLIED && !view.changing && list.ready && state.layoutInfo.let { (it.visibleItemsInfo.lastOrNull()?.index ?: 0) >= it.totalItemsCount - 6 }) to list.answers }
             .collect { (near) -> if (near) desk.around.ask(list, "moreComments", args("id" to id)) }
     }
     PanelHead("Comments", more = {
-        if (closed.isEmpty() && sorts.size > 1) IconButton(Glyph.SORT, "Sort by") {
-            val over = desk.sheet
-            desk.sheet = Sheets.Option("Sort by", sorts.map { it.first to it.first }, sorts.find { it.second }?.first.orEmpty(), SORTS) { title ->
-                desk.sheet = over
-                desk.scope.launch {
-                    state.scrollToItem(0)
-                    val response = desk.around.tell("sortComments", args("id" to id, "title" to title))
-                    if (response?.optBoolean("done") != true && player.id == id)
-                        desk.app.tell(if (response == null) "YouTube was asked to change the order, but that couldn't be confirmed" else "YouTube did not change the order", "Open page") { if (player.id == id) desk.app.website(player.path, "Comments") }
-                }
-            }
+        if (closed.isEmpty() && (sorts.isNotEmpty() || local.isNotEmpty())) IconButton(Glyph.SORT, "Sort by", enabled = !view.changing) {
+            desk.sortComments(id, list, sorts, local)
         }
     }, close = close)
+    if (view.changing) Working(true)
+    if (order != SUPPLIED) Label("$order · loaded comments only", Modifier.padding(horizontal = Gutter, vertical = 6.dp), 13, muted)
     if (closed.isNotEmpty()) return Blank("Comments are turned off", closed.takeUnless { it.startsWith("Comments are turned off", true) } ?: "The channel has closed comments on this video.", Art.STILL)
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, PaddingValues(vertical = 4.dp)) {
-        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
+        items(rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
         if (list.problem.isEmpty() && (!list.known || list.rows.isEmpty() && list.more)) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty(), { if (player.id == id) desk.app.website(player.path, "Comments") }) { desk.around.again(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }
-        else if (list.more) item("more") { Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() } }
+        else if (list.more) item("more") {
+            if (order != SUPPLIED && !list.loading) Action("Show more comments", Modifier.padding(Gutter), Tone.PLAIN, icon = Glyph.DOWN) {
+                if (desk.watches(list.key) && list.ready) desk.around.ask(list, "moreComments", args("id" to id))
+            } else Box(Modifier.fillMaxWidth().height(56.dp), Alignment.Center) { Spinner() }
+        }
         else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Comments") } }
     }
     WriteBar(desk, id, null)
 }
-
-private val SORTS = mapOf("Top comments" to "Popular and featured", "Top" to "Popular and featured", "Timed" to "Follows the moment you are watching")
 
 @Composable
 private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) {
@@ -169,9 +182,10 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }
             if (it.hearted) Icon(Glyph.HEART, Modifier.padding(start = 8.dp).semantics { contentDescription = "The channel liked this" }, colors.error, 16.dp, colors.error)
         }
-        if (it.replies > 0 && open != null) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        val replied = open != null && desk.actions.replied(video, it.key)
+        if ((it.replies > 0 || replied) && open != null) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.DOWN, color = link, size = 16.dp)
-            Label(if (it.replies == 1) "1 reply" else "${it.replies} replies", Modifier.padding(start = 6.dp), 14, link, FontWeight.Bold)
+            Label(if (replied) "View replies" else if (it.replies == 1) "1 reply" else "${it.replies} replies", Modifier.padding(start = 6.dp), 14, link, FontWeight.Bold)
         }
     }
     if (reachable) IconButton(Glyph.MORE, "More about this comment", color = muted, size = 20.dp) { if (desk.player.id == video) desk.sheet = Sheets.CommentOptions(video, comment) }
@@ -240,7 +254,14 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     val reply = draft.parent.isNotEmpty()
     val change = remember(draft) { desk.actions.comment(draft) }
     val pending = desk.actions.pending(change.key)
-    val channelNeeded = remember(draft) { desk.around.info("comments:${draft.video}") }.value?.optBoolean("needsChannel") == true
+    val header = remember(draft) { desk.around.info("comments:${draft.video}") }.value
+    var setup by remember(draft, primary, playing) { mutableStateOf(false) }
+    LaunchedEffect(draft, primary, playing) {
+        if (!same()) return@LaunchedEffect
+        val status = withTimeoutOrNull(3_000) { desk.around.tell("commentTools", args("id" to draft.video, "parent" to draft.parent)) }
+        if (same()) setup = status?.optBoolean("needsChannel") == true
+    }
+    val channelNeeded = setup || header?.optBoolean("needsChannel") == true
     var outcome by remember(draft, primary, playing) { mutableStateOf(if (desk.actions.unsettled(change).isNotEmpty()) Outcome.UNSURE else null) }
     var checking by remember(draft) { mutableStateOf(false) }
     val uncertain = outcome == Outcome.UNSURE
@@ -293,6 +314,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             website -> "The posting form isn’t available here. Copy your draft and finish on YouTube."
             outcome == Outcome.FAILED -> "Couldn’t post. Your draft is saved."
             it.unkept -> "Saving…"
+            text.isBlank() -> "You need a YouTube channel to post. You can save a draft without one."
             long -> "The last change didn’t fit. A draft holds up to 10,000 characters."
             else -> "Saved on this phone. Posting makes your words public."
         }
@@ -306,7 +328,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
                     if (mine() && !desk.actions.pending(change.key)) scope.launch {
                         if (!it.discard()) discard = false else {
                             if (confirmed) desk.actions.finishPost(change)
-                            if (desk.showing === asked) desk.sheet = null
+                            if (desk.showing === asked) desk.returnToDiscussion(draft.video)
                         }
                     }
                 }
@@ -325,6 +347,8 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         }
         if (!discard && !pending) {
             if (uncertain || confirmed) Action("Check on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
+                if (mine()) desk.actions.visit(change)
+            } else if (website && text.isBlank()) Action("Open on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
                 if (mine()) desk.actions.visit(change)
             } else if (website) Action("Copy and open YouTube", Modifier.fillMaxWidth(), Tone.MAIN,
                 icon = Glyph.COPY, enabled = text.isNotBlank() && !it.going && !desk.actions.busy, action = ::copyAndOpen)

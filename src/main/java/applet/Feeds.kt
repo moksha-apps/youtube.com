@@ -20,6 +20,7 @@ import org.json.JSONObject
 /** One list of the website, joined from the parts the page sends. YouTube's order is kept. */
 @Stable
 class Listing(val key: String) {
+    internal val discussion by lazy { Discussion() }
     var rows by mutableStateOf<List<Entry>>(emptyList())
         internal set
     /** An answer has come. A list without rows is only empty when there is no [more] of it either. */

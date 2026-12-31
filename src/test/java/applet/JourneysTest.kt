@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun localCommentOrdersLeaveUnknownValuesLastAndTiesInOriginalOrder() {
+        val first = Comment("first", Who("Person", "", ""), Words("a"), "2 years ago", "1.2K", "", 0, false, "", false, false)
+        val second = first.copy(key = "second", age = "2 seconds ago", likes = "1,200")
+        val third = first.copy(key = "third", age = "1 minute ago (edited)", likes = "1.1M")
+        val unknown = first.copy(key = "unknown", age = "", likes = "Like")
+        val rows = listOf(first, unknown, second, third)
+        assertSame(rows, orderComments(rows, SUPPLIED))
+        assertEquals(listOf(second, third, first, unknown), orderComments(rows, RECENT_COMMENTS))
+        assertEquals(listOf(third, first, second, unknown), orderComments(rows, LIKED_COMMENTS))
+        assertEquals(listOf(RECENT_COMMENTS, LIKED_COMMENTS), loadedOrders(rows))
+        assertTrue(loadedOrders(listOf(first, unknown)).isEmpty())
+        assertEquals(listOf(RECENT_COMMENTS), loadedOrders(listOf(first, second.copy(likes = "1,2"))))
+    }
+
     @Test fun suggestionResponsesKeepTheTargetAndResourceDistinct() {
         val channel = "UC" + "C".repeat(22)
         val home = From(MAIN, "/")

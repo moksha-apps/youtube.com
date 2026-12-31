@@ -104,7 +104,7 @@ internal const val NEW_FIRST = "Date published, newest"
 internal const val OLD_FIRST = "Date published, oldest"
 
 private val WATCHED = Regex("""(\d+(?:[.,]\d+)*)\s*([KMB]?)\s+views?""", RegexOption.IGNORE_CASE)
-private val AGE = Regex("""(\d+)\s+(minute|hour|day|week|month|year)s? ago""", RegexOption.IGNORE_CASE)
+private val AGE = Regex("""(\d+)\s+(second|minute|hour|day|week|month|year)s? ago""", RegexOption.IGNORE_CASE)
 
 /** How often it was watched, from the words under it. Null when they do not say. */
 private fun Video.watched(): Double? = WATCHED.find("$views $meta")?.destructured?.let { (count, unit) ->
@@ -114,8 +114,10 @@ private fun Video.watched(): Double? = WATCHED.find("$views $meta")?.destructure
 }
 
 /** How long ago it came out, as roughly as YouTube says it. */
-private fun Video.hours(): Double? = AGE.find("$age $meta")?.destructured?.let { (count, unit) ->
-    count.toDouble() * when (unit.lowercase()) { "minute" -> 1 / 60.0; "hour" -> 1.0; "day" -> 24.0; "week" -> 168.0; "month" -> 730.0; else -> 8760.0 }
+private fun Video.hours(): Double? = ageHours("$age $meta")
+
+internal fun ageHours(label: String): Double? = AGE.find(label)?.destructured?.let { (count, unit) ->
+    count.toDoubleOrNull()?.times(when (unit.lowercase()) { "second" -> 1 / 3600.0; "minute" -> 1 / 60.0; "hour" -> 1.0; "day" -> 24.0; "week" -> 168.0; "month" -> 730.0; else -> 8760.0 })
 }
 
 /** The orders this playlist can be put in. Dates and views are offered only where most videos state them. */
