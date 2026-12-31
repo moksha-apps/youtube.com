@@ -157,7 +157,10 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
                 IconButton(Glyph.SEARCH, "Search this channel") { desk.open(if (id.matches(Regex("[a-zA-Z0-9_-]+"))) Place.Search(channel = "/channel/$id") else Place.Search()) }
                 IconButton(Glyph.MORE, "Channel options") { desk.sheet = Sheets.ChannelMenu(channel, place.path) }
             }
-            place.path == NOTICES -> IconButton(Glyph.SETTINGS, "Notification settings") { desk.visit(Destination.SETTINGS, "Notification settings") }
+            place.path == NOTICES -> {
+                if (!bare && desk.proven) IconButton(Glyph.SEARCH, "Search notifications") { place.find() }
+                IconButton(Glyph.SETTINGS, "Notification settings") { desk.visit(Destination.SETTINGS, "Notification settings") }
+            }
             else -> IconButton(Glyph.SEARCH, "Search") { desk.open(Place.Search()) }
         }
     } } }
@@ -168,7 +171,7 @@ private fun InnerBar(desk: Desk, place: Place.Page) {
 private fun FindBar(desk: Desk, place: Place.Page) = Column(Modifier.fillMaxWidth().background(paper)) {
     Row(Modifier.fillMaxWidth().heightIn(min = TopHeight).padding(start = 4.dp, end = Gutter), verticalAlignment = Alignment.CenterVertically) {
         IconButton(Glyph.BACK, "Close the search") { place.unfind() }
-        Veil(!desk.proven, Modifier.weight(1f)) { Field(place.query, { if (desk.proven) place.query = it }, if (place.path == "/feed/history") "Search watch history" else "Find in this list", Modifier.fillMaxWidth().padding(vertical = 6.dp).wished(place.wish, desk.proven), icon = Glyph.SEARCH, high = 44.dp) {
+        Veil(!desk.proven, Modifier.weight(1f)) { Field(place.query, { if (desk.proven) place.query = it }, when (place.path) { "/feed/history" -> "Search watch history"; NOTICES -> "Search loaded notifications"; else -> "Find in this list" }, Modifier.fillMaxWidth().padding(vertical = 6.dp).wished(place.wish, desk.proven), icon = Glyph.SEARCH, high = 44.dp) {
             if (place.query.isNotEmpty()) IconButton(Glyph.CLOSE, "Clear", color = muted, size = 20.dp, room = 44.dp) { place.query = ""; place.wish.ask() }
         } }
     }

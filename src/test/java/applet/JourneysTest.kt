@@ -4,6 +4,32 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun inboxFiltersKeepOnlyMatchingGroupsAndRestoreHiddenRowsInOrder() {
+        val today = Title("now", "Today", "")
+        val week = Title("week", "This week", "")
+        val upload = Alert("one", "Demo uploaded: Somebody mentioned you", "1 hour ago", "", "", "", true)
+        val mention = Alert("two", "Other mentioned you in a comment", "1 day ago", "", "", "", false)
+        val rows = listOf(today, upload, week, mention)
+        assertEquals(listOf(week, mention), notices(rows, "Mentions", "", emptySet()))
+        assertEquals(listOf(today, upload), notices(rows, "Unread", "", emptySet()))
+        assertEquals(listOf(week, mention), notices(rows, "All", " OTHER ", emptySet()))
+        assertEquals(listOf(week, mention), notices(rows, "All", "", setOf("one")))
+        assertTrue(notices(rows, "Unread", "", setOf("one")).isEmpty())
+        assertEquals(rows, notices(rows, "All", "", emptySet()))
+    }
+
+    @Test fun highlightedCommentsRequireOneExactVideoAndOneValidId() {
+        val video = "AAAAAAAAAAA"
+        val linked = "/watch?v=$video&lc=First.Reply"
+        assertEquals("First.Reply", linkedComment(linked, video))
+        assertNull(linkedComment(linked, "BBBBBBBBBBB"))
+        assertNull(linkedComment("$linked&v=$video", video))
+        assertNull(linkedComment("$linked&lc=second", video))
+        assertNull(linkedComment("$linked/invalid", video))
+        assertNull(linkedComment("/watch?v=$video#&lc=First", video))
+        assertNull(linkedComment("/watch?v=$video&lc=", video))
+    }
+
     @Test fun recoveryRequiresASettledReceiptOrEvidenceOfTheOriginalAttempt() {
         assertEquals(Outcome.UNSURE, receiptResult(null))
         assertEquals(Outcome.UNSURE, receiptResult("uncertain", ""))

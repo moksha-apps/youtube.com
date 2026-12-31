@@ -280,7 +280,8 @@ class Reader {
     inner.walk(it, inside);
     if (!inner.rows.length) { this.more ||= inner.more; return; }
     const head = it.header ?? {};
-    const about = find(head, 'sectionHeaderViewModel') ?? find(head, 'richListHeaderRenderer') ?? find(head, 'itemSectionHeaderRenderer') ?? it;
+    const about = find(head, 'sectionHeaderViewModel') ?? find(head, 'richListHeaderRenderer') ??
+      find(head, 'itemSectionHeaderRenderer') ?? find(head, 'multiPageMenuNotificationSectionHeaderRenderer') ?? it;
     const title = text(about.headline) || text(about.title) || text(it.title);
     const to = target(it.endpoint) || target(about.endpoint) || target(about.navigationEndpoint) || (about === it ? '' : target(find(about, 'onTap')));
     const allShort = inner.rows.every(row => row.kind === 'short');

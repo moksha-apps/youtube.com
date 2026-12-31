@@ -59,7 +59,7 @@ internal fun Desk.sortComments(video: String, list: Listing, sorts: List<Pair<St
     val selected = if (view.order != SUPPLIED) view.order else sorts.singleOrNull { it.second }?.let { SITE + it.first } ?: SUPPLIED
     val options = buildList {
         for ((title, _) in sorts) add(SITE + title to title)
-        if (sorts.isEmpty() || selected == SUPPLIED) add(SUPPLIED to SUPPLIED)
+        if (sorts.none { it.second }) add(SUPPLIED to SUPPLIED)
         for (title in local) add(title to if (sorts.isEmpty()) title else "$title · loaded")
     }
     val details = mapOf(

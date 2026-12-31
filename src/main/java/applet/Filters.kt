@@ -23,6 +23,27 @@ internal const val UNWATCHED = "Unwatched"
 internal const val RECENT = "Last 24 hours"
 internal const val DAY_MS = 86_400_000L
 
+private val mention = Regex("""\bmentioned you\b""", RegexOption.IGNORE_CASE)
+
+/** Keep YouTube's own headings only where at least one notification below remains. */
+internal fun notices(rows: List<Entry>, filter: String, query: String, hidden: Set<String>): List<Entry> = buildList {
+    val needle = query.trim()
+    var group: Title? = null
+    for (row in rows) when (row) {
+        is Title -> group = row
+        is Alert -> {
+            if (row.key in hidden || !row.text.contains(needle, ignoreCase = true)) continue
+            if (filter == "Mentions" && !mention.containsMatchIn(row.text.substringBefore(':'))) continue
+            if (filter == "Unread" && !row.fresh) continue
+            group?.let { add(it) }
+            group = null
+            add(row)
+        }
+        is Remark -> if (filter == "All" && needle.isEmpty()) add(row)
+        else -> Unit
+    }
+}
+
 private fun Entry.label() = when (this) {
     is Video -> title
     is ShortVideo -> title
@@ -162,10 +183,11 @@ internal fun withoutShorts(row: Entry): Entry? = when {
 internal class Sought(
     val rows: List<Entry>, val shorts: Boolean, val filter: String, val order: String, val channel: String, val query: String,
     val tidy: Boolean, val now: Long, val posted: List<Entry>, val columns: Int, val makers: Boolean, val plain: Boolean,
+    val hiddenNotices: Set<String> = emptySet(),
 ) {
     /** Nothing has to be picked, sorted or counted. */
-    val simple get() = rows.isEmpty() || shorts && columns == 1 && !makers && !tidy && order == "YouTube order" && filter == "All" && query.isBlank() && channel.isEmpty()
-    fun same(other: Sought) = rows === other.rows && posted === other.posted && shorts == other.shorts && filter == other.filter && order == other.order && channel == other.channel &&
+    val simple get() = rows.isEmpty() || hiddenNotices.isEmpty() && shorts && columns == 1 && !makers && !tidy && order == "YouTube order" && filter == "All" && query.isBlank() && channel.isEmpty()
+    fun same(other: Sought) = rows === other.rows && hiddenNotices === other.hiddenNotices && posted === other.posted && shorts == other.shorts && filter == other.filter && order == other.order && channel == other.channel &&
         query == other.query && tidy == other.tidy && now == other.now && columns == other.columns && makers == other.makers && plain == other.plain
 }
 
@@ -173,6 +195,7 @@ internal class Sought(
 internal class Laid(val list: Listing, val asked: Sought, val rows: List<Entry>, val makers: List<Pair<Who, Long>> = emptyList(), val ranked: Int = 0, val channels: Int = 0)
 
 private fun lay(list: Listing, asked: Sought): Laid {
+    if (list.key == NOTICES) return Laid(list, asked, notices(asked.rows, asked.filter, asked.query, asked.hiddenNotices))
     val all = if (asked.shorts) asked.rows else asked.rows.mapNotNull(::withoutShorts)
     val authors = if (asked.order == ACTIVE) subscriptionAuthors(asked.posted) else emptyList()
     // A page of its own, because the person may change the real one meanwhile.

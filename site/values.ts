@@ -71,6 +71,19 @@ export function target(endpoint: Json): string {
     const query = new URLSearchParams({ v: watch.videoId });
     if (watch.playlistId) query.set('list', watch.playlistId);
     if (watch.startTimeSeconds) query.set('t', `${watch.startTimeSeconds}`);
+    // A notification can carry its highlighted comment only in the accompanying web URL.
+    const link = at.commandMetadata?.webCommandMetadata?.url;
+    if (isVideo(watch.videoId) && typeof link === 'string' && link.includes('lc=')) {
+      try {
+        const to = new URL(link, 'https://m.youtube.com');
+        const ids = to.searchParams.getAll('lc');
+        if (['https://m.youtube.com', 'https://www.youtube.com', 'https://youtube.com'].includes(to.origin) &&
+            !to.username && !to.password && to.pathname === '/watch' && to.searchParams.getAll('v').length === 1 &&
+            to.searchParams.get('v') === watch.videoId && ids.length === 1 && /^[a-zA-Z0-9._-]{1,256}$/.test(ids[0]!)) {
+          query.set('lc', ids[0]!);
+        }
+      } catch { /* The watch endpoint still identifies the video. */ }
+    }
     return `/watch?${query}`;
   }
   if (at.reelWatchEndpoint?.videoId) return `/shorts/${at.reelWatchEndpoint.videoId}`;

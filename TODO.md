@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 101 partial, 62 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 102 partial, 61 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -102,6 +102,21 @@ Each signed-in Dev run switched to You, Home, You and Home. The table shows Andr
 
 The samples vary too much to establish a speedup. The applet keeps the original transition. These figures do not measure startup or time to live content.
 
+### Checks on the changed journeys
+
+These results describe the checked part of each journey. A phone check covers only the steps listed. A fixture uses synthetic data and does not establish that a live account can submit an action.
+
+| Design journeys | Status | What was checked and what remains |
+| --- | --- | --- |
+| Browse, search and return (2.1, 2.8, 4.1, 11.1, 11.2) | Partial, phone checked | Search filtered to Videos, playback, pause and Back restored the same results and mini player. Both sampled transitions still dropped frames. |
+| Watch later and playlist picker (2.5, 5.1, 12.6) | Partial, phone and fixtures | The picker loaded Watch later and a custom playlist on Samsung. Fixtures check exact entries, refusal and incomplete lists. No new live save or removal in this pass. |
+| Playlist library (12.4) | Partial, fixtures | A header must match the playlist and direction. Check the next live read after saving or removing a playlist. |
+| Recommendation feedback (2.6, 2.7) | Partial, fixtures | A receipt must identify one exact suggestion or channel. No live feedback, Undo or follow-up reason verified. |
+| Subscriptions and ratings (3.3, 4.2, 10.3) | Partial, fixtures | The exact channel, button and submitted change must agree. Verify live changes and interrupted review with permission. |
+| Share and Shorts (5.3, 9.1, 9.2) | Partial, fixtures | The selected card controls the share link. Check a live return to the originating tab and public sharing separately. |
+| Comments and replies (8.1 to 8.4) | Partial, phone and fixtures | On Samsung both local orders changed the discussion. A thread showed its replies. The editor explained channel setup before typing. Fixtures cover a confirmed first reply. No live post, reply or vote. |
+| Notifications (15.1) | Partial, phone and fixtures | The bell showed an empty list and a YouTube link on Samsung. Grouped rows, filters, temporary hiding and exact linked comment IDs have regression checks. A real matching row is still needed. |
+
 ## Flow checklist
 
 Each number identifies one design journey. The checks below describe where to stop or what to verify on a device. The screen tables give the code locations and individual gaps.
@@ -154,7 +169,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 8.1 Read | Compare supplied sorts, empty, closed and paged threads. |
 | 8.2 Comment | Recover draft after Back. Confirm the new comment ID before clearing text. |
 | 8.3 Reply | Require the exact parent, request and new reply ID. Reject late replies. |
-| 8.4 Comment menu | Check copy, channel and eligible links. Reactions and reports go to YouTube. |
+| 8.4 Comment menu | Check copy, channel and eligible links. Check a rating on an identified row. Reports go to YouTube. |
 | 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
 | 9.1 Watch | Swipe both ways, pause and hold. Check rating and undo on the active Short. |
 | 9.2 Details | Read the settled description and return to the same Short. |
@@ -194,7 +209,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 14.1 Statistics | Verify the Studio account and analytics destination. |
 | 14.2 Edit | Check the Studio inventory route and account before editing there. |
 | 14.3 Delete | Leave selection, confirmation and outcome in Studio. |
-| 15.1 Notifications | Check rows and destinations. No native hiding or muting. |
+| 15.1 Notifications | Search loaded rows, filter mentions, open a linked comment and undo a temporary hide. Account changes stay on YouTube. |
 | 15.2 Permission | Blocked without applet push support. |
 | 15.3 Daily limit | Save a duration and verify it on return. |
 | 15.4 Break | Check pause, reminder dismissal and subsequent playback. |
@@ -470,8 +485,8 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Notifications `Notif` | Partial | Read available rows. Verify signed-in row fields and a Mentions filter. |
-| Notification menu `Nmenu` | Blocked | No exact target for hiding a row or silencing its type. Settings remain available. |
+| Notifications `Notif` | Partial | Read grouped rows, filter English mentions or unread items and search loaded text. Check a linked comment on a live notification. |
+| Notification menu `Nmenu` | Partial | Hide one row for the current visit, undo or show all. Account hiding, muting and settings stay on YouTube. |
 | No notifications `Notifempty` | ✅ Done | Explain an empty list and offer settings or YouTube. |
 | Allow notifications `Pushask` | Blocked | No applet push registration or permission flow. |
 | Settings `Settings` | Partial | Local preferences sit beside site links. Family Center opens help. |

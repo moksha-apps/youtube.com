@@ -43,6 +43,8 @@ enum class Part(val title: String) {
         fun find() { finding = true; wish.ask() }
         /** Whether videos that can no longer be played stay out of the list. */
         var tidy by mutableStateOf(false)
+        /** A temporary hide belongs only to this visit to the bell. */
+        internal var hiddenNotices by mutableStateOf(emptySet<String>())
         /** What the bar says under the title. */
         var note = ""
 

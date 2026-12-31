@@ -69,6 +69,13 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
     }
     val rows = projection?.first ?: source
     val local = projection?.second.orEmpty()
+    val link = player.commentLink?.takeIf { it.video == id }
+    val at = remember(link, rows) { if (link == null) -1 else rows.indexOfFirst { it is Comment && it.key == link.comment } }
+    LaunchedEffect(link, at, watched, projection) {
+        if (link == null || link.placed || !watched || projection == null || at < 0 || player.thread != null) return@LaunchedEffect
+        state.scrollToItem(at)
+        link.placed = true
+    }
     var live by remember(id, held) { mutableStateOf<org.json.JSONObject?>(null) }
     LaunchedEffect(id, held, watched, list.known, view.changing) {
         if (!watched || !list.known || view.changing || closed.isNotEmpty()) return@LaunchedEffect
@@ -82,15 +89,26 @@ private fun ColumnScope.Everything(desk: Desk, id: String, list: Listing, state:
             .collect { (near) -> if (near) desk.around.ask(list, "moreComments", args("id" to id)) }
     }
     PanelHead("Comments", more = {
-        if (closed.isEmpty() && (sorts.isNotEmpty() || local.isNotEmpty())) IconButton(Glyph.SORT, "Sort by", enabled = !view.changing) {
+        if (closed.isEmpty() && (order != SUPPLIED || sorts.isNotEmpty() || local.isNotEmpty())) IconButton(Glyph.SORT, "Sort by", enabled = !view.changing) {
             desk.sortComments(id, list, sorts, local)
         }
     }, close = close)
     if (view.changing) Working(true)
     if (order != SUPPLIED) Label("$order · loaded comments only", Modifier.padding(horizontal = Gutter, vertical = 6.dp), 13, muted)
     if (closed.isNotEmpty()) return Blank("Comments are turned off", closed.takeUnless { it.startsWith("Comments are turned off", true) } ?: "The channel has closed comments on this video.", Art.STILL)
+    if (link != null && at < 0 && list.known && list.problem.isEmpty() && !desk.live.person.privateViewing)
+        Note("The linked comment isn’t in the loaded discussion.") {
+            Action("Open on YouTube", tone = Tone.PLAIN, small = true) {
+                if (desk.following && player.id == id && player.commentLink === link) desk.app.website(player.path, "Comment")
+            }
+        }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), state, PaddingValues(vertical = 4.dp)) {
-        items(rows, { it.key }) { if (it is Comment) CommentRow(desk, it, video = id) { player.thread = it } }
+        items(rows, { it.key }) {
+            if (it is Comment) {
+                if (it.key == link?.comment) Label("Highlighted comment", Modifier.padding(start = Gutter, top = 8.dp), 13, colors.error, FontWeight.Bold)
+                CommentRow(desk, it, video = id) { player.thread = it }
+            }
+        }
         if (list.problem.isEmpty() && (!list.known || list.rows.isEmpty() && list.more)) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, list.rows.isEmpty(), { if (player.id == id) desk.app.website(player.path, "Comments") }) { desk.around.again(list, if (list.rows.isEmpty()) "comments" else "moreComments", args("id" to id)) } }
         else if (list.rows.isEmpty()) item("empty") { Blank("No comments yet", "Say something about the video.", Art.BLOOM) }

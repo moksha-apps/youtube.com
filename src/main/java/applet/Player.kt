@@ -30,6 +30,17 @@ internal fun <T : Any> MutableList<T>.consumeThrough(at: Int, current: T?, repea
 private val playlistParameter = Regex("[?&]list=([a-zA-Z0-9_-]+)(?:&|$)")
 internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValues?.get(1).orEmpty()
 
+/** Only a unique comment on the named video can open a highlighted discussion. */
+internal fun linkedComment(path: String, video: String): String? {
+    if (!path.startsWith("/watch?")) return null
+    val fields = path.substringAfter('?').substringBefore('#').split('&')
+    if (fields.filter { it.startsWith("v=") }.singleOrNull() != "v=$video") return null
+    val comment = fields.filter { it.startsWith("lc=") }.singleOrNull()?.removePrefix("lc=") ?: return null
+    return comment.takeIf { it.isNotBlank() && commentPath(video, it) != null }
+}
+
+internal class CommentLink(val video: String, val comment: String) { var placed = false }
+
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
 
@@ -150,6 +161,8 @@ class Player(private val desk: Desk) {
     var panel by mutableStateOf(Panel.NONE)
     /** The comment whose replies are open. */
     var thread by mutableStateOf<Comment?>(null)
+    internal var commentLink by mutableStateOf<CommentLink?>(null)
+        private set
     /** How far a finger has moved a Short, in pixels. */
     var pull by mutableFloatStateOf(0f)
     var picture by mutableStateOf(false)
@@ -686,6 +699,10 @@ class Player(private val desk: Desk) {
         // A time that was chosen for an earlier opening does not count for this one.
         if (chosen) resume = null
         begin(next, path, video)
+        if (commentLink != null) {
+            thread = null
+            panel = Panel.COMMENTS
+        }
         chosen = from != null
         if (from != null) resume = next to from
         val before = stage
@@ -724,6 +741,7 @@ class Player(private val desk: Desk) {
         }
         laid = ""
         this.path = path
+        commentLink = linkedComment(path, next)?.let { CommentLink(next, it) }
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
         if (same && !force && !anew && now.state != "ended" && now.state != "failed") return go()
@@ -1281,10 +1299,11 @@ class Player(private val desk: Desk) {
         aloud(piece.takeIf { sounds })
         // The website moves to another Short by itself. While a start waits, only the page that agreed to it can say where it led.
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true && (!fresh || now.request == request)) {
-            id = now.id; path = "/shorts/$id"; seed = null
+            id = now.id; path = "/shorts/$id"; seed = null; commentLink = null
             thread = null
             if (desk.sheet is Sheets.Captions || desk.sheet is Sheets.Speed || desk.sheet is Sheets.ShortDetails || desk.sheet is Sheets.ShortMenu || desk.sheet is Sheets.Talk ||
-                desk.sheet is Sheets.CommentOptions || desk.sheet is Sheets.Draft) desk.sheet = null
+                desk.sheet is Sheets.CommentOptions || desk.sheet is Sheets.Draft || (desk.sheet as? Sheets.Option)?.commentsOf?.isNotEmpty() == true)
+                desk.sheet = null
             // A Short that comes after the wait was over may still not start.
             if (problem.isNotEmpty()) problem = LATE
         }

@@ -3,6 +3,7 @@ import test from 'node:test';
 import { readPage, readWatch } from '../site/normalize.ts';
 import { commandControls, commands } from '../site/commands.ts';
 import { account } from '../site/identity.ts';
+import { validInbox } from '../site/browse.ts';
 import { commentTools, onScreen, posted, threadOf, voteTarget, watchControls, watched } from '../site/watch.ts';
 import { replies } from '../site/store.ts';
 import { membership } from '../site/fresh.ts';
@@ -387,4 +388,23 @@ test('recovery reads only the matching owner, submission, attempt and exact targ
   assert.deepEqual(commandControls.previous(args), { status: 'confirmed' });
   window.ytcfg.get = () => false;
   assert.deepEqual(commandControls.previous(args), {});
+});
+
+test('the inbox keeps supplied groups and a comment only on the exact watch destination', () => {
+  const videoId = 'AAAAAAAAAAA', path = '/watch?v=' + videoId;
+  const notifications = url => readPage({ contents: { multiPageMenuNotificationSectionRenderer: {
+    header: { multiPageMenuNotificationSectionHeaderRenderer: { title: 'Today' } },
+    items: [{ notificationRenderer: { shortMessage: 'Demo mentioned you in a comment', read: false,
+      navigationEndpoint: { watchEndpoint: { videoId }, commandMetadata: { webCommandMetadata: { url } } } } }],
+  } } }, '/feed/notifications');
+  const linked = path + '&lc=Comment.Reply';
+  const page = notifications(linked);
+  assert.equal(validInbox(page), true);
+  assert.equal(page.rows[0].data.title, 'Today');
+  assert.equal(page.rows[1].data.fresh, true);
+  assert.equal(page.rows[1].data.path, linked);
+  for (const url of ['https://elsewhere.example' + linked, linked + '&lc=other', linked + '&v=' + videoId,
+    linked + '%2Fbad', '/watch?v=BBBBBBBBBBB&lc=Comment', 'https://u@youtube.com' + linked])
+    assert.equal(notifications(url).rows[1].data.path, path);
+  assert.equal(validInbox({ rows: [{ kind: 'video' }] }), false);
 });

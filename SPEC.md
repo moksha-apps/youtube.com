@@ -123,7 +123,7 @@ Back can offer Keep draft or Discard. Saving and failed saves have distinct mess
 
 ## Notifications and settings
 
-Notifications can show available rows, destinations, menus or an empty list. Hiding a notification or disabling its kind needs a unique site control. The applet has no push registration. Account pages handle notification preferences, privacy, connections, purchases, memberships, data export and report history. Family Center opens help. Feedback points to the account menu when a direct form is unavailable.
+Notifications can show available rows under YouTube's own headings. Search the loaded list. If YouTube offers no filter bar, Mentions finds notifications that say “mentioned you” before the first colon. Unread follows YouTube's read flag. Hide for this visit removes one row locally. Undo brings it back, and Show hidden notifications restores the list. Account-level hiding and muting stay on YouTube. A link naming both a video and a comment opens that video's discussion and highlights the exact loaded comment. If the row is missing, use Open on YouTube. The applet has no push registration. Account pages handle notification preferences, privacy, connections, purchases, memberships, data export and report history. Family Center opens help. Feedback points to the account menu when a direct form is unavailable.
 
 Settings offers Moksha, Classic Light and Classic Dark. Time management compares daily averages across two rolling seven-day periods ending with the current local day. Choose break reminders, a bedtime window with different start and end times or a daily Shorts limit. Break and bedtime prompts pause playback and offer Settings or Keep watching.
 

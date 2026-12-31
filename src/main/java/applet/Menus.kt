@@ -237,13 +237,26 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     if (mine) Line(Glyph.DELETE, "Delete playlist", "Opens the original page", tint = colors.error) { leave(); desk.app.website(path, "Delete playlist") }
 }
 
-/** Only YouTube's own list can hide one notification. Which kinds arrive is a setting of the account. */
+/** Hiding a row lasts until this list closes. YouTube manages account-level changes. */
 @Composable
 internal fun AlertMenu(desk: Desk, alert: Alert) {
     fun leave() { desk.sheet = null }
     SheetTitle(alert.text)
     if (alert.path.isNotEmpty()) Line(Glyph.OPEN, "Open") { leave(); desk.follow(alert.path) }
-    Line(Glyph.HIDE, "Hide, or turn off this kind", NO_LINK, enabled = false) { }
+    val page = (desk.place as? Place.Page)?.takeIf { it.path == NOTICES }
+    if (page != null) Line(Glyph.HIDE, "Hide for this visit", "Leaves your notifications unchanged on YouTube") {
+        if (desk.proven && desk.place === page && desk.feeds.list(NOTICES).rows.any { it === alert }) {
+            leave()
+            page.hiddenNotices += alert.key
+            desk.app.tell("Hidden for this visit", "Undo") {
+                if (desk.proven && desk.place === page) page.hiddenNotices -= alert.key
+            }
+        } else leave()
+    }
+    Line(Glyph.WEB, "Manage on YouTube", "Open the bell there to hide or mute notifications") {
+        leave()
+        desk.visit(Destination.NOTIFICATIONS)
+    }
     Line(Glyph.SETTINGS, "Notification settings", "Opens YouTube's settings") { leave(); desk.visit(Destination.SETTINGS, "Notification settings") }
 }
 
