@@ -259,7 +259,6 @@ internal fun Modifier.miniTouch(player: Player): Modifier {
 internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.() -> Unit) {
     val frame = LocalFrame.current
     val player = desk.player
-    val now = player.now
     // A bar on its way out is only a picture.
     val left = player.parting.takeIf { player.stage == Stage.HIDDEN }
     val mark = onSurfaceAccent
@@ -268,6 +267,8 @@ internal fun MiniBar(desk: Desk, modifier: Modifier, move: GraphicsLayerScope.()
     Box(modifier.fillMaxWidth().height(px(frame.bar)).then(if (player.stage == Stage.MINI) Modifier.miniTouch(player) else Modifier)) { Column(Modifier.fillMaxSize().inert(!player.docked).graphicsLayer(move).background(surface).drawWithContent {
         drawContent()
         drawRect(rail, size = size.copy(height = 1.dp.toPx()))
+        // Progress changes only the line. Keep the title, actions and hit targets in place.
+        val now = player.now
         if (!now.live && now.duration > 0) drawRect(mark, size = Size(size.width * (now.time / now.duration).toFloat().coerceIn(0f, 1f), 2.dp.toPx()))
     }.semantics { onClick("Open the video") { player.unfold(); true } }) {
         val title = (left?.title ?: player.title).ifEmpty { "Video" }

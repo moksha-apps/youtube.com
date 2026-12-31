@@ -4,6 +4,15 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun aCancelledBackGestureDoesNotWakeTheFeed() {
+        val cancelled = listOf(0f, .25f, .8f, .99f, 1f, .4f, 0f)
+        assertFalse(cancelled.any(Stage.WATCH::browsing))
+        assertFalse(cancelled.any(Stage.SHORTS::browsing))
+        assertFalse(listOf(0f, .6f, .95f, .999f).any(Stage.MINI::browsing))
+        assertTrue(Stage.MINI.browsing(1f))
+        assertTrue(cancelled.all(Stage.HIDDEN::browsing))
+    }
+
     @Test fun playlistEditsBindTheOccurrenceAndShareOnePendingResource() {
         val source = From(MAIN, "/playlist?list=PLsample")
         val first = Video("first", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",

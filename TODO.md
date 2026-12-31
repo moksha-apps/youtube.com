@@ -265,7 +265,7 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 | Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
 | Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download. |
-| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. |
+| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. Back reveals the previous results. Check frame times and cancelled drags while Search waits for the mini player to settle. |
 | Full screen, landscape `Full` | Partial | Expand by gesture or button and return to portrait. |
 | Description `Desc` | Partial | Check exact counts and dates. Music credits need a confirmed field. |
 | Description, links and products `Descmore` | Partial | Follow supplied links. Production disclosures need a verified source. |

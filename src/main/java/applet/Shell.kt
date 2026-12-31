@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -65,12 +66,29 @@ private fun BoxScope.Screens(desk: Desk) {
     Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.bar else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
-        // The page stays under the picture on every way it takes.
-        translationY = Stand.move(player, frame).let { it.y - it.rest.y }
-        // A page without a video has nothing to show, and what says so fades over the page behind it.
-        alpha = if (player.absent) 0f else (1f - away(player) * 1.2f).coerceIn(0f, 1f)
-    }) }
+    if (small) {
+        val idle = remember(player) { derivedStateOf { !player.spread || !desk.following } }
+        CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO, LocalAway provides idle, LocalIdle provides idle) {
+            WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
+                val at = Stand.move(player, frame)
+                val part = away(player)
+                if (player.origin != null) {
+                    // A new video grows out of its own thumbnail.
+                    translationY = at.y - at.rest.y
+                    alpha = if (player.absent) 0f else (1f - part * 1.2f).coerceIn(0f, 1f)
+                } else {
+                    // Keep Watch opaque and attached to the picture. Blending two full pages costs a
+                    // screen-sized offscreen buffer on every frame of a drag or Back animation.
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = at.scale
+                    scaleY = at.scale
+                    translationX = at.x
+                    translationY = at.y - at.rest.y * at.scale * (1f - part)
+                    alpha = if (player.absent || part == 1f) 0f else 1f
+                }
+            })
+        }
+    }
     // The Create square rests above the bars and rises with the small player.
     if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
         // What the Create sheet says about drafts is ready before it opens.
@@ -152,12 +170,12 @@ private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low
     Box(Modifier.zIndex(mine.depth + order * .01f).graphicsLayer { alpha = if (away.value) 0f else shown.value; translationX = shift.value }.fillMaxSize().inert(mine.place !== desk.place)) {
         // A page that nobody can see, or that may not be seen now, begins nothing new. It goes on when it is back in sight.
         val idle = remember { derivedStateOf { away.value || !desk.sees(mine.place) } }
-        CompositionLocalProvider(LocalAway provides away, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
+        CompositionLocalProvider(LocalAway provides idle, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
     }
 }
 
 /** Whether [place] is the open page, with its account proven, the app in front and neither a video nor the website over all of it. */
-internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
+internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && player.browsing
 
 /** Whether the page something is on may start nothing now, such as a picture or the next rows. */
 internal val LocalIdle = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }
