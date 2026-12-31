@@ -31,6 +31,7 @@ import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
 import computer.nirvana.moksha.runtime.DebugControls
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -116,7 +117,15 @@ class MainActivity : ComponentActivity() {
         app = App(this, scope) { stand }
         stand.app = app
         setContentView(stand)
-        scope.launch { snapshotFlow { app.palette to (app.desk?.player?.let { it.stage == Stage.SHORTS || it.stage == Stage.WATCH && it.folded.value < .5f && !it.untold } == true || app.desk?.dark == true || app.desk?.tab == Tab.SHORTS) }.collect { (palette, black) -> paint(palette, black) } }
+        scope.launch {
+            snapshotFlow {
+                val player = app.desk?.player
+                val shorts = player?.stage == Stage.SHORTS
+                val dark = shorts || app.desk?.dark == true || app.desk?.tab == Tab.SHORTS ||
+                    player?.stage == Stage.WATCH && player.folded.value < .5f && !player.untold
+                Triple(app.palette, dark, shorts)
+            }.collect { (palette, dark, shorts) -> paint(palette, dark, shorts) }
+        }
         contentResolver.registerContentObserver(Settings.Global.getUriFor(Settings.Global.ANIMATOR_DURATION_SCALE), false, speed)
         stand.start()
         ContextCompat.registerReceiver(this, pressed, IntentFilter(TOGGLE), ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -155,9 +164,22 @@ class MainActivity : ComponentActivity() {
         return false
     }
 
-    private fun paint(palette: Palette, black: Boolean) {
-        val bars = if (palette.dark || black) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
-        enableEdgeToEdge(bars, if (palette.dark || black && app.desk?.player?.stage == Stage.SHORTS) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0))
+    private var bars: Pair<Boolean, Boolean>? = null
+
+    /** Set up the window once. Moving the player changes icon contrast, never the layout. */
+    private fun paint(palette: Palette, dark: Boolean, shorts: Boolean) {
+        val status = palette.dark || dark
+        val navigation = palette.dark || shorts
+        val before = bars
+        if (before == null) {
+            fun style(onDark: Boolean) = if (onDark) SystemBarStyle.dark(0) else SystemBarStyle.light(0, 0)
+            enableEdgeToEdge(style(status), style(navigation))
+        } else if (status != before.first || navigation != before.second) {
+            val controller = WindowCompat.getInsetsController(window, stand)
+            if (status != before.first) controller.isAppearanceLightStatusBars = !status
+            if (navigation != before.second) controller.isAppearanceLightNavigationBars = !navigation
+        }
+        bars = status to navigation
         stand.paper = palette.paper.toArgb()
     }
 

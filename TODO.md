@@ -113,7 +113,8 @@ These results describe the checked part of each journey. A phone check covers on
 | Playlist library (12.4) | Partial, fixtures | A header must match the playlist and direction. Check the next live read after saving or removing a playlist. |
 | Recommendation feedback (2.6, 2.7) | Partial, fixtures | A receipt must identify one exact suggestion or channel. No live feedback, Undo or follow-up reason verified. |
 | Subscriptions and ratings (3.3, 4.2, 10.3) | Partial, fixtures | The exact channel, button and submitted change must agree. Verify live changes and interrupted review with permission. |
-| Share and Shorts (5.3, 9.1, 9.2) | Partial, fixtures | The selected card controls the share link. Check a live return to the originating tab and public sharing separately. |
+| Queue (2.4, 6.1) | Partial, phone checked | A Home item remained in the queue after switching to You and back. View queue and removal worked. Check reordering and repeat during playback. |
+| Share and Shorts (5.3, 9.1, 9.2) | Partial, phone and fixtures | On Samsung a paused Short opened Share and its QR code, then Quality. Back returned from both. Check the original card's tab and public sharing separately. |
 | Comments and replies (8.1 to 8.4) | Partial, phone and fixtures | On Samsung both local orders changed the discussion. A thread showed its replies. The editor explained channel setup before typing. Fixtures cover a confirmed first reply. No live post, reply or vote. |
 | Notifications (15.1) | Partial, phone and fixtures | The bell showed an empty list and a YouTube link on Samsung. Grouped rows, filters, temporary hiding and exact linked comment IDs have regression checks. A real matching row is still needed. |
 
@@ -280,7 +281,7 @@ See [WatchPage.kt](src/main/java/applet/WatchPage.kt), [Controls.kt](src/main/ja
 | Controls visible `Watchctl` | Partial | Check control timeout and real suggestion chips. No download. |
 | Double-tap skip `Watchskip` | Partial | Check jump feedback against the configured interval. No download. |
 | Sleep timer ran out `Sleepend` | Partial | Check pause and the extension offer. No download. |
-| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. Back reveals the previous results. Check frame times and cancelled drags while Search waits for the mini player to settle. |
+| Minimised `Mini` | Partial | Tap or drag up to restore and drag down to close. Back reveals the previous results. The mini player stays ready behind Watch. Check frame times and cancelled drags while Search and caption layout wait for it to settle. |
 | Full screen, landscape `Full` | Partial | Expand by gesture or button and return to portrait. |
 | Description `Desc` | Partial | Check exact counts and dates. Music credits need a confirmed field. |
 | Description, links and products `Descmore` | Partial | Follow supplied links. Production disclosures need a verified source. |

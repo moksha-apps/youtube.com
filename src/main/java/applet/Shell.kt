@@ -61,9 +61,9 @@ private fun BoxScope.Screens(desk: Desk) {
     // A field left behind the video would take the keyboard with it whenever the applet has focus again.
     val focus = LocalFocusManager.current
     LaunchedEffect(player.stage == Stage.WATCH) { if (player.stage == Stage.WATCH) focus.clearFocus() }
-    val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
-    // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
+    // This visibility switch belongs to drawing. Rebuilding the enclosing screen on the first
+    // frame of Back would also invalidate the list that has just been uncovered.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (away(player) == 0f) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.bar else 0)
     }
     if (small) {
@@ -90,15 +90,17 @@ private fun BoxScope.Screens(desk: Desk) {
         }
     }
     // The Create square rests above the bars and rises with the small player.
-    if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
-        // What the Create sheet says about drafts is ready before it opens.
-        val ready = desk.proven && desk.app.foreground
+    if (desk.creates && player.stage != Stage.SHORTS) {
+        // Stand by during a drag. Read drafts only when the button is available.
+        val ready = desk.proven && desk.app.foreground && player.browsing
         LaunchedEffect(desk, ready) { if (ready) { delay(1_500); desk.place.list.rested(); desk.readDrafts() } }
         val lift = animateFloatAsState(if (small) frame.bar.toFloat() else 0f, Motion.quick(), label = "lift")
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
     }
-    if (small && !hidden || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+    // Opening Watch already built the mini player. Keep it idle and transparent at the
+    // top so the first frame of Back or a cancelled drag does not have to rebuild it.
+    if (small || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
         alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
         translationY = player.dropped.value * size.height
     } }

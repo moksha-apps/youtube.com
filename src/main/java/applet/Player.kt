@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -582,7 +583,19 @@ class Player(private val desk: Desk) {
             snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; given && now.ad && now.playing && now.id == id && folded.value == 0f && !veiled -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
-        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) { val asked = fitted; fitted = false; val video = id; took(video, dress(it.first), if (asked) "change how the picture fits" else "") } } }
+        desk.scope.launch {
+            // Removing Watch controls can lower the captions. Wait for the mini player to
+            // settle before asking the browser to lay them out. Never delay sound or ad controls.
+            snapshotFlow {
+                if (mountedState && stage != Stage.SHORTS && (stage != Stage.MINI || browsing || advert))
+                    Triple(share(), raised, zoom()) else null
+            }.filterNotNull().distinctUntilChanged().collect {
+                val asked = fitted
+                fitted = false
+                val video = id
+                took(video, dress(it.first), if (asked) "change how the picture fits" else "")
+            }
+        }
     }
 
     init {
