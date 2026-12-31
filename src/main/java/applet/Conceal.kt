@@ -117,7 +117,9 @@ internal fun Desk.onVideo(sheet: Sheets) = when (sheet) {
     // Before playback the queue belongs to the browsing page alone.
     Sheets.Queue, Sheets.QueueOptions, Sheets.ClearQueue -> player.stage != Stage.HIDDEN
     Sheets.About, Sheets.Chapters, Sheets.ShortDetails, Sheets.ShortMenu, Sheets.Remix, Sheets.Talk, Sheets.Chat, Sheets.More,
-    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft, is Sheets.Share -> true
+    Sheets.Quality, Sheets.Speed, Sheets.Captions, Sheets.Translate, Sheets.Audio, Sheets.Sleep, is Sheets.CommentOptions, is Sheets.Draft -> true
+    is Sheets.Share -> sheet.boundTo != null
+    is Sheets.VideoMenu -> sheet.from?.context == PLAYER
     is Sheets.SaveVideo -> sheet.fromPlayer || sheet.source?.context == PLAYER
     is Sheets.Subscription -> sheet.fromPlayer
     is Sheets.Unsubscribe -> sheet.source.fromPlayer

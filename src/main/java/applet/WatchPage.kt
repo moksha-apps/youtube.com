@@ -216,7 +216,9 @@ private fun Desk.shareHere() {
     val position = now.time().toLong().coerceAtLeast(0)
     val duration = now.duration.takeIf { it.isFinite() && it >= 1 }?.toLong() ?: 0L
     val start = if (duration > 0) position.coerceAtMost(duration - 1) else position
-    sheet = if (now.id != player.id || now.live || now.ad) Sheets.Share(player.id, player.title, 0, 0) else Sheets.Share(player.id, player.title, start, duration)
+    val image = player.seed?.takeIf { it.id == player.id }?.image.orEmpty()
+    sheet = if (now.id != player.id || now.live || now.ad) Sheets.Share(player.id, player.title, image = image)
+        else Sheets.Share(player.id, player.title, start, duration, image = image)
 }
 
 /** Like and Dislike in one frame. */

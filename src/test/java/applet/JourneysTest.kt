@@ -4,6 +4,25 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun sharingUsesTheSelectedCardAndOnlyItsOriginalPlayerWhenNeeded() {
+        val watch = Sheets.Share("AAAAAAAAAAA", "Original", 75, 200)
+        assertEquals("https://youtu.be/AAAAAAAAAAA?t=75", watch.link(true))
+        assertEquals("https://youtu.be/AAAAAAAAAAA", watch.link(false))
+        assertFalse(watch.matches("BBBBBBBBBBB"))
+        val card = cardShare("BBBBBBBBBBB", "Another", "poster", false, From(MAIN, "/"))
+        assertTrue(card.matches(""))
+        assertTrue(card.matches(watch.videoId))
+        assertEquals("poster", card.image)
+        assertEquals("https://youtu.be/BBBBBBBBBBB", card.link(true))
+        val short = cardShare("CCCCCCCCCCC", "Vertical", "portrait", true, From(PLAYER, "related:AAAAAAAAAAA"))
+        assertTrue(short.matches(watch.videoId))
+        assertFalse(short.matches("BBBBBBBBBBB"))
+        assertFalse(cardShare(short.videoId, "", "", true, From(PLAYER, "/")).matches(""))
+        assertFalse(short.copy(videoId = "bad?id").matches(watch.videoId))
+        assertEquals("https://www.youtube.com/shorts/CCCCCCCCCCC", short.link(true))
+        assertNotNull(qr(short.link(false)))
+    }
+
     @Test fun aCancelledBackGestureDoesNotWakeTheFeed() {
         val cancelled = listOf(0f, .25f, .8f, .99f, 1f, .4f, 0f)
         assertFalse(cancelled.any(Stage.WATCH::browsing))

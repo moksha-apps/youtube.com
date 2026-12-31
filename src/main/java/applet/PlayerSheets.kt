@@ -28,7 +28,7 @@ internal fun PlayerSettings(desk: Desk) {
     val choices = player.choices.takeIf { it.id == player.id }
     val live = player.now.live
     SheetTitle("Player settings")
-    Line(Glyph.SLIDERS, "Quality", value = qualityName(player, choices), chevron = true, enabled = choices != null) { desk.sheet = Sheets.Quality }
+    QualityOption(desk)
     Line(Glyph.SPEED, "Playback speed", value = if (live) "" else speedName(player.now.rate), chevron = true, enabled = !live) { desk.sheet = Sheets.Speed }
     val tracks = choices?.tracks.orEmpty()
     Line(Glyph.CAPTIONS, "Captions", value = if (tracks.isEmpty()) "None" else tracks.find { it.id == choices?.track }?.label ?: "Off", chevron = true, enabled = tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
@@ -50,6 +50,17 @@ private fun sleepName(at: Long) = when {
 
 private fun sizeName(id: String, choices: Choices?) = choices?.qualities?.find { it.id == id }?.label ?: QUALITIES.find { it.first == id && id.isNotEmpty() }?.second.orEmpty()
 
+@Composable
+internal fun QualityOption(desk: Desk) {
+    val player = desk.player
+    val id = player.id
+    val choices = player.choices.takeIf { it.id == id && id.isNotEmpty() }
+    Line(Glyph.SLIDERS, "Quality", value = if (choices == null) "Unavailable" else qualityName(player, choices),
+        chevron = true, enabled = choices != null) {
+        if (player.id == id && player.choices.id == id) desk.sheet = Sheets.Quality
+    }
+}
+
 private fun qualityName(player: Player, choices: Choices?): String {
     val now = sizeName(player.now.quality, choices)
     return when (player.selectedQuality) {
@@ -65,14 +76,23 @@ internal fun QualitySheet(desk: Desk) {
     val player = desk.player
     val choices = player.choices.takeIf { it.id == player.id }
     val now = sizeName(player.now.quality, choices)
-    fun choose(to: String) { desk.sheet = null; player.quality(to) }
-    SheetTitle("Quality for this video")
+    val id = player.id
+    fun choose(to: String) {
+        if (desk.sheet != Sheets.Quality || player.id != id || player.choices.id != id) return
+        desk.sheet = null
+        player.quality(to)
+    }
+    SheetTitle(if (player.stage == Stage.SHORTS) "Quality for this Short" else "Quality for this video")
+    if (choices == null || id.isEmpty()) {
+        Label("No quality settings are available for this video yet.", Modifier.padding(Gutter), color = muted)
+        return
+    }
     Pick("Auto", player.selectedQuality.isEmpty(), "Adjusts to your connection" + if (now.isEmpty()) "" else ". Now $now") { choose("") }
     // YouTube may take a moment, or play another size than was asked for.
     fun plays(what: String, on: Boolean) = if (on && now.isNotEmpty()) "$what. Now $now" else what
     Pick("Higher picture quality", player.selectedQuality == "high", plays("Uses more data", player.selectedQuality == "high")) { choose("high") }
     Pick("Data saver", player.selectedQuality == "low", plays("Lower picture quality", player.selectedQuality == "low")) { choose("low") }
-    val sizes = choices?.qualities.orEmpty().filter { it.id.isNotEmpty() && it.id != "auto" }
+    val sizes = choices.qualities.filter { it.id.isNotEmpty() && it.id != "auto" }
     if (sizes.isEmpty()) return
     Group("Advanced") { for (size in sizes) Pick(size.label, player.selectedQuality == size.id, if (!size.playable) "Not offered to this account" else if (player.selectedQuality == size.id && now.isNotEmpty() && now != size.label) "YouTube still plays $now" else "", size.playable) { choose(size.id) } }
 }

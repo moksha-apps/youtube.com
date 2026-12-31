@@ -16,8 +16,9 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
             for ((value, label) in sheet.options) Pick(label, value == sheet.selected, sheet.details[value].orEmpty()) { close(); sheet.choose(value) }
         }
         is Sheets.Share -> {
-            if (!desk.following) Label("Sharing comes back once YouTube says whose page this is.", Modifier.padding(Gutter), 14, muted)
-            Veil(!desk.following, Modifier.fillMaxWidth(), lines = true) { Column { ShareOptions(desk, sheet) } }
+            val hidden = !desk.canShare(sheet)
+            if (hidden) Label("Sharing comes back once YouTube says whose page this is.", Modifier.padding(Gutter), 14, muted)
+            Veil(hidden, Modifier.fillMaxWidth(), lines = true) { Column { ShareOptions(desk, sheet) } }
         }
         Sheets.ShortDetails -> ShortDetails(desk)
         Sheets.ShortMenu -> ShortMenu(desk)

@@ -291,7 +291,7 @@ See [Actions.kt](src/main/java/applet/Actions.kt), [Share.kt](src/main/java/appl
 | --- | --- | --- |
 | Save to playlist `Save` | Partial | [Save to](src/main/java/applet/SaveVideo.kt) checks membership. Change one supported list at a time. Generic Save and new playlists need YouTube. |
 | New playlist `Plnew` | Blocked | Creation needs a verified signed-in form and result on YouTube. |
-| Share `Share` | Partial | Copy, show a QR code or open Android sharing. Clip creation stays external. |
+| Share `Share` | Partial | Preview a video or Short link, copy it, show a QR code or open Android sharing. Clip creation stays external. |
 | Clip `Clip` | Partial | A named passage shares a start link and written end time. No public clip. |
 | Download quality `Dlq` | Blocked | No supported download quality selection. |
 | Downloading `Dling` | Blocked | No offline media transfer or progress. |
@@ -352,10 +352,10 @@ See [Shorts.kt](src/main/java/applet/Shorts.kt), [Player.kt](src/main/java/apple
 
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
-| Short `Shorts` | Partial | Swipe to browse. Rate and subscribe with matching controls. Check playlist membership here. Open the Short for other saves. |
+| Short `Shorts` | Partial | Swipe to browse. Back returns to the card’s tab. Share a Short link, rate and subscribe with matching controls and check playlist membership. Unsupported saves open YouTube. |
 | Liked and paused `Shliked` | Partial | Double-tap to like the current Short. Tap to pause. |
 | Comments on a short `Shcomments` | Partial | Read and draft here. Posting needs a matching form on the current Short. |
-| Short menu `Shmenu` | Handoff | Change speed or captions here. Open the Short for feedback or reporting. |
+| Short menu `Shmenu` | Handoff | Change quality, speed or captions here. Open the Short for feedback or reporting. |
 | Short description `Shdesc` | ✅ Done | Open the description. Check overlap after the Android sheet settles. |
 | Skipped `Shni` | Blocked | A swipe moves on. No verified negative feedback control. |
 | Sound page `Sound` | Partial | Explore related Shorts. Use sound depends on the original page. |

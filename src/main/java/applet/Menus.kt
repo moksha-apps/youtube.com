@@ -41,7 +41,9 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
-    Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
+    Line(Glyph.SHARE, "Share") {
+        if (desk.sheet === sheet) desk.sheet = cardShare(video.id, video.title, video.image, false, sheet.from)
+    }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
     if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
     if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }

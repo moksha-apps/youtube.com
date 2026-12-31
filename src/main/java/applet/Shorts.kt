@@ -77,6 +77,7 @@ internal fun ShortsControls(desk: Desk, frame: Frame) {
 @Composable
 private fun ShortsBar(desk: Desk, frame: Frame, menu: Boolean) =
     Row(Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Night.page.copy(alpha = .6f), Color.Transparent))).padding(top = px(frame.top)).heightIn(min = TopHeight).padding(start = Gutter, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (desk.shortsOrigin != null) IconButton(Glyph.BACK, "Back", color = Night.ink) { desk.back() }
         Label("Shorts", Modifier.weight(1f).semantics { heading() }, 24, Night.ink, FontWeight.Bold, 1)
         IconButton(Glyph.SEARCH, "Search", color = Night.ink) { desk.open(Place.Search()) }
         val player = desk.player
@@ -195,15 +196,20 @@ private fun Fine(glyph: Glyph, text: String, tint: Color, name: String, press: (
 private fun Rail(desk: Desk) = Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
     val player = desk.player
     val value = player.told
+    val id = player.id
+    fun current() = desk.following && player.stage == Stage.SHORTS && id == player.id && id != player.gone
     val told = desk.vote(value)
-    val vote = if (told == null) "none" else desk.actions.now("like ${player.id}", told, value?.optLong("at") ?: 0)
-    fun turn(to: String) = if (told == null) Unit else desk.actions.like(player.id, vote, if (vote == to) "none" else to, short = true)
-    val pending = desk.actions.pending("like ${player.id}")
-    Side(Glyph.LIKE, if (pending) "Saving…" else value?.optString("likes").orEmpty().ifEmpty { "Like" }, "Like", vote == "like", told != null && !pending) { turn("like") }
+    val vote = if (told == null) "none" else desk.actions.now("like $id", told, value?.optLong("at") ?: 0)
+    fun turn(to: String) {
+        if (current() && told != null) desk.actions.like(id, vote, if (vote == to) "none" else to, short = true)
+    }
+    val pending = desk.actions.pending("like $id")
+    val count = value?.optString("likes").orEmpty().takeIf { told == vote }.orEmpty()
+    Side(Glyph.LIKE, if (pending) "Saving…" else count.ifEmpty { "Like" }, "Like", vote == "like", told != null && !pending) { turn("like") }
     Side(Glyph.DISLIKE, "Dislike", "Dislike", vote == "dislike", told != null && !pending) { turn("dislike") }
-    Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { desk.sheet = Sheets.Talk }
-    Side(Glyph.SAVE, "Save", "Save") { desk.actions.save(player.id, player.title, short = true) }
-    Side(Glyph.SHARE, "Share", "Share") { if (desk.following) desk.share(player.id, player.title) }
+    Side(Glyph.COMMENT, value?.optString("commentCount").orEmpty().ifEmpty { "Comments" }, "Comments") { if (current()) desk.sheet = Sheets.Talk }
+    Side(Glyph.SAVE, "Save", "Save") { if (current()) desk.actions.save(id, player.name, short = true) }
+    Side(Glyph.SHARE, "Share", "Share") { if (current()) desk.sheet = Sheets.Share(id, player.name, short = true) }
     if (!desk.live.guest) Side(Glyph.REMIX, "Remix", "Remix") { desk.sheet = Sheets.Remix }
     if (player.sound.isNotEmpty()) Box(Modifier.size(48.dp).clip(Corner).clickable(role = Role.Button) { desk.sound() }.semantics { contentDescription = "Sound" }, Alignment.Center) {
         Box(Modifier.size(38.dp).clip(Corner).background(Night.ink), Alignment.Center) {
@@ -233,6 +239,7 @@ internal fun ColumnScope.ShortMenu(desk: Desk) {
     val captions = player.captions
     val on = player.choices.track.isNotEmpty()
     Line(null, "Captions", if (captions.isEmpty()) "This Short has none" else "", on && captions.isNotEmpty(), enabled = captions.isNotEmpty()) { player.captions(if (on) "" else captions.first().id) }
+    QualityOption(desk)
     Line(null, "Full screen", "Hides the buttons and the title", player.bare) { player.bare = !player.bare }
     Line(Glyph.SPEED, "Playback speed", value = speedName(player.now.rate), chevron = true) { desk.sheet = Sheets.Speed }
     if (player.sound.isNotEmpty()) Line(Glyph.MUSIC, "Sound", chevron = true) { desk.sound() }
@@ -283,7 +290,7 @@ internal fun ShortsLimit(desk: Desk, low: Dp) = Column(Modifier.fillMaxSize().ba
     Label("You set this limit in Time management.", Modifier.padding(top = 8.dp, bottom = 16.dp), 15, Night.muted)
     @OptIn(ExperimentalLayoutApi::class)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Action("Leave Shorts", tone = Tone.GOLD) { desk.show(Tab.HOME) }
+        Action("Leave Shorts", tone = Tone.GOLD) { desk.back() }
         Action("Ignore today", tone = Tone.NIGHT) { desk.player.ignoreLimit() }
     }
 }

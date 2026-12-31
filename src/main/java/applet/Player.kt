@@ -682,7 +682,7 @@ class Player(private val desk: Desk) {
     private fun bring(path: String, video: Video?, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
         val next = idIn(path).ifEmpty { return }
-        if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
+        if (desk.tab == Tab.SHORTS) desk.show(desk.returnTab)
         // A time that was chosen for an earlier opening does not count for this one.
         if (chosen) resume = null
         begin(next, path, video)

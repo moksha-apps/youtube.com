@@ -181,10 +181,14 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
 }
 
 @Composable
-fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Column(modifier.clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
-    Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
-    Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
-    if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
+fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) {
+    val from = LocalFrom.current
+    val share = { desk.sheet = cardShare(short.id, short.title, short.image, true, from) }
+    Column(modifier.clip(Corner).pressing("Play Short", share) { desk.follow("/shorts/${short.id}") }) {
+        Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
+        Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
+        if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
+    }
 }
 
 private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty()) player.open("/watch?v=${list.first}&list=${list.id}") else follow("/playlist?list=${list.id}", list.title)

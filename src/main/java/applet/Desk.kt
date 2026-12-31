@@ -374,6 +374,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     var tab by mutableStateOf(Tab.HOME)
         private set
+    /** A Short opened from a card belongs to that tab's current stack. The Shorts tab itself returns Home. */
+    var shortsOrigin by mutableStateOf<Tab?>(null)
+        private set
+    internal val returnTab get() = if (tab == Tab.SHORTS) shortsOrigin ?: Tab.HOME else Tab.HOME
     private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
     private val roots = mapOf(Tab.HOME to Place.Page("/").also { it.shapes = app.shapes }, Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
     val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
@@ -391,7 +395,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
         if (tab == Tab.HOME) return null
-        return stacks.getValue(Tab.HOME).let { Spot(it.lastOrNull() ?: roots.getValue(Tab.HOME), Tab.HOME, it.size) }
+        val target = returnTab
+        return stacks.getValue(target).let { Spot(it.lastOrNull() ?: roots.getValue(target), target, it.size) }
     }
     /** Whether the page on screen wears the dark bar of Incognito. */
     val dark get() = live.person.privateViewing && tab != Tab.SHORTS && root(place)
@@ -427,7 +432,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         if (next == Tab.SHORTS) return watchShorts()
         val before = tab
         tab = next
-        if (before == Tab.SHORTS) player.leaveShorts()
+        if (before == Tab.SHORTS) {
+            player.leaveShorts()
+            shortsOrigin = null
+        }
     }
     /** Back to Home from an unavailable video should not reopen an old search or lose a draft. */
     internal fun returnHome() {
@@ -441,7 +449,11 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     private fun watchShorts(first: String? = null) {
-        val go = { tab = Tab.SHORTS; player.shorts(first) }
+        val go = {
+            if (tab != Tab.SHORTS) shortsOrigin = tab.takeIf { first != null }
+            tab = Tab.SHORTS
+            player.shorts(first)
+        }
         // Once the day's Shorts are used up nothing plays, so there is nothing to ask.
         if (prefs.shortsFull()) go() else player.consent(go = go)
     }
@@ -450,7 +462,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         private set
 
     fun open(place: Place) {
-        if (tab == Tab.SHORTS) show(Tab.HOME)
+        if (tab == Tab.SHORTS) show(returnTab)
         if (player.stage == Stage.WATCH) player.fold()
         val stack = stacks.getValue(tab)
         stack.add(place)
@@ -463,7 +475,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         (place as? Place.Make)?.let { if (unmake(it)) return true }
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
-        if (tab != Tab.HOME) { show(Tab.HOME); return true }
+        if (tab != Tab.HOME) { show(returnTab); return true }
         return false
     }
 
@@ -672,7 +684,6 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 /** Opens a page of the settings and keeps what plays in the small bar. */
 internal fun Desk.settings(part: Part = Part.MAIN) {
     sheet = null
-    if (player.stage == Stage.SHORTS) { player.leaveShorts(); show(Tab.HOME) } else player.fold()
     open(Place.Settings(part))
 }
 
@@ -719,7 +730,9 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object ShortDetails : Sheets
     data object Remix : Sheets
     data object ShortMenu : Sheets
-    data class Share(val videoId: String, val title: String, val seconds: Long, val duration: Long) : Sheets
+    /** A suggestion belongs to the video it appeared under. A browse card needs no player at all. */
+    data class Share(val videoId: String, val title: String, val seconds: Long = 0, val duration: Long = 0,
+                     val short: Boolean = false, val image: String = "", val boundTo: String? = videoId) : Sheets
     data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets
