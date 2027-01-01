@@ -348,7 +348,10 @@ class Actions(private val desk: Desk) {
                 }
                 Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
             }
-            if (result == Outcome.DONE || result == Outcome.UNSURE) desk.changed(*change.lists.toTypedArray())
+            if (result == Outcome.DONE || result == Outcome.UNSURE) {
+                if (change.effect == "playlist" || change.effect == "kept") directory.invalidate()
+                desk.changed(*change.lists.toTypedArray())
+            }
         }
     }
 

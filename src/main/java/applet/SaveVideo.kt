@@ -34,23 +34,26 @@ private fun entryChange(video: String, videoPath: String, list: String, entry: S
 }
 
 internal data class DestinationList(val id: String, val title: String, val count: String = "")
+internal data class PlaylistNames(val items: List<DestinationList>, val more: Boolean)
 private data class Selection(val change: Change, val from: From)
 
 /** Reopening the sheet may reuse names under the same proof. Membership always comes from a fresh read. */
 internal class PlaylistDirectory {
     private var proof: Held? = null
     private var readAt = 0L
-    private var names = emptyList<DestinationList>()
+    private var names: PlaylistNames? = null
 
     fun recent(main: Held?) = names.takeIf {
         main != null && main === proof && SystemClock.elapsedRealtime() - readAt in 0..30_000
     }
 
-    fun update(main: Held?, items: List<DestinationList>) {
+    fun update(main: Held?, value: PlaylistNames) {
         proof = main
         readAt = SystemClock.elapsedRealtime()
-        names = items
+        names = value
     }
+
+    fun invalidate() { proof = null; names = null }
 }
 
 /** The sheet shows one pending edit at a time. Nothing changes on YouTube until Done. */
@@ -60,20 +63,20 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
     val playing = if (desk.onVideo(sheet)) desk.live.playing.now else null
     val visit = desk.live.visits
     val owner = desk.me
-    val active = desk.inSight && desk.sheet === sheet && desk.proven && !desk.live.guest && owner.isNotEmpty() &&
+    val visible = desk.inSight && desk.proven && !desk.live.guest && owner.isNotEmpty() &&
         (!desk.onVideo(sheet) || desk.provenHere && !desk.player.away) &&
         (!sheet.fromPlayer || desk.player.id == sheet.id) &&
         (sheet.source?.context != PLAYER || sheet.source.path == "related:${desk.player.id}")
-    fun current() = active && desk.sheet === sheet && desk.inSight && desk.proven && desk.me == owner &&
+    fun current() = visible && desk.sheet === sheet && desk.inSight && desk.proven && desk.me == owner &&
         desk.live.visits == visit && desk.live.main.now === main && (!desk.onVideo(sheet) || desk.live.playing.now === playing) &&
         (!sheet.fromPlayer || desk.player.id == sheet.id) &&
         (sheet.source?.context != PLAYER || sheet.source.path == "related:${desk.player.id}")
 
-    if (!active) return
+    // Keep the last rows during the slide out. Losing proof still removes them immediately.
+    if (!visible) return
     SheetTitle("Save to", sheet.title)
     key(sheet, main, playing, visit) {
         var lists by remember { mutableStateOf(desk.actions.directory.recent(main)) }
-        var partial by remember { mutableStateOf(false) }
         var failed by remember { mutableStateOf(false) }
         var refresh by remember { mutableIntStateOf(0) }
         val checked = remember { mutableStateMapOf<String, JSONObject>() }
@@ -82,6 +85,7 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
         val busy = desk.actions.busy
         val attempts = remember(busy, desk.actions.receiptRevision) { desk.prefs.unsettled() }
         LaunchedEffect(refresh) {
+            if (!current() || refresh == 0 && lists != null) return@LaunchedEffect
             failed = false
             val result = withTimeoutOrNull(8_000) { desk.feeds.tell("savedLists", args("owner" to owner)) }
             if (!current()) return@LaunchedEffect
@@ -94,14 +98,11 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
                 val id = item.optString("id")
                 if (!customList.matches(id)) null else DestinationList(id, item.optString("title"), item.optString("count"))
             }.distinctBy { it.id }
-            desk.actions.directory.update(main, fresh)
-            // Keep a touched row in place. A newer catalog applies the next time this picker opens.
-            if (lists == null || checked.keys.none { it != "WL" } && (inspecting.isEmpty() || inspecting == "WL")) lists = fresh
-            partial = result.optBoolean("more")
+            lists = PlaylistNames(fresh, result.optBoolean("more")).also { desk.actions.directory.update(main, it) }
         }
         LaunchedEffect(inspecting) {
             val list = inspecting
-            if (list.isEmpty()) return@LaunchedEffect
+            if (list.isEmpty() || !current()) return@LaunchedEffect
             val result = withTimeoutOrNull(8_000) {
                 desk.feeds.tell("membership", args("owner" to owner, "id" to sheet.id, "list" to list))
             }
@@ -110,7 +111,7 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
                 inspecting = ""
             }
         }
-        val options = listOf(DestinationList("WL", "Watch later")) + lists.orEmpty()
+        val options = remember(lists) { listOf(DestinationList("WL", "Watch later")) + lists?.items.orEmpty() }
         for (option in options) key(option.id) {
             val id = option.id
             val checkedList = checked[id]
@@ -132,7 +133,7 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
                     Line(Glyph.CLOCK, option.title, "Check an earlier change on YouTube", enabled = !busy) {
                         desk.sheet = Sheets.There(edit.copy(path = "/playlist?list=$id", name = option.title))
                     }
-                inspecting == id -> Line(Glyph.CLOCK, option.title, "Checking playlist…", enabled = false) { }
+                inspecting == id -> Tick(option.title, null, "Checking playlist…") { }
                 checkedList == null -> Line(Glyph.LIST, option.title, details, value = "Check", enabled = !busy && inspecting.isEmpty() && pick == null) {
                     if (current() && inspecting.isEmpty()) inspecting = id
                 }
@@ -177,7 +178,7 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
         Line(Glyph.ADD, "New playlist", "Choose Save, then New playlist on YouTube", enabled = !busy && pick == null) {
             if (current()) desk.actions.saveOnSite(sheet)
         }
-        if (partial || failed) Line(Glyph.WEB, "More playlists on YouTube", enabled = !busy && pick == null) {
+        if (lists?.more == true || failed) Line(Glyph.WEB, "More playlists on YouTube", enabled = !busy && pick == null) {
             if (current()) desk.actions.saveOnSite(sheet)
         }
         val label = if (!busy) "Done" else if (pick?.change?.to == "false") "Removing…" else "Saving…"
