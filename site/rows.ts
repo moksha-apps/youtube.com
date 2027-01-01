@@ -68,7 +68,7 @@ function menuOwner(path: string, id: string) {
 
 /** Some mobile menus only expose the edit on the card. Bind the sheet to it through a unique sibling action.
  * A visible label, a recent click, or matching option order cannot identify a menu on their own. */
-function linkedAction(owner: NonNullable<ReturnType<typeof menuOwner>>, action: Json, name: string) {
+function linkedAction(owner: NonNullable<ReturnType<typeof menuOwner>>, action: Json, name: string, ownToken?: string) {
   const { menu, row, rows } = owner;
   const options = all(menu, 'listItemViewModel');
   const named = options.filter(option => feedbackName(text(option.title)) === name);
@@ -87,7 +87,7 @@ function linkedAction(owner: NonNullable<ReturnType<typeof menuOwner>>, action: 
   for (const sibling of buttons) {
     const data = source(sibling.closest('yt-list-item-view-model'));
     for (const token of all(data, 'feedbackToken')) {
-      if (typeof token !== 'string' || !token || !values.includes(token)) return null;
+      if (typeof token !== 'string' || !token || token === ownToken || !values.includes(token)) return null;
       if (values.filter(value => value === token).length === 1 &&
           !rows.some(other => other !== row && all(recommendationMenu(source(other)), 'feedbackToken').includes(token))) linked = true;
     }
@@ -95,17 +95,23 @@ function linkedAction(owner: NonNullable<ReturnType<typeof menuOwner>>, action: 
   return linked ? button : null;
 }
 
-/** Watch later is the only detached option with a known fixed list and direction. */
-export function watchLaterAction(path: string, id: string) {
+/** A flat mobile menu needs both a verified action on the row and a separate link to the popup. */
+export function cardOption(path: string, id: string, name: string, matches: (item: Json) => boolean) {
+  if (path.startsWith('watch:') || !document.querySelector('bottom-sheet-container button[role=menuitem]')) return null;
   const owner = menuOwner(path, id);
   if (!owner) return null;
-  const edits = all(owner.menu, 'listItemViewModel').filter(item => {
+  const options = all(owner.menu, 'listItemViewModel').filter(matches);
+  return options.length === 1 ? linkedAction(owner, options[0], name) : null;
+}
+
+/** Watch later is the only detached playlist edit with a known fixed list and direction. */
+export function watchLaterAction(path: string, id: string) {
+  return cardOption(path, id, 'save to watch later', item => {
     const endpoints = all(item, 'playlistEditEndpoint');
     const endpoint = endpoints.length === 1 && endpoints[0];
     const edit = endpoint?.actions?.length === 1 && endpoint.actions[0];
     return endpoint?.playlistId === 'WL' && edit?.action === 'ACTION_ADD_VIDEO' && edit.addedVideoId === id;
   });
-  return edits.length === 1 ? linkedAction(owner, edits[0], 'save to watch later') : null;
 }
 
 /** The open menu can cover the row and mark it aria-hidden. Only its own visible action can receive the press. */
@@ -115,8 +121,8 @@ export function recommendation(path: string, id: string, effect: string, channel
   const { row, data, rows, menu } = owner;
   if (effect === 'block' && !byChannel(data, channel)) return null;
   const options = [...all(menu, 'menuServiceItemRenderer'), ...all(menu, 'listItemViewModel')]
-    .map(feedbackChoice).filter(choice => choice?.effect === effect);
-  const action = options.length === 1 && options[0];
+    .filter(item => feedbackChoice(item)?.effect === effect);
+  const action = options.length === 1 && feedbackChoice(options[0]);
   if (!action || all(menu, 'feedbackToken').filter(value => value === action.token).length !== 1) return null;
   // A token present under another card cannot prove which recommendation the site will change.
   if (rows.some(other => other !== row && all(recommendationMenu(source(other)), 'feedbackToken').includes(action.token))) return null;
@@ -126,6 +132,10 @@ export function recommendation(path: string, id: string, effect: string, channel
     const offered = feedbackChoice(source(choice));
     return offered?.effect === effect && offered.token === action.token;
   });
+  if (!visible.length && effect !== 'forget') {
+    const button = linkedAction(owner, options[0], action.name, action.token);
+    return button ? { button, token: action.token } : null;
+  }
   if (visible.length !== 1) return null;
   const choice = visible[0]!;
   const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);

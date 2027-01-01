@@ -140,7 +140,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
 | 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
 | 2.5 Watch later | Reopen the card after saving and check for a confirmed result or a read-only review route. |
-| 2.6 Feedback | Confirm Not interested on a single Home or related card. Check the matching action and server response. No local Undo. |
+| 2.6 Feedback | Check Not interested on a Home or related card. If the option lacks its own data, the open menu must identify the card through a different action. Check the matching server response. No local Undo. |
 | 2.7 Hide channel | Match the author’s channel ID and require separate confirmation. Check refusal and duplicate rows. |
 | 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
 | 3.1 Channel | Select a creator, page through matching uploads and reset. |

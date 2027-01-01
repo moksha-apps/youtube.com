@@ -1,23 +1,28 @@
 import { drawnControl, oneControl } from './player.ts';
-import { all, source } from './values.ts';
+import { cardOption } from './rows.ts';
+import { all, source, type Json } from './values.ts';
+
+function opensPicker(data: Json, video: string) {
+  const reads = all(data, 'addToPlaylistEndpoint');
+  if (reads.length !== 1 || reads[0]?.videoId !== video || reads[0].playlistId || reads[0].videoIds ||
+      all(data, 'playlistEditEndpoint').length || all(data, 'addToPlaylistCommand').length) return false;
+  const routes = all(data, 'apiUrl');
+  return routes.length === 1 && routes[0] === '/youtubei/v1/playlist/get_add_to_playlist';
+}
 
 /** A Save button can immediately edit the last playlist. Only a read of the chooser is safe here. */
-export function playlistChooser(video: string, scope: ParentNode): HTMLElement | null {
+export function playlistChooser(video: string, scope: ParentNode, path: string): HTMLElement | null {
   const controls = scope.querySelectorAll<HTMLElement>(
     'ytm-menu-navigation-item-renderer, ytm-menu-service-item-renderer, yt-list-item-view-model, ytm-button-renderer, button-view-model');
   const matches: HTMLElement[] = [];
   for (const node of controls) {
-    if (!drawnControl(node)) continue;
-    const data = source(node);
-    const reads = all(data, 'addToPlaylistEndpoint');
-    if (reads.length !== 1 || reads[0]?.videoId !== video || reads[0].playlistId || reads[0].videoIds ||
-        all(data, 'playlistEditEndpoint').length || all(data, 'addToPlaylistCommand').length) continue;
-    const routes = all(data, 'apiUrl');
-    if (routes.length !== 1 || routes[0] !== '/youtubei/v1/playlist/get_add_to_playlist') continue;
+    if (!drawnControl(node) || !opensPicker(source(node), video)) continue;
     const button = oneControl([...node.querySelectorAll<HTMLElement>('button, [role=menuitem]'),
       ...(node.matches('[role=menuitem]') ? [node] : [])]);
     if (button && !button.closest(':disabled, [aria-disabled=true]')) matches.push(button);
   }
+  if (!matches.length && scope === document && path)
+    return cardOption(path, video, 'save to playlist', item => opensPicker(item, video));
   return oneControl(matches);
 }
 

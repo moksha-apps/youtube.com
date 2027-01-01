@@ -132,7 +132,7 @@ function playlistButton(call: Call) {
     const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
     if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
   }
-  if (!removing && list === 'WL' && !buttons.length && call.page && !call.page.startsWith('watch:'))
+  if (!removing && list === 'WL' && !buttons.length && call.page)
     return watchLaterAction(call.page, call.id);
   return oneControl(buttons);
 }
@@ -335,7 +335,7 @@ export const commandControls = {
         call.now !== 'false' || call.to !== 'true' || call.entry) return { opened: false };
     const scope = playlistSource(call);
     if (!scope || playlistButton(call)) return { opened: false };
-    const chooser = playlistChooser(call.id, scope);
+    const chooser = playlistChooser(call.id, scope, call.page);
     chooser?.click();
     return { opened: !!chooser };
   }),
