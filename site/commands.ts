@@ -4,7 +4,7 @@ import { editableList, headNow, membershipNow, playlistChanged, savedLists, vide
 import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
-import { posting, preparePost } from './post.ts';
+import { posting, postStatus, preparePost } from './post.ts';
 import { playlistChooser, playlistOptions } from './playlistPicker.ts';
 import { feedbackEffect } from './feedback.ts';
 import { openVideoMenu, recommendation, rowIsCurrent } from './rows.ts';
@@ -298,6 +298,7 @@ async function told(effect: string, id: string): Promise<string> {
 const looks = new Map<string, string>();
 
 export const commandControls = {
+  postStatus,
   preparePost,
   /** A channel card sometimes omits its current subscription. Check its canonical header without moving the page. */
   checkSubscription: async ({ owner, id }: { owner: string; id: string }) => {

@@ -9,7 +9,16 @@ import { all, endsOf, even, find, markOf, source, text, trim, type Json } from '
 const wait = (ms: number) => new Promise(done => setTimeout(done, ms));
 
 /** The comments of the open video in the website's own order, to find one of them on its page. */
-let threads: { video: string; rows: Row[]; children?: Set<string>; form?: string } = { video: '', rows: [] };
+let threads: { video: string; rows: Row[]; children?: Map<string, string>; form?: string } = { video: '', rows: [] };
+
+/** A reply has its own posting form, but new replies are displayed in the original thread. */
+function rememberReply(id: string, parent: string) {
+  const children = threads.children ??= new Map<string, string>();
+  if (!id || id === parent || children.size >= 2000 && !children.has(id)) return;
+  const before = children.get(id);
+  // Two parents claiming the same child leave no unambiguous destination.
+  children.set(id, before === undefined || before === parent ? parent : '');
+}
 
 /** The video an answer is about. The website asks for the next one while its address still names the last. */
 const about = (data: Json): string | undefined => data.currentVideoEndpoint?.watchEndpoint?.videoId;
@@ -178,8 +187,7 @@ function added(id: string, action: Json, mark: string, sentAt: number) {
     const key = `replies:${id}:${parent}`;
     if (threads.video === id && read.includes(key)) {
       if (threads.rows.some(row => row.key === parent)) {
-        const ids = threads.children ??= new Set<string>();
-        for (const row of page.rows) if (row.kind === 'comment' && ids.size < 2000) ids.add(row.key);
+        for (const row of page.rows) if (row.kind === 'comment') rememberReply(row.key, parent);
       }
       accept(key, page.rows, page.more, holds(key) && !first, endsOf(items));
     }
@@ -216,7 +224,13 @@ function added(id: string, action: Json, mark: string, sentAt: number) {
 }
 
 export function voteTarget(video: string, id: string) {
-  return commentsFor(video, id) || (threads.video === video && current() === video && threads.children?.has(id));
+  return commentsFor(video, id) || (threads.video === video && current() === video && !!threads.children?.get(id));
+}
+
+export function replyTarget(video: string, id: string, thread: string) {
+  if (!thread || !id || !commentsFor(video, thread)) return false;
+  if (id === thread) return !threads.children?.has(id);
+  return threads.children?.get(id) === thread && !threads.rows.some(row => row.key === id);
 }
 
 export function commentsFor(video: string, parent: string, form?: string | null) {
@@ -231,19 +245,20 @@ export function posted(target: string, answer: Answer) {
   const created = find(answer.body.actions, parent ? 'createCommentReplyAction' : 'createCommentAction');
   const row = comment(find(created, 'commentRenderer'));
   if (!row || !row.data.by || !row.data.body?.text) return;
-  const key = parent ? `replies:${video}:${parent}` : `comments:${video}`;
+  const root = threads.children?.get(parent) ?? parent;
+  const key = parent ? `replies:${video}:${root}` : `comments:${video}`;
   if (!parent) {
     if (appendCreated(key, row)) threads.rows.push(row);
     return;
   }
-  const original = threads.rows.find(item => item.key === parent);
-  if (!original || row.key === parent) return;
+  const original = threads.rows.find(item => item.key === root);
+  if (!original || !replyTarget(video, parent, root) || row.key === parent || row.key === root) return;
   // Reply can be pressed before the thread has ever been opened, including its first reply.
   // Start that exact list with the returned row. A later page will deduplicate the same ID.
   rememberThread(key);
   if (!holds(key)) accept(key, [row], Number(original.data.replies) > 0, false);
   else appendCreated(key, row);
-  (threads.children ??= new Set()).add(row.key);
+  rememberReply(row.key, root);
 }
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
@@ -391,7 +406,7 @@ export const watchControls = {
     if (!isPlayer() || id !== current() || !ownerId() || !partOf(id)) return {};
     const header = only([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer, comments-header-view-model')]);
     if (!header) return {};
-    const row = parent && commentsFor(id, parent) ? only([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')]
+    const row = parent && voteTarget(id, parent) ? only([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')]
       .filter(item => source(item)?.commentId === parent)) : null;
     return commentTools(header, row ?? undefined);
   },

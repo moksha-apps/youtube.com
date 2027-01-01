@@ -431,12 +431,13 @@ class Actions(private val desk: Desk) {
         desk.scope.launch {
             try {
                 if (!current() || !words.store() || !current()) return@launch
-                val arguments = args("owner" to owner, "id" to change.id, "video" to draft.video, "parent" to draft.parent, "text" to text)
+                val arguments = args("owner" to owner, "id" to change.id, "video" to draft.video, "parent" to draft.parent,
+                    "thread" to draft.thread, "text" to text)
                 val outcome = submit(change, PLAYER, "postComment", arguments, ::current)
                 if (desk.app.desk !== desk) return@launch
                 if (outcome == Outcome.DONE) {
                     val removed = words.text == text && words.discard()
-                    if (draft.parent.isNotEmpty()) replied[change.id] = true
+                    if (draft.parent.isNotEmpty()) replied["${draft.video}/${draft.thread}"] = true
                     if (removed) finishPost(change)
                     if (desk.showing === sheet) {
                         if (!removed) report(Outcome.DONE)
@@ -445,7 +446,7 @@ class Actions(private val desk: Desk) {
                             if (draft.parent.isNotEmpty() && desk.provenHere && desk.player.id == draft.video &&
                                 (desk.sheet == Sheets.Talk || desk.player.panel == Panel.COMMENTS)) {
                                 val thread = desk.around.list("comments:${draft.video}").rows
-                                    .singleOrNull { it is Comment && it.key == draft.parent } as? Comment
+                                    .singleOrNull { it is Comment && it.key == draft.thread } as? Comment
                                 if (thread != null) desk.player.thread = thread
                             }
                         }

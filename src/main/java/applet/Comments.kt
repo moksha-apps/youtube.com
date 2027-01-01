@@ -152,7 +152,10 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
     PanelHead("Replies", { desk.player.thread = null }) { desk.player.thread = null; close() }
     LazyColumn(Modifier.weight(1f).fillMaxWidth(), contentPadding = PaddingValues(vertical = 4.dp)) {
         item("thread") { CommentRow(desk, thread, video = video, whole = true); Divider(Modifier.padding(top = 4.dp)) }
-        items(list.rows, { it.key }) { if (it is Comment) CommentRow(desk, it, child = true, video = video) }
+        items(list.rows, { it.key }) { item ->
+            if (item is Comment) CommentRow(desk, item, child = true, video = video, thread = thread.key,
+                current = { desk.player.id == video && desk.player.thread?.key == thread.key && item in list.rows })
+        }
         if (!list.known && list.problem.isEmpty()) item("bones") { CommentBones() }
         else if (list.problem.isNotEmpty()) item("problem") { Problem(desk, null, list.problem, false, { if (desk.player.id == video) desk.app.website(desk.player.path, "Replies") }) { load() } }
         else if (list.rows.isEmpty() && !list.more) item("empty") { Label("No replies yet.", Modifier.padding(horizontal = 56.dp, vertical = 16.dp), color = muted) }
@@ -160,6 +163,13 @@ private fun ColumnScope.Replies(desk: Desk, thread: Comment, close: () -> Unit) 
         else if (list.full) item("full") { Full(list) { desk.app.website(desk.player.path, "Replies") } }
     }
     WriteBar(desk, video, thread)
+}
+
+private val handlePath = Regex("/@[\\p{L}\\p{M}\\p{N}_.-]{1,64}")
+
+private fun Comment.replyDraft(video: String, thread: String = key): Sheets.Draft {
+    val handle = by.path.takeIf(handlePath::matches)?.removePrefix("/").orEmpty()
+    return Sheets.Draft(video, key, by.name, thread, handle)
 }
 
 /** Open the draft belonging to this video or reply thread. */
@@ -173,14 +183,15 @@ private fun WriteBar(desk: Desk, video: String, to: Comment?) {
         Row(Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter, top = 9.dp, bottom = 9.dp + if (desk.player.stage == Stage.SHORTS) 0.dp else px(LocalFrame.current.bottom)), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Face(desk.face, size = 30.dp)
             Box(Modifier.weight(1f).heightIn(min = 44.dp).clip(Corner).background(paper).border(1.dp, colors.edge, Corner).clickable(role = Role.Button) {
-                when { guest -> desk.app.add(); to == null -> desk.sheet = Sheets.Draft(video); else -> desk.sheet = Sheets.Draft(video, to.key, to.by.name) }
+                if (desk.player.id != video || to != null && desk.player.thread?.key != to.key) return@clickable
+                when { guest -> desk.app.add(); to == null -> desk.sheet = Sheets.Draft(video); else -> desk.sheet = to.replyDraft(video) }
             }.padding(horizontal = 12.dp, vertical = 8.dp), Alignment.CenterStart) { Label(if (guest) "Sign in to comment" else if (unsaved) "Your draft isn't saved. Open it" else if (to == null) "Add a comment" else "Add a reply", color = if (unsaved) colors.error else muted, lines = 1) }
         }
     }
 }
 
 @Composable
-internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", whole: Boolean = child, current: () -> Boolean = { true }, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 56.dp else Gutter, end = 4.dp, top = 8.dp)) {
+internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", whole: Boolean = child, thread: String = it.key, current: () -> Boolean = { true }, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 56.dp else Gutter, end = 4.dp, top = 8.dp)) {
     val comment = it
     val reachable = comment.key.isNotEmpty() && commentPath(video, comment.key) != null
     Avatar(it.by.avatar, it.by.name, if (child) 26.dp else 34.dp, Modifier.padding(top = 3.dp).clip(if (it.owner) Corner else CircleShape).clickable(role = Role.Button) { if (current()) desk.follow(it.by.path, it.by.name) }, people = !it.owner, label = "Open ${it.by.name}")
@@ -216,7 +227,7 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
                 color = if (vote == "dislike") onSurfaceAccent else muted, size = 17.dp, room = 44.dp, enabled = active) { choose("dislike") }
             if (reachable && !desk.live.person.privateViewing) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button) {
                 if (!current()) return@clickable
-                if (desk.live.guest) desk.app.add() else if (video == desk.player.id) desk.sheet = Sheets.Draft(video, comment.key, comment.by.name)
+                if (desk.live.guest) desk.app.add() else if (video == desk.player.id) desk.sheet = comment.replyDraft(video, thread)
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }
             if (it.hearted) Icon(Glyph.HEART, Modifier.padding(start = 8.dp).semantics { contentDescription = "The channel liked this" }, colors.error, 16.dp, colors.error)
         }
@@ -287,19 +298,29 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             Action("Discard draft", tone = Tone.DANGER) { if (discard) { if (same()) { discard = false; scope.launch { it.discard() } } } else discard = true }
         }
     }
-    val text = it.text
+    // A suggested handle alone must not create a draft or enable posting.
+    var suggest by remember(draft) { mutableStateOf(it.text.isEmpty() && draft.handle.isNotEmpty()) }
+    val text = if (suggest && it.text.isEmpty()) draft.handle + " " else it.text
+    val hasBody = it.text.isNotBlank() && it.text.trim() != draft.handle
     val failed = it.failed
     val reply = draft.parent.isNotEmpty()
     val change = remember(draft) { desk.actions.comment(draft) }
     val pending = desk.actions.pending(change.key)
     val header = remember(draft) { desk.around.info("comments:${draft.video}") }.value
-    var setup by remember(draft, primary, playing) { mutableStateOf(false) }
-    LaunchedEffect(draft, primary, playing) {
+    var setup by remember(draft, primary, playing) { mutableStateOf<Boolean?>(null) }
+    var checkForm by remember(draft) { mutableIntStateOf(0) }
+    var reading by remember(draft, primary, playing) { mutableStateOf(false) }
+    LaunchedEffect(draft, primary, playing, checkForm) {
         if (!same()) return@LaunchedEffect
-        val status = withTimeoutOrNull(3_000) { desk.around.tell("commentTools", args("id" to draft.video, "parent" to draft.parent)) }
-        if (same()) setup = status?.optBoolean("needsChannel") == true
+        reading = true
+        val status = withTimeoutOrNull(3_000) { desk.around.tell("postStatus", args("owner" to desk.me, "id" to change.id,
+            "video" to draft.video, "parent" to draft.parent, "thread" to draft.thread)) }
+        if (same()) {
+            setup = if (status?.optBoolean("ready") == true) false else status?.opt("channel") as? Boolean
+            reading = false
+        }
     }
-    val channelNeeded = setup || header?.optBoolean("needsChannel") == true
+    val channelNeeded = setup ?: (header?.optBoolean("needsChannel") == true)
     var outcome by remember(draft, primary, playing) { mutableStateOf(if (desk.actions.unsettled(change).isNotEmpty()) Outcome.UNSURE else null) }
     var checking by remember(draft) { mutableStateOf(false) }
     val uncertain = outcome == Outcome.UNSURE
@@ -325,7 +346,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     fun write(next: String) {
         if (!same() || confirmed || desk.actions.pending(change.key)) return
         long = next.length > DRAFT_MAX
-        if (!long) { it.write(next); discard = false }
+        if (!long) { suggest = false; it.write(next); discard = false }
     }
     fun mine() = same() && desk.app.foreground && !desk.live.website
     // The copy goes out only once the text is safe here, and only if everything still is as it was at the press.
@@ -336,12 +357,15 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
     } }
     Row(Modifier.padding(start = Gutter, end = Gutter, top = 6.dp, bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(desk.face, size = 28.dp)
-        Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp), 14, muted, lines = roomy(1))
+        Label(if (reply) "Replying to ${draft.author}" else if (desk.face.name.isEmpty()) "Commenting from your channel" else "Commenting as ${desk.face.name}", Modifier.padding(start = 10.dp).weight(1f), 14, muted, lines = roomy(1))
+        IconButton(Glyph.CLOSE, if (reply) "Close reply" else "Close comment", color = muted) {
+            if (same()) desk.dismiss()
+        }
     }
     Column(Modifier.padding(horizontal = Gutter)) {
         Label(if (reply) "Reply" else "Comment", Modifier.padding(bottom = 6.dp), 13.5f, colors.title, FontWeight.Bold)
         key(primary, playing) { Field(text, ::write, if (reply) "Write a reply" else "Write a comment",
-            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && !pending && !confirmed && desk.provenHere, lines = 9, high = 88.dp) }
+            Modifier.fillMaxWidth().heightIn(max = 216.dp).wished(draft.wish, !it.going), if (reply) "Reply draft" else "Comment draft", enabled = !it.going && !pending && !confirmed && desk.provenHere, lines = 9, high = 88.dp, startAtEnd = true) }
         val hint = when {
             failed -> "This phone couldn’t save the draft. Try saving it before closing the app."
             pending -> "Posting… Your draft stays here until YouTube confirms."
@@ -352,7 +376,7 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             website -> "The posting form isn’t available here. Copy your draft and finish on YouTube."
             outcome == Outcome.FAILED -> "Couldn’t post. Your draft is saved."
             it.unkept -> "Saving…"
-            text.isBlank() -> "You need a YouTube channel to post. You can save a draft without one."
+            !hasBody -> "You need a YouTube channel to post. You can save a draft without one."
             long -> "The last change didn’t fit. A draft holds up to 10,000 characters."
             else -> "Saved on this phone. Posting makes your words public."
         }
@@ -374,19 +398,23 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
         } else Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp), Alignment.CenterVertically) {
             if (failed) IconButton(Glyph.REFRESH, "Try to save the draft again", color = colors.error) { it.save() }
             IconButton(Glyph.CLOCK, "Add the moment you are watching", color = muted, enabled = !pending && !confirmed && !desk.player.now.live && !it.going) { write((text.trimEnd() + " " + clock(desk.player.now.time())).trimStart() + " ") }
-            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = !pending && (text.isNotEmpty() || failed || confirmed)) { discard = true }
+            IconButton(Glyph.DELETE, "Discard draft", color = muted, enabled = !pending && (it.text.isNotEmpty() || failed || confirmed)) { discard = true }
             Spacer(Modifier.weight(1f))
             if (!uncertain && !confirmed && !website) {
                 Action(if (pending) "Posting…" else if (reply) "Reply" else "Post", tone = Tone.MAIN, icon = Glyph.SEND,
-                    enabled = text.isNotBlank() && !it.going && !desk.actions.busy) {
+                    enabled = hasBody && !it.going && !desk.actions.busy) {
                     if (mine()) desk.actions.post(draft, text) { result -> outcome = result }
                 }
             }
         }
         if (!discard && !pending) {
+            if (website && !uncertain && !confirmed) Action(if (reading) "Checking…" else "Check posting form again",
+                Modifier.fillMaxWidth(), Tone.PLAIN, enabled = !reading && !desk.actions.busy) {
+                if (mine()) { outcome = null; checkForm++ }
+            }
             if (uncertain || confirmed) Action("Check on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
                 if (mine()) desk.actions.visit(change)
-            } else if (website && text.isBlank()) Action("Open on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
+            } else if (website && !hasBody) Action("Open on YouTube", Modifier.fillMaxWidth(), Tone.MAIN) {
                 if (mine()) desk.actions.visit(change)
             } else if (website) Action("Copy and open YouTube", Modifier.fillMaxWidth(), Tone.MAIN,
                 icon = Glyph.COPY, enabled = text.isNotBlank() && !it.going && !desk.actions.busy, action = ::copyAndOpen)

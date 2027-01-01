@@ -171,7 +171,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 7.4 Premiere | Check schedule refresh and calendar handoff. No YouTube reminder. |
 | 8.1 Read | Compare supplied sorts, empty, closed and paged threads. |
 | 8.2 Comment | Recover draft after Back. Confirm the new comment ID before clearing text. |
-| 8.3 Reply | Require the exact parent, request and new reply ID. Reject late replies. |
+| 8.3 Reply | Require the selected comment and its original thread, request and new reply ID. Check reply to a reply, stale thread, changed account and an empty handle suggestion. Reject late replies. |
 | 8.4 Comment menu | Check copy, channel and eligible links. Check a rating on an identified row. Reports go to YouTube. |
 | 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
 | 9.1 Watch | Swipe both ways, pause and hold. Check rating and undo on the active Short. |
@@ -359,7 +359,7 @@ See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/a
 | No comments `Cempty` | Partial | Explain empty discussions. Check whether the first comment has a matching form. |
 | Comments off `Coff` | ✅ Done | Distinguish comments turned off from an empty thread. |
 | Write a comment `Cwrite` | Partial | Save, post or discard a draft. Offer copy when setup or the form requires it. |
-| Reply `Creply` | Partial | Keep a draft per parent. Check parent and form before sending. |
+| Reply `Creply` | Partial | Keep a draft per target. Check the close button, suggested handle, restored text and posting form before sending. Verify a confirmed child reply appears in the original thread. |
 | Comment posted `Cposted` | Partial | Confirm a new comment ID and show a returned row. Live verification due. |
 | Comment failed `Cfail` | Partial | Keep drafts on failure. Check again reads without resending. |
 | Comment menu `Cmenu` | Handoff | Copy or visit a channel here. Open the site for translation and reports. |

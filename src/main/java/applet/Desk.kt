@@ -779,7 +779,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class PersonMenu(val person: Person) : Sheets
     data object Sleep : Sheets
     data class CommentOptions(val video: String, val comment: Comment) : Sheets
-    data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets { val wish = Wish() }
+    data class Draft(val video: String, val parent: String = "", val author: String = "",
+        val thread: String = parent, val handle: String = "") : Sheets { val wish = Wish() }
     data object Talk : Sheets
     /** What the live chat shows. */
     data object Chat : Sheets
