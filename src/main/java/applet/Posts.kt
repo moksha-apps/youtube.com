@@ -51,9 +51,9 @@ fun PostCard(desk: Desk, post: Post) = Veil(!post.open && !desk.live.guest && !L
 @Composable
 private fun PostBody(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp).clip(Corner).background(card).border(1.dp, colors.edge, Corner).padding(bottom = 6.dp)) {
     val discussion = post.discussion(desk.live.person.privateViewing)
-    val open = { discussion?.let { desk.app.website(it.path, it.label) } ?: Unit }
+    val open = discussion?.let { { desk.open(Place.Page(it.path, "Post")) } }
     Row(Modifier.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.weight(1f).clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.weight(1f).clickable(enabled = post.by.path.isNotEmpty(), role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Avatar(post.by.avatar, post.by.name, 38.dp)
             Column(Modifier.padding(start = 11.dp)) {
                 Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
@@ -62,16 +62,16 @@ private fun PostBody(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().pa
         }
         IconButton(Glyph.MORE, "More about this post", color = muted, size = 20.dp) { desk.sheet = Sheets.PostMenu(post) }
     }
-    var all by remember { mutableStateOf(false) }
+    var all by remember(post.id) { mutableStateOf(false) }
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.animateContentSize(Motion.quick()).clickable { all = !all }.padding(horizontal = 14.dp, vertical = 4.dp), 15, if (all) Int.MAX_VALUE else 6)
     // A picture opens what the line under it opens. Without its own address the post has nothing more to show.
-    val seen = if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post") { desk.open(Place.Page(discussion.path, "Post")) }.semantics { contentDescription = "Picture in this post" }
+    val seen = if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post", onClick = open).semantics { contentDescription = "Picture in this post" }
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(top = 8.dp).aspectRatio(1f).then(seen), fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(top = 8.dp), contentPadding = PaddingValues(horizontal = 14.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp).clip(Corner).then(seen), Corner) } }
-    if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, if (discussion == null) null else open) }
+    if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, open) }
     post.video?.let { VideoRow(desk, it) }
     // The post opens here with its comments. Reactions wait on YouTube's own page.
-    FlowRow(Modifier.fillMaxWidth().then(if (discussion == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open the post") { desk.open(Place.Page(discussion.path, "Post")) }).padding(horizontal = 6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
+    FlowRow(Modifier.fillMaxWidth().then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "View comments", onClick = open)).padding(horizontal = 6.dp), itemVerticalAlignment = Alignment.CenterVertically) {
         Fact(Glyph.LIKE, post.likes, "likes", LocalProven.current && post.vote == "like")
         Fact(Glyph.DISLIKE, "", "", LocalProven.current && post.vote == "dislike")
         if (post.comments.isNotEmpty()) Fact(Glyph.COMMENT, post.comments, "comments")
@@ -82,7 +82,7 @@ private fun PostBody(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth().pa
 /** A post at the top of its own page, with all of its words. */
 @Composable
 internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth()) {
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(enabled = post.by.path.isNotEmpty(), role = Role.Button) { desk.follow(post.by.path, post.by.name) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Avatar(post.by.avatar, post.by.name, 38.dp)
         Column(Modifier.padding(start = 11.dp)) {
             Label(post.by.name, size = 14.5f, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
@@ -92,15 +92,20 @@ internal fun PostWhole(desk: Desk, post: Post) = Column(Modifier.fillMaxWidth())
     if (post.body.text.isNotEmpty()) Linked(desk, post.body, Modifier.padding(horizontal = Gutter, vertical = 4.dp), 15)
     if (post.images.size == 1) Picture(post.images[0], 1080, Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 8.dp).aspectRatio(1f), Corner, fit = true)
     else if (post.images.isNotEmpty()) LazyRow(Modifier.padding(vertical = 8.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items(post.images) { Picture(it, 720, Modifier.size(260.dp), Corner) } }
-    val original = { desk.app.website("/post/${post.id}", "Post") }
-    if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp), Arrangement.spacedBy(8.dp)) { for (choice in post.poll) Answer(choice, original) }
+    val discussion = post.discussion(desk.live.person.privateViewing)
+    val original = discussion?.let { { desk.app.website(it.path, it.label) } }
+    if (post.poll.isNotEmpty()) Column(Modifier.padding(horizontal = Gutter, vertical = 6.dp), Arrangement.spacedBy(8.dp)) {
+        for (choice in post.poll) Answer(choice, null)
+        if (original != null) Action(if (LocalProven.current && post.poll.any { it.chosen }) "View poll on YouTube" else "Vote on YouTube",
+            tone = Tone.PLAIN, icon = Glyph.WEB, small = true, action = original)
+    }
     post.video?.let { VideoRow(desk, it) }
     Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Row(Modifier.clip(Corner).clickable(role = Role.Button, onClickLabel = "Like or dislike on YouTube", onClick = original)) {
+        Row(Modifier.clip(Corner).then(if (original == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Like or dislike on YouTube", onClick = original))) {
             Fact(Glyph.LIKE, post.likes, "likes", LocalProven.current && post.vote == "like")
             Fact(Glyph.DISLIKE, "", "", LocalProven.current && post.vote == "dislike")
         }
-        Action("Share", tone = Tone.PLAIN, icon = Glyph.SHARE, small = true) { desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
+        if (discussion != null) Action("Share", tone = Tone.PLAIN, icon = Glyph.SHARE, small = true) { desk.send("https://www.youtube.com${discussion.path}", "Post by ${post.by.name}") }
     }
     Divider()
 }
@@ -112,7 +117,8 @@ private fun Answer(choice: Choice, open: (() -> Unit)?) {
     val fill = surface
     val chosen = choice.chosen && LocalProven.current
     Row(Modifier.fillMaxWidth().clip(Corner).background(paper).drawBehind { drawRect(fill, size = Size(size.width * share, size.height)) }
-        .border(1.dp, if (chosen) accent else colors.edge, Corner).then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Vote on YouTube", onClick = open))
+        .border(1.dp, if (chosen) accent else colors.edge, Corner).then(if (open == null) Modifier else Modifier.clickable(role = Role.Button, onClickLabel = "Open poll and comments", onClick = open))
+        .semantics(mergeDescendants = true) { if (chosen) selected = true }
         .heightIn(min = 44.dp).padding(horizontal = 13.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         if (choice.image.isNotEmpty()) Picture(choice.image, 160, Modifier.padding(end = 10.dp).size(56.dp), Corner)
         Label(choice.text, Modifier.weight(1f), 14, weight = if (chosen) FontWeight.Bold else FontWeight.Normal)

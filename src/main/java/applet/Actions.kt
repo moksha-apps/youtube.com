@@ -36,7 +36,7 @@ internal fun receiptResult(status: String?, page: String? = null): Outcome = whe
  */
 data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList(), val entry: String = "", val list: String = "", val channel: String = "") {
     val editsList get() = effect == "later" || effect == "playlist"
-    val feedback get() = effect == "hide" || effect == "block"
+    val feedback get() = effect == "hide" || effect == "block" || effect == "forget"
     val key get() = when (effect) {
         "playlist" -> "playlist $id/$list"
         "block" -> "block $channel"
@@ -44,6 +44,7 @@ data class Change(val effect: String, val id: String, val now: String, val to: S
     }
     val target get() = when {
         effect == "hide" -> "$id.hide"
+        effect == "forget" -> "$id.forget"
         effect == "block" -> "$id.block.$channel"
         effect == "playlist" -> "$id/$list/$entry"
         entry.isNotEmpty() -> "$id $entry"
@@ -53,6 +54,7 @@ data class Change(val effect: String, val id: String, val now: String, val to: S
 
 /** Serialize changes so each observed answer belongs to just one pending press. */
 class Actions(private val desk: Desk) {
+    internal val directory = PlaylistDirectory()
     private var running by mutableStateOf<String?>(null)
     val busy get() = running != null
     fun pending(key: String) = running == key
@@ -110,8 +112,7 @@ class Actions(private val desk: Desk) {
         if (desk.live.guest) return desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() }
         if (!desk.proven || busy || card == null && (!desk.provenHere || desk.player.id != id)) return
         val source = if (card != null) card.from else desk.watchSource?.takeIf { it.first.id == id }?.second
-        val video = card?.video ?: desk.watchSource?.first?.takeIf { it.id == id }
-        desk.sheet = Sheets.SaveVideo(id, title, short, source, video?.acts.orEmpty().map { it.first }.toSet(), card == null)
+        desk.sheet = Sheets.SaveVideo(id, title, short, source, card == null)
     }
 
     fun saveOnSite(sheet: Sheets.SaveVideo) = visit(Change("saved", sheet.id, "", "", "Save to a playlist",
@@ -143,9 +144,15 @@ class Actions(private val desk: Desk) {
         editList(change, from)
     }
 
-    fun recommend(sheet: Sheets.Feedback) {
+    fun feedbackSent(change: Change): Boolean {
+        // A new visit to the same video can show up on a later read of History.
+        val at = if (change.effect == "forget") desk.feeds.info("page:/feed/history").value?.optLong("at") ?: 0L else 0L
+        return now(change.key, "", at) == "sent"
+    }
+
+    fun confirmFeedback(sheet: Sheets.Feedback) {
         if (desk.sheet !== sheet || !desk.proven || !desk.inSight || busy || !sheet.change.feedback ||
-            !sheet.current(desk) || chosen[sheet.change.key]?.to == "sent") return
+            !sheet.current(desk) || feedbackSent(sheet.change)) return
         press(sheet.change, sheet.from.path, sheet.from.context)
     }
 
@@ -159,6 +166,7 @@ class Actions(private val desk: Desk) {
             change.effect == "like" -> "setLike"
             change.effect == "commentVote" -> "setCommentVote"
             change.effect == "subscribed" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
+            change.effect == "forget" -> "removeHistory"
             change.feedback -> if (context == PLAYER) "sendRelatedRecommendation" else "sendRecommendation"
             change.editsList -> if (context == PLAYER) "setRelated" else "setRow"
             change.effect == "kept" -> "setKept"
@@ -211,6 +219,7 @@ class Actions(private val desk: Desk) {
 
     /** Tries about the same thing that were sent, by this version or an earlier one, and that YouTube never confirmed. */
     fun unsettled(change: Change, writes: List<Submission> = desk.prefs.unsettled()): List<Submission> = writes.filter { write ->
+        if (change.effect == "forget") return@filter write.target == change.target && write.command in setOf("removeHistory", "setRow")
         if (change.feedback && write.command in setOf("sendRecommendation", "sendRelatedRecommendation", "setRow", "setRelated")) {
             return@filter if (change.effect == "hide") write.target == change.target
                 else write.target.endsWith(".block.${change.channel}") || write.target.endsWith(".block")
@@ -293,6 +302,7 @@ class Actions(private val desk: Desk) {
         val owner = desk.me
         fun current() = desk.proven && desk.inSight && desk.live.visits == visit && desk.me == owner &&
             desk.spot == spot && desk.showing === sheet && (suggestion == null || suggestion.current(desk)) &&
+            (picker == null || desk.queuedForSave(picker)) &&
             (!fromWatch || desk.provenHere && !desk.player.away && desk.player.id == video) && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
         if (!current()) return tell("Wait for YouTube to finish loading")
         val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
@@ -304,7 +314,10 @@ class Actions(private val desk: Desk) {
             when (result) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
-                    if (change.feedback) {
+                    if (change.effect == "forget") {
+                        if (current()) desk.sheet = null
+                        tell("Removed from watch history")
+                    } else if (change.feedback) {
                         responses[page to change.id] = change.effect
                         if (current()) desk.sheet = null
                         tell("YouTube received your feedback")
@@ -314,7 +327,7 @@ class Actions(private val desk: Desk) {
                         tell(if (change.to == "true") "Subscribed" else "Unsubscribed")
                     }
                     if (change.editsList || change.effect == "kept") {
-                        if (current()) desk.sheet = null
+                        if (current()) desk.dismiss()
                         val label = when (change.effect) {
                             "later" -> "Watch later"
                             "kept" -> "your playlists"
@@ -330,12 +343,16 @@ class Actions(private val desk: Desk) {
                 Outcome.WEBSITE, Outcome.CHANNEL -> if (current()) {
                     if (change.feedback) {
                         desk.sheet = null
-                        tell("YouTube couldn’t identify that recommendation. No feedback sent.")
+                        tell(if (change.effect == "forget") "Couldn’t verify that history entry. Nothing was removed."
+                            else "YouTube couldn’t identify that recommendation. No feedback sent.")
                     } else desk.sheet = Sheets.There(change)
                 }
                 Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
             }
-            if (result == Outcome.DONE || result == Outcome.UNSURE) desk.changed(*change.lists.toTypedArray())
+            if (result == Outcome.DONE || result == Outcome.UNSURE) {
+                if (change.effect == "playlist" || change.effect == "kept") directory.invalidate()
+                desk.changed(*change.lists.toTypedArray())
+            }
         }
     }
 
@@ -418,12 +435,13 @@ class Actions(private val desk: Desk) {
         desk.scope.launch {
             try {
                 if (!current() || !words.store() || !current()) return@launch
-                val arguments = args("owner" to owner, "id" to change.id, "video" to draft.video, "parent" to draft.parent, "text" to text)
+                val arguments = args("owner" to owner, "id" to change.id, "video" to draft.video, "parent" to draft.parent,
+                    "thread" to draft.thread, "text" to text)
                 val outcome = submit(change, PLAYER, "postComment", arguments, ::current)
                 if (desk.app.desk !== desk) return@launch
                 if (outcome == Outcome.DONE) {
                     val removed = words.text == text && words.discard()
-                    if (draft.parent.isNotEmpty()) replied[change.id] = true
+                    if (draft.parent.isNotEmpty()) replied["${draft.video}/${draft.thread}"] = true
                     if (removed) finishPost(change)
                     if (desk.showing === sheet) {
                         if (!removed) report(Outcome.DONE)
@@ -432,7 +450,7 @@ class Actions(private val desk: Desk) {
                             if (draft.parent.isNotEmpty() && desk.provenHere && desk.player.id == draft.video &&
                                 (desk.sheet == Sheets.Talk || desk.player.panel == Panel.COMMENTS)) {
                                 val thread = desk.around.list("comments:${draft.video}").rows
-                                    .singleOrNull { it is Comment && it.key == draft.parent } as? Comment
+                                    .singleOrNull { it is Comment && it.key == draft.thread } as? Comment
                                 if (thread != null) desk.player.thread = thread
                             }
                         }
@@ -460,6 +478,8 @@ class Actions(private val desk: Desk) {
             if (result != null && !result.optBoolean("available")) return false
         }
         var opened = !change.editsList && !change.feedback
+        val adding = change.editsList && change.to == "true"
+        var chooser = false
         repeat(32) { turn ->
             if (proof.take(800)?.owner != desk.owner || !current()) return false
             if (!opened) {
@@ -469,6 +489,12 @@ class Actions(private val desk: Desk) {
             }
             if (opened && proof.take(800)?.owner == desk.owner && current() &&
                 feed.tell("readyChange", arguments)?.optBoolean("ready") == true) return true
+            if (adding && opened && !chooser && current()) {
+                // Stop early on a menu with no exact edit or read-only selector. Never repeat a lost press.
+                val result = feed.tell("showPlaylistChoices", arguments)
+                chooser = result == null || result.optBoolean("opened")
+                if (!chooser && turn >= 7) return false
+            }
             delay(if (turn < 5) 80 else 160)
         }
         return false

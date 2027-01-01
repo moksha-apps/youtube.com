@@ -82,6 +82,12 @@
       "accountReader": "account",
       "evidenceReader": "writeEvidence"
     },
+    "removeHistory": {
+      "context": "main",
+      "actionClass": "once",
+      "accountReader": "account",
+      "evidenceReader": "writeEvidence"
+    },
     "sendRecommendation": {
       "context": "main",
       "actionClass": "once",

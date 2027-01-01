@@ -27,6 +27,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
         is Sheets.Feedback -> FeedbackSheet(desk, sheet)
         is Sheets.SaveVideo -> SaveVideo(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
+        is Sheets.PostCommentMenu -> PostCommentMenu(desk, sheet)
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)
         is Sheets.ChannelAbout -> ChannelAbout(desk, sheet.head)
         is Sheets.Subscription -> SubscriptionMenu(desk, sheet)

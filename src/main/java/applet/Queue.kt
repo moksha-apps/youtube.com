@@ -168,8 +168,37 @@ private fun QueueRow(video: Video, detail: String, modifier: Modifier, grip: @Co
 
 @Composable
 internal fun QueueOptions(desk: Desk) {
-    SheetTitle("Queue")
-    if (!desk.live.guest) Line(Glyph.LIST, "Save as playlist", "Opens your playlists on YouTube, where you add the videos yourself") { desk.sheet = null; desk.visit(Destination.PLAYLIST) }
+    val player = desk.player
+    SheetTitle("Queue options")
+    if (!desk.live.guest) {
+        val playing = player.id.takeIf { player.stage != Stage.HIDDEN && it.isNotEmpty() }
+        val waiting = (player.above + player.queue).filterNot { it.unavailable || it.id == playing }.distinctBy { it.id }
+        Heading("Save to playlist")
+        Label("Choose a video, then confirm its playlist. Your queue stays in order.",
+            Modifier.padding(horizontal = Gutter, vertical = 6.dp), 14, muted)
+        LazyColumn(Modifier.fillMaxWidth().heightIn(max = 300.dp)) {
+            if (playing != null) item("playing") {
+                val title = player.title
+                Line(Glyph.SAVE, title.ifBlank { "Current video" }, "Now playing", enabled = desk.provenHere && !desk.actions.busy) {
+                    if (desk.sheet == Sheets.QueueOptions && desk.provenHere && !desk.actions.busy && player.id == playing) {
+                        val source = desk.watchSource?.takeIf { it.first.id == playing }?.second
+                        desk.sheet = Sheets.SaveVideo(playing, title, false, source, true, fromQueue = true)
+                    }
+                }
+            }
+            items(waiting, key = { it.id }) { video ->
+                Line(Glyph.SAVE, video.title, video.by.name, enabled = desk.proven && !desk.actions.busy) {
+                    if (desk.sheet == Sheets.QueueOptions && desk.proven && !desk.actions.busy &&
+                        (video in player.queue || video in player.above)) {
+                        val source = video.queuedFrom?.takeIf { it.context == MAIN ||
+                            it.context == PLAYER && desk.provenHere && it.path == "related:${player.id}" }
+                        desk.sheet = Sheets.SaveVideo(video.id, video.title, false, source, false, fromQueue = true)
+                    }
+                }
+            }
+        }
+        Line(Glyph.ADD, "New playlist on YouTube", "Opens your playlists without transferring the queue") { desk.visit(Destination.PLAYLIST) }
+    }
     Line(Glyph.DELETE, "Clear queue", enabled = desk.player.queue.isNotEmpty() || desk.player.above.isNotEmpty(), tint = colors.error) { desk.sheet = Sheets.ClearQueue }
 }
 

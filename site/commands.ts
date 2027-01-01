@@ -4,9 +4,10 @@ import { editableList, headNow, membershipNow, playlistChanged, savedLists, vide
 import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
-import { posting, preparePost } from './post.ts';
+import { posting, postStatus, preparePost } from './post.ts';
+import { playlistChooser, playlistOptions } from './playlistPicker.ts';
 import { feedbackEffect } from './feedback.ts';
-import { openVideoMenu, recommendation, rowIsCurrent } from './rows.ts';
+import { openVideoMenu, recommendation, rowIsCurrent, watchLaterAction } from './rows.ts';
 import { all, find, isVideo, source } from './values.ts';
 import { partOf, voteTarget } from './watch.ts';
 
@@ -99,9 +100,14 @@ function libraryButton(call: Call) {
 /** A generic Save button may select another playlist. Only press a single edit naming this exact resource. */
 const listOf = (call: Call) => call.effect === 'later' ? 'WL' : call.list;
 
+function playlistSource(call: Call) {
+  if (call.page === 'watch:' + call.id) return call.video === call.id && isVideo(call.id) ? partOf(call.id) : null;
+  return rowIsCurrent(call.page) ? document : null;
+}
+
 function playlistButton(call: Call) {
   const list = listOf(call);
-  if (!isVideo(call.id) || !editableList(list) || !rowIsCurrent(call.page)) return null;
+  if (!isVideo(call.id) || !editableList(list) || !playlistSource(call)) return null;
   const removing = call.to === 'false' && call.now === 'true';
   if (removing) {
     if (call.page !== '/playlist?list=' + list || !call.entry || call.entry.length > 220) return null;
@@ -113,7 +119,7 @@ function playlistButton(call: Call) {
     if (box.width <= 0 || box.height <= 0) return null;
   } else if (call.now !== 'false' || call.to !== 'true' || call.entry) return null;
   const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
-  const buttons: HTMLElement[] = [];
+  const buttons: HTMLElement[] = removing ? [] : playlistOptions(call.id, list);
   for (const choice of choices) {
     if (!drawnControl(choice)) continue;
     const edits = all(source(choice), 'playlistEditEndpoint');
@@ -126,6 +132,8 @@ function playlistButton(call: Call) {
     const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
     if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
   }
+  if (!removing && list === 'WL' && !buttons.length && call.page)
+    return watchLaterAction(call.page, call.id);
   return oneControl(buttons);
 }
 
@@ -160,14 +168,15 @@ const playlistRule: Rule = {
   check: call => async () => account() === call.owner && await playlistChanged(listOf(call), call.id, call.entry) && account() === call.owner,
 };
 
-function validRecommendation(call: Call) {
+function validFeedback(call: Call) {
   if (!feedbackEffect(call.effect) || !isVideo(call.id) || call.entry || call.list ||
       call.now !== 'offered' || call.to !== 'sent') return false;
   if (call.effect === 'block' ? !CHANNEL.test(call.channel) : !!call.channel) return false;
+  if (call.effect === 'forget') return call.page === '/feed/history';
   return call.page === '/' || location.pathname === '/watch' && isVideo(call.video) && call.video !== call.id && call.page === 'related:' + call.video;
 }
 
-const suggestion = (call: Call) => validRecommendation(call)
+const suggestion = (call: Call) => validFeedback(call)
   ? underVideo(() => recommendation(call.page, call.id, call.effect, call.channel)) : null;
 
 const feedbackRule: Rule = {
@@ -183,6 +192,7 @@ const feedbackRule: Rule = {
 const RULES: Record<string, Rule> = {
   hide: feedbackRule,
   block: feedbackRule,
+  forget: feedbackRule,
   like: {
     control: call => underVideo(() => rating(call)?.button ?? null),
     state: (_, call) => underVideo(() => rating(call)?.state ?? null),
@@ -216,13 +226,15 @@ function locate(element: Element) {
   return { css: `[data-moksha="${mark}"]` };
 }
 
-/** A recommendation is a one-time response in the context that offered it. A toggle cannot send one. */
-const plan = (kind: 'toggle' | 'home' | 'related'): Command<any> => (_, call: Call) => {
-  if (feedbackEffect(call.effect) !== (kind !== 'toggle') || kind === 'home' && call.page !== '/' ||
+/** A one-time response belongs to the exact page and command that offered it. */
+const plan = (kind: 'toggle' | 'home' | 'related' | 'history'): Command<any> => (_, call: Call) => {
+  if (feedbackEffect(call.effect) !== (kind !== 'toggle') || (call.effect === 'forget') !== (kind === 'history') ||
+      kind === 'home' && call.page !== '/' ||
       kind === 'related' && call.page !== 'related:' + call.video) throw new Error('The action belongs to another page');
   const rule = Object.hasOwn(RULES, call.effect) ? RULES[call.effect] : undefined;
   const target = call.effect === 'block' ? call.id + '.block.' + call.channel
     : call.effect === 'hide' ? call.id + '.hide'
+    : call.effect === 'forget' ? call.id + '.forget'
     : call.effect === 'playlist' ? [call.id, call.list, call.entry].join('/')
     : call.effect === 'later' && call.entry ? call.id + ' ' + call.entry : call.id;
   if (!rule || target !== call.target || !call.owner || call.owner === GUEST || call.owner !== account()) throw new Error('This is done on the website itself');
@@ -260,6 +272,7 @@ const plan = (kind: 'toggle' | 'home' | 'related'): Command<any> => (_, call: Ca
 const gate = plan('toggle');
 export const commands: Record<string, Command<any>> = {
   postComment: posting(locate),
+  removeHistory: plan('history'),
   sendRecommendation: plan('home'), sendRelatedRecommendation: plan('related'),
   setCommentVote: gate, setLike: gate, setSubscribed: gate, setSaved: gate, setRelated: gate, setFollowing: gate, setKept: gate, setRow: gate,
 };
@@ -287,6 +300,7 @@ async function told(effect: string, id: string): Promise<string> {
 const looks = new Map<string, string>();
 
 export const commandControls = {
+  postStatus,
   preparePost,
   /** A channel card sometimes omits its current subscription. Check its canonical header without moving the page. */
   checkSubscription: async ({ owner, id }: { owner: string; id: string }) => {
@@ -297,7 +311,7 @@ export const commandControls = {
   /** A cached card can outlive its page. Restore only the covered browse page and leave playback alone. */
   showActionPage: (call: Call) => {
     if (!call.owner || call.owner === GUEST || call.owner !== account() || !allowed(call.page)) return { available: false };
-    const supported = feedbackEffect(call.effect) ? call.page === '/' && validRecommendation(call)
+    const supported = feedbackEffect(call.effect) ? validFeedback(call)
       : call.effect === 'later' || call.effect === 'playlist' ? isVideo(call.id) && editableList(listOf(call))
       : call.effect === 'kept' ? editableList(call.id) && call.id !== 'WL' && call.page === '/playlist?list=' + call.id
       : call.effect === 'subscribed' && CHANNEL.test(call.id);
@@ -308,11 +322,23 @@ export const commandControls = {
   /** Only the overflow button can be opened here. A second call must never close the same menu. */
   showVideoMenu: (call: Call) => {
     if (!call.owner || call.owner === GUEST || call.owner !== account()) return { opened: false };
-    if (feedbackEffect(call.effect)) return { opened: validRecommendation(call) &&
+    if (feedbackEffect(call.effect)) return { opened: validFeedback(call) &&
       (!!suggestion(call) || openVideoMenu(call.page, call.id, '')) };
     if (!['later', 'playlist'].includes(call.effect)) return { opened: false };
+    if (call.page === 'watch:' + call.id) return { opened: !!playlistSource(call) };
     return { opened: !!underVideo(() => playlistButton(call)) || openVideoMenu(call.page, call.id, call.entry) };
   },
+  /** Called only while preparing a confirmed addition. The actual edit still runs through the command guard. */
+  showPlaylistChoices: (call: Call) => underVideo(() => {
+    if (!call.owner || call.owner === GUEST || call.owner !== account() || !isVideo(call.id) ||
+        !['later', 'playlist'].includes(call.effect) || !editableList(listOf(call)) ||
+        call.now !== 'false' || call.to !== 'true' || call.entry) return { opened: false };
+    const scope = playlistSource(call);
+    if (!scope || playlistButton(call)) return { opened: false };
+    const chooser = playlistChooser(call.id, scope, call.page);
+    chooser?.click();
+    return { opened: !!chooser };
+  }),
   savedLists: async ({ owner }: { owner: string }) => {
     if (!owner || owner === GUEST || account() !== owner) return {};
     const result = await savedLists();

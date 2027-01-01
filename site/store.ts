@@ -37,6 +37,10 @@ export function info(key: string, value: Json) {
 }
 
 export const holds = (key: string) => lists.has(key);
+export const containsRow = (key: string, run: string, id: string) => {
+  const list = lists.get(key);
+  return list?.run === run && list.known.has(id);
+};
 export const replies = (key: string) => counts.get(key) ?? 0;
 
 function announce(key: string, { run, batches, more, cut = false, problem }: Omit<List, 'known' | 'ends'>) {

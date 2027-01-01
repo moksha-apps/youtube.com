@@ -18,8 +18,8 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     val acts = remember(video) { if (sheet.from == null) emptySet() else video.acts.map { it.first }.toSet() }
     fun leave() { desk.sheet = null }
     SheetTitle(video.title, video.by.name)
-    Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
-    Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
+    Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video.copy(queuedFrom = sheet.from)) }
+    Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video.copy(queuedFrom = sheet.from), next = true) }
     if (desk.player.queue.isNotEmpty()) Line(Glyph.LIST, "View queue") { leave(); desk.viewQueue() }
     val watchLater = sheet.from?.path == Actions.WATCH_LATER
     if (sheet.from != null && (watchLater || "later" in acts)) {
@@ -29,7 +29,10 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
         val icon = if (watchLater) Glyph.DELETE else Glyph.CLOCK
         when {
             pending -> Line(icon, if (watchLater) "Removing…" else "Saving…", enabled = false) { }
-            done -> Line(Glyph.CHECK, if (watchLater) "Removed from Watch later" else "Saved to Watch later", enabled = false) { }
+            done && watchLater -> Line(Glyph.CHECK, "Removed from Watch later", enabled = false) { }
+            done -> Line(Glyph.CHECK, "Saved to Watch later", "Manage playlists", enabled = desk.proven && !desk.actions.busy) {
+                if (desk.sheet === sheet) desk.actions.save(video.id, video.title, card = sheet)
+            }
             desk.actions.unsettled(change).isNotEmpty() -> Line(Glyph.CLOCK, "Check Watch later", "Earlier change not confirmed") {
                 desk.sheet = Sheets.There(change.copy(path = Actions.WATCH_LATER, name = "Watch later"))
             }
@@ -62,7 +65,7 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
             }
         }
     }
-    if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
+    if ("forget" in acts && !desk.live.guest && !desk.live.person.privateViewing) FeedbackOption(desk, sheet, "forget")
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
 }
@@ -71,15 +74,22 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
 internal fun PostMenu(desk: Desk, post: Post) {
     fun leave() { desk.sheet = null }
     SheetTitle("Post by ${post.by.name}")
-    if (post.id.isEmpty()) return Line(Glyph.PERSON, "Go to channel", enabled = post.by.path.isNotEmpty()) { leave(); desk.follow(post.by.path, post.by.name) }
-    Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
-    if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
-    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
-    if (!desk.live.guest) {
-        Line(Glyph.HIDE, "Not interested", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
-        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
+    val discussion = post.discussion(desk.live.person.privateViewing)
+    if (discussion != null) {
+        Line(Glyph.COMMENT, "View comments") { leave(); desk.open(Place.Page(discussion.path, "Post")) }
+        val link = "https://www.youtube.com${discussion.path}"
+        Line(Glyph.SHARE, "Share") { leave(); desk.send(link, "Post by ${post.by.name}") }
+        Line(Glyph.LINK, "Copy link") { leave(); desk.copy("Link", link, "Link copied") }
     }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
+    if (post.body.text.isNotBlank()) Line(Glyph.COPY, "Copy text") { leave(); desk.copy("Post", post.body.text, "Copied") }
+    if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
+    if (discussion == null) return
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(discussion.path, "Post") }
+    if (!desk.live.guest) {
+        Line(Glyph.HIDE, "Not interested", "Opens the original page, which may not offer it") { leave(); desk.app.website(discussion.path, "Post") }
+        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page, which may not offer it") { leave(); desk.app.website(discussion.path, "Post") }
+    }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(discussion.path, "Report") }
 }
 
 @Composable
@@ -230,7 +240,12 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         }
     }
     if (videos.isNotEmpty()) {
-        Line(Glyph.QUEUE, "Add all to queue") { leave(); desk.player.editQueue { addAll(videos) }; desk.queued("${videos.size} added to queue") }
+        Line(Glyph.QUEUE, "Add all to queue") {
+            leave()
+            val from = From(MAIN, path)
+            desk.player.editQueue { addAll(videos.map { it.copy(queuedFrom = from) }) }
+            desk.queued("${videos.size} added to queue")
+        }
         Line(Glyph.DRAG, "Arrange playback", "Choose an order for this time only") { leave(); desk.open(Place.Arrange(videos)) }
     }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(path, name) }

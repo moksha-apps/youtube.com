@@ -137,16 +137,34 @@ fun VideoCard(desk: Desk, video: Video) {
     val spot = remember { Spotting() }
     val from = LocalFrom.current
     val menu = { desk.sheet = Sheets.VideoMenu(video, from) }
-    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = 16.dp)) {
+    val quick = from?.context == MAIN && from.path == "/" && !video.unavailable
+    Column(Modifier.fillMaxWidth().pressing("Play", menu) { desk.play(video, from, spot.now()) }.padding(bottom = if (quick) 4.dp else 16.dp)) {
         val preview = android.os.Build.VERSION.SDK_INT >= 28 && video.preview.isNotEmpty() && !video.live &&
             !video.upcoming && !video.unavailable
         Thumb(video, Modifier.fillMaxWidth(), corner = RectangleShape, width = 720, preview = if (preview) centered(desk, video) else null, spot = spot)
-        Row(Modifier.padding(start = Gutter, top = 12.dp)) {
+        Row(Modifier.padding(start = Gutter, top = 12.dp, end = if (quick) Gutter else 0.dp)) {
             Avatar(video.by.avatar, video.by.name, 40.dp, Modifier.padding(end = 12.dp).clickable(role = Role.Button) { desk.follow(video.by.path, video.by.name) }, label = "Open ${video.by.name}")
             Column(Modifier.weight(1f)) {
                 Label(video.title, size = 15, color = colors.title, weight = FontWeight.Bold, lines = roomy(2))
                 Label(video.line(), Modifier.padding(top = 3.dp), 13, muted, lines = roomy(2))
                 if (video.note.isNotEmpty()) Label(video.note, Modifier.padding(top = 2.dp), 12, link, lines = roomy(1))
+            }
+            if (!quick) More(video.title, menu)
+        }
+        // Keep every button clear of Create, even when the viewer stops partway through a card.
+        if (quick) Row(
+            Modifier.fillMaxWidth().padding(start = Gutter, end = Gutter * 2 + FabSize),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            IconButton(Glyph.COMMENT, "Comments on ${video.title}", color = muted, size = 20.dp) {
+                desk.play(video, from, spot.now(), comments = true)
+            }
+            IconButton(Glyph.SAVE, "Save ${video.title} to playlist", color = muted, size = 20.dp,
+                enabled = desk.live.guest || desk.proven && !desk.actions.busy) {
+                desk.actions.save(video.id, video.title, card = Sheets.VideoMenu(video, from))
+            }
+            IconButton(Glyph.SHARE, "Share ${video.title}", color = muted, size = 20.dp) {
+                desk.sheet = cardShare(video.id, video.title, video.image, false, from)
             }
             More(video.title, menu)
         }

@@ -33,6 +33,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -206,13 +208,15 @@ fun Modifier.wished(wish: Wish, ready: Boolean): Modifier {
 /** A line to write in. [trail] sits at its end, such as a button that empties it. */
 @Composable
 fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modifier = Modifier, name: String = hint, icon: Glyph? = null, lines: Int = 1, high: Dp = 46.dp,
-          enabled: Boolean = true, keys: KeyboardOptions = KeyboardOptions.Default, done: KeyboardActions = KeyboardActions.Default, trail: @Composable RowScope.() -> Unit = {}) {
+          enabled: Boolean = true, keys: KeyboardOptions = KeyboardOptions.Default, done: KeyboardActions = KeyboardActions.Default,
+          startAtEnd: Boolean = false, trail: @Composable RowScope.() -> Unit = {}) {
     val source = remember { MutableInteractionSource() }
     val focused by source.collectIsFocusedAsState()
     val edge by animateColorAsState(if (focused) colors.error else colors.edge, Motion.quick(), label = "edge")
     val ring = colors.error.copy(alpha = .1f)
-    BasicTextField(value, change, modifier.semantics { contentDescription = name }, enabled = enabled, singleLine = lines == 1, maxLines = lines, interactionSource = source, keyboardOptions = keys, keyboardActions = done,
-        textStyle = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Sans), cursorBrush = SolidColor(onSurfaceAccent), decorationBox = { inner ->
+    val style = TextStyle(color = ink, fontSize = 15.sp, lineHeight = 21.sp, fontFamily = Sans)
+    val field = modifier.semantics { contentDescription = name }
+    val decorate: @Composable (@Composable () -> Unit) -> Unit = { inner ->
             Row(Modifier.fillMaxWidth().heightIn(min = high).drawBehind { if (focused) { val out = 2.dp.toPx(); drawRoundRect(ring, Offset(-out, -out), Size(size.width + out * 2, size.height + out * 2), CornerRadius(5.dp.toPx())) } }
                 .background(if (icon == null) paper else card, Corner).border(1.dp, edge, Corner).padding(start = 12.dp), Arrangement.spacedBy(10.dp), if (lines == 1) Alignment.CenterVertically else Alignment.Top) {
                 if (icon != null) Icon(icon, color = muted, size = 19.dp)
@@ -220,7 +224,17 @@ fun Field(value: String, change: (String) -> Unit, hint: String, modifier: Modif
                 trail()
                 Spacer(Modifier.width(2.dp))
             }
-        })
+    }
+    if (startAtEnd) {
+        var input by remember { mutableStateOf(TextFieldValue(value, TextRange(value.length))) }
+        BasicTextField(input.copy(text = value), { next ->
+            input = next
+            if (next.text != value) change(next.text)
+        }, field, enabled = enabled, singleLine = lines == 1, maxLines = lines, interactionSource = source, keyboardOptions = keys,
+            keyboardActions = done, textStyle = style, cursorBrush = SolidColor(onSurfaceAccent), decorationBox = decorate)
+    } else BasicTextField(value, change, field, enabled = enabled, singleLine = lines == 1, maxLines = lines,
+        interactionSource = source, keyboardOptions = keys, keyboardActions = done, textStyle = style,
+        cursorBrush = SolidColor(onSurfaceAccent), decorationBox = decorate)
 }
 
 /** A thin bar for how far something is. */

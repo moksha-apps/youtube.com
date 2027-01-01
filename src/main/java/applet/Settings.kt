@@ -119,14 +119,17 @@ private fun AllSettings(desk: Desk) {
 
 @Composable
 private fun AccountSettings(desk: Desk) {
-    Line(null, "Channel", ORIGINAL, value = if (desk.proven) desk.face.name else "", chevron = true) { desk.visit(Destination.CHANNEL) }
+    val handle = desk.ownHandle
+    Line(null, "Channel", handle ?: ORIGINAL, value = if (desk.proven) desk.face.name else "", chevron = true) { desk.viewChannel(handle) }
     Line(null, "Google Account", ORIGINAL, chevron = true) { desk.visit(Destination.GOOGLE) }
     Line(null, "Membership", ORIGINAL, chevron = true) { desk.visit(Destination.BILLING) }
     Line(null, "Get Premium", ORIGINAL, chevron = true) { desk.visit(Destination.PREMIUM) }
     Line(null, "Add or manage channels", ORIGINAL, chevron = true) { desk.visit(Destination.SWITCH) }
     Line(null, "Accounts on this phone", chevron = true) { desk.open(Place.People()) }
     Group("Activity") {
-        OriginalLine(desk, Destination.HISTORY, Glyph.CLOCK)
+        Line(Glyph.CLOCK, "Watch history", chevron = true) {
+            if (desk.canVisit()) desk.open(Place.Page("/feed/history", "History"))
+        }
         OriginalLine(desk, Destination.COMMENT_HISTORY, Glyph.COMMENT)
         OriginalLine(desk, Destination.EXPORT, Glyph.DOWNLOAD)
     }

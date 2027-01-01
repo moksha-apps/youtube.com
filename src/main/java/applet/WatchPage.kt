@@ -184,7 +184,10 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
     LazyRow(Modifier.fillMaxWidth().padding(vertical = 6.dp), contentPadding = PaddingValues(horizontal = Gutter), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         item("votes") { Votes(desk, value) }
         item("share") { Pill(Glyph.SHARE, "Share") { if (player.id == id) desk.shareHere() } }
-        desk.watchSource?.takeIf { it.first.id == id && !desk.live.guest && desk.provenHere }?.let { (video, source) ->
+        desk.watchSource?.takeIf { (video, source) ->
+            video.id == id && !desk.live.guest && desk.provenHere &&
+                (source.path == Actions.WATCH_LATER || video.acts.any { it.first == "later" })
+        }?.let { (video, source) ->
             item("later") {
                 val remove = source.path == Actions.WATCH_LATER
                 val change = remember(video, remove) { desk.actions.laterChange(video, remove) }
@@ -196,8 +199,10 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
                     desk.actions.unsettled(change).isNotEmpty() -> "Check Watch later"
                     else -> change.title
                 }
-                Pill(if (done) Glyph.CHECK else Glyph.CLOCK, label, !desk.actions.busy && !done) {
-                    if (player.id == id && desk.watchSource?.first === video) desk.actions.later(change, source)
+                Pill(if (done) Glyph.CHECK else Glyph.CLOCK, label, !desk.actions.busy && !(done && remove)) {
+                    if (player.id == id && desk.watchSource?.first === video) {
+                        if (done) desk.actions.save(id, player.title) else desk.actions.later(change, source)
+                    }
                 }
             }
         }

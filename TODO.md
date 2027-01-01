@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 102 partial, 61 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 108 partial, 60 blocked and 10 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -57,9 +57,11 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 102
 - [ ] Check an existing channel with permission to post a disposable comment and reply. Verify the editor shape, request and matching new ID, returned row, duplicate taps, interrupted cleanup, failure and read-only receipt lookup. No live post or reply has been verified. A missing form, nested reply without a known parent, or unsupported editor falls back to the original page. Restart recovery still blocks another submission to that destination if neither the host nor the page has conclusive evidence.
 - [x] ✅ Restore a cached card’s route before opening its menu. On Samsung the app showed Search with the covered page still at Home. The lockup named the video by content ID and exposed More actions under the button model. Playback also hid its own toolbar from action checks. Synchronous reads now suspend just the applet’s visibility rule and restore it before input.
 - [x] ✅ Saving from a cached Search card on Samsung added the video to Watch later. The sheet closed. Reopening that card’s menu showed Saved to Watch later and prevented a duplicate press.
+- [x] The Home shortcut opened the private Watch later picker on Samsung. After Done, a fresh read showed the new entry. Removing it through the same picker restored the unchecked state. The card stayed in place. Some menus carry the edit only on the card. In that case a separate action in the visible menu must uniquely identify that same card.
 - [x] ✅ The original Watch later menu supplied one remove action naming WL and the same setVideoId as the playlist row. On Samsung, opening the menu marked the underlying rows aria-hidden. The app now requires one attached row with both IDs and a nonempty layout, plus a visible removal button.
 - [x] ✅ The page tests require one matching playlist, entry and removal operation before accepting YouTube's explicit success. A partial list cannot prove an entry is gone. Additions still require a fresh membership check. Tests reject a conflicting library control, mixed edits and a late positive check after refusal.
-- [ ] Check Save to playlist on a Search result, a playing video and a Short. Check another list, close without saving, select Watch later and tap Done. Verify the changed list, a refusal, an interrupted check, a custom list with two copies and a return after using the original page. No custom playlist edit has been confirmed on a phone.
+- [ ] Reopen **Saved to Watch later** on the same card and player. Check that the picker shows the confirmed entry, retries a failed check, and hides names when the account proof changes.
+- [ ] Check Save to playlist on a Search result, a playing video and a Short. Check another list, close without saving, select Watch later and tap Done. Verify the changed list, a refusal, an interrupted check, a custom list with two copies and a return after using the original page. Check a cached card without an advertised edit and a player opened without a card. A live selector must identify the target video and unchecked playlist before a press. No custom playlist edit has been confirmed on a phone.
 - [ ] Recheck rating a video after the page has scrolled. Verify that playback never jumps, the original page stays covered and applet controls refuse a second or stale target.
 - [x] On Samsung, a video discussion that previously timed out loaded after checking the controls under the player cover. Reply opened a draft and requested channel setup. The site supplied no rating buttons for the sampled rows. The final build showed read-only counts, expanded replies and opened the subscription menu. Watch later was visible in the player. No vote, subscription change or message was sent.
 - [ ] Verify comment thumbs in both directions, Unsubscribe, and Watch later from the player after changing videos. Interrupt a result, verify Check again only reads it and verify the note stays unresolved without a matching answer.
@@ -74,6 +76,12 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 102
 Feed and player lists share the SDK batch policy within each context. A refused request now stops when the start attempts end. It does not wait for a reply nobody promised. A failed suggestion lookup leaves keyboard Search available. Recheck proof replacement during decode and a rejected start on a slow connection. Do not infer a complete player or upload workflow from these checks.
 
 ## Device evidence
+
+On Samsung, Help and feedback in You opened the applet’s help screen. Back restored the original scroll position. Account settings opened Watch history with the Videos and Shorts filters. This profile did not supply a channel handle. Your videos showed the Studio option. Verify the three public tabs on an account with an identified channel.
+
+A channel post opened its discussion and one reply thread. Back restored the parent comment at its previous offset and then the channel’s Posts tab. This check covered the menus and navigation only.
+
+One warm Home, More, Save to playlist and Back run on the starting Dev install had 40 janky frames out of 67. A run on `7fbcef9` had 33 out of 68. Median frame time was 19 ms and 15 ms respectively. Both 90th percentiles were 38 ms. These whole-process Android samples include sheet animation. They exclude first live content and cannot establish a general speed improvement.
 
 On the upgraded default Dev app, filtered a search to Videos, opened two different results and paused each. Back restored the filter and mini-player. Opened Share and Comments without submitting. Closed the mini-player, visited Subscriptions and You, returned to the filtered list and opened and paused Shorts. No account switch or write was tested in this pass.
 
@@ -109,12 +117,12 @@ These results describe the checked part of each journey. A phone check covers on
 | Design journeys | Status | What was checked and what remains |
 | --- | --- | --- |
 | Browse, search and return (2.1, 2.8, 4.1, 11.1, 11.2) | Partial, phone checked | Search filtered to Videos, playback, pause and Back restored the same results and mini player. Two Samsung Dev checks of the motion change showed 17 late frames out of 20 and 17 out of 23 on Back. Opening the player still showed 107 late frames out of 139 and 91 out of 111. |
-| Chapters and timestamp links (4.3, 4.5, 8.1) | Partial, fixtures | The target must name this recording and a time before its end. Fixtures check zero, ads, stale video IDs and malformed targets. Check a live chapter and linked comment while paused. |
+| Chapters and timestamp links (4.3, 4.5, 8.1) | Partial, fixtures | The target must name this recording and a time before its end. Fixtures check zero, ads, stale video IDs and malformed targets. Check shared short links, embed links, a live chapter and a linked comment while paused. |
 | Watch later and playlist picker (2.5, 5.1, 12.6) | Partial, phone and fixtures | The picker loaded Watch later and a custom playlist on Samsung. Fixtures check exact removal receipts on paged lists, fresh membership after additions and refusal. No new live save or removal in this pass. |
 | Playlist library (12.4) | Partial, fixtures | A header must match the playlist and direction. Check the next live read after saving or removing a playlist. |
 | Recommendation feedback (2.6, 2.7) | Partial, fixtures | A receipt must identify one exact suggestion or channel. No live feedback, Undo or follow-up reason verified. |
 | Subscriptions and ratings (3.3, 4.2, 10.3) | Partial, fixtures | The exact channel, button and submitted change must agree. Verify live changes and interrupted review with permission. |
-| Queue (2.4, 6.1) | Partial, phone checked | A Home item remained in the queue after switching to You and back. View queue and removal worked. Check reordering and repeat during playback. |
+| Queue (2.4, 6.1) | Partial, phone checked | A Home item remained in the queue after switching to You and back. Queue options opened the playlist picker for the same title without starting playback. Back returned through the options to that item. Removing it restored Home. Check reordering and repeat during playback. |
 | Share and Shorts (5.3, 9.1, 9.2) | Partial, phone and fixtures | On Samsung a paused Short opened Share and its QR code, then Quality. Back returned from both. Check the original card's tab and public sharing separately. |
 | Comments and replies (8.1 to 8.4) | Partial, phone and fixtures | On Samsung both local orders changed the discussion. A thread showed its replies. The editor explained channel setup before typing. Fixtures cover a confirmed first reply, delayed ordering, removed rows and a single return to the top per sort. No live post, reply or vote. |
 | Notifications (15.1) | Partial, phone and fixtures | The bell showed an empty list and a YouTube link on Samsung. Grouped rows, filters, temporary hiding and exact linked comment IDs have regression checks. A real matching row is still needed. |
@@ -135,10 +143,10 @@ Each number identifies one design journey. The checks below describe where to st
 | 1.8 Expiry | Hide private rows, reconnect and reject a different channel until chosen. |
 | 2.1 Browse | Test separate video and channel taps, shelf navigation and muted preview eligibility. |
 | 2.2 Refresh | Pull down, accept new rows and recover from an offline refresh without mixing pages. |
-| 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
+| 2.3 Poll | Check that image and text choices open the applet's discussion without voting. Only the labeled voting action should open YouTube. |
 | 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
 | 2.5 Watch later | Reopen the card after saving and check for a confirmed result or a read-only review route. |
-| 2.6 Feedback | Confirm Not interested on a single Home or related card. Check the matching action and server response. No local Undo. |
+| 2.6 Feedback | Check Not interested on a Home or related card. If the option lacks its own data, the open menu must identify the card through a different action. Check the matching server response. No local Undo. |
 | 2.7 Hide channel | Match the author’s channel ID and require separate confirmation. Check refusal and duplicate rows. |
 | 2.8 Mini player | Drag down, restore, pause and dismiss. Check Create and the last row remain reachable. |
 | 3.1 Channel | Select a creator, page through matching uploads and reset. |
@@ -170,7 +178,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 7.4 Premiere | Check schedule refresh and calendar handoff. No YouTube reminder. |
 | 8.1 Read | Compare supplied sorts, empty, closed and paged threads. |
 | 8.2 Comment | Recover draft after Back. Confirm the new comment ID before clearing text. |
-| 8.3 Reply | Require the exact parent, request and new reply ID. Reject late replies. |
+| 8.3 Reply | Require the selected comment and its original thread, request and new reply ID. Check reply to a reply, stale thread, changed account and an empty handle suggestion. Reject late replies. |
 | 8.4 Comment menu | Check copy, channel and eligible links. Check a rating on an identified row. Reports go to YouTube. |
 | 8.5 Manage own comment | Verify the original destination. Editing and deletion stay there. |
 | 9.1 Watch | Swipe both ways, pause and hold. Check rating and undo on the active Short. |
@@ -184,14 +192,14 @@ Each number identifies one design journey. The checks below describe where to st
 | 10.3 Unsubscribe | Cancel the question, then confirm from a channel and from the player. Check that only the named channel changes after YouTube confirms. |
 | 10.4 Channel search | Keep the scope through submission, results and Back. |
 | 10.5 Hide user | Leave moderation to the channel owner on YouTube. |
-| 10.6 Post | Check protected content on proof loss. Open the post to participate. |
+| 10.6 Post | Open a thread, read more replies, copy text and visit the author's channel. Check Back, a refreshed post, a missing parent and loss of account proof. Posting and rating remain on YouTube. |
 | 10.7 Join | Check the original channel route. Membership stays external. |
 | 11.1 Search | Type, erase, reuse, submit and return with the keyboard closed. |
 | 11.2 Filters | Apply, reset and check no results against the latest query. |
 | 11.3 Voice | Check recognized text, cancellation, missing speech service and settings. |
 | 11.4 Recent | Remove one or clear all locally without claiming a site deletion. |
 | 11.5 Hashtag | Check real images, result tabs and return position. |
-| 11.6 History | Find a loaded visit. Keep ambiguous row removal unavailable. |
+| 11.6 History | Find a loaded visit. Confirm only a unique watch history action. Keep ambiguous row removal unavailable. |
 | 11.7 Clear history | Open site history controls. Local search clearing is separate. |
 | 11.8 Pause history | Leave the switch and confirmation on YouTube. |
 | 12.1 Own channel | Handle a missing channel. Creation waits and editing opens Studio. |
@@ -244,6 +252,8 @@ See [Welcome.kt](src/main/java/applet/Welcome.kt), [Cover.kt](src/main/java/appl
 
 ### Home and subscriptions
 
+- [ ] Stop a Home card beside Create. Check the four action targets with the mini player open and closed. Comments should open the correct video. Save and Share should preserve the current player and return position.
+
 See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Cards.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Filters.kt](src/main/java/applet/Filters.kt), [Heads.kt](src/main/java/applet/Heads.kt), [Posts.kt](src/main/java/applet/Posts.kt), [Feeds.kt](src/main/java/applet/Feeds.kt).
 
 | Design screen | Status | Behaviour or remaining gap |
@@ -253,14 +263,14 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Shorts and live in the feed `Homeshelf` | Partial | Open a Short or live card from a shelf. |
 | Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. |
 | Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. |
-| Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
+| Post and poll in the feed `Homepost` | Partial | Poll choices open the post here. Vote on YouTube. Check an existing selection on a device. |
 | Video menu `Vidmenu` | Partial | Queue, share, check playlists and save to Watch later. Give feedback on an identified suggestion. No download. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | ✅ Done | On Samsung, the sheet closed and the card menu showed Saved on reopening. |
 | Not interested `Notint` | Partial | [Feedback](src/main/java/applet/Feedback.kt) checks the card, open menu and receipt. Live verification due. No Undo. |
 | Tell us why `Why` | Blocked | No verified follow-up reason form or receipt. |
 | Channel hidden `Notchan` | Partial | The byline, card and menu must agree. No Undo. Live verification due. |
-| Post menu `Postmenu` | Handoff | Open the post. YouTube may omit feedback. |
+| Post menu `Postmenu` | Partial | Open comments, share, copy the text or link and visit the channel here. Feedback and reports use YouTube. |
 | Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. |
 | Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. |
 | No subscriptions `Subsempty` | Partial | Check the empty message after loading finishes. |
@@ -324,7 +334,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Queue `Queue` | ✅ Done | Move or remove occurrences and select what plays next. |
-| Queue options `Queuemenu` | Handoff | Clear locally. Save opens playlists without transferring the queue. |
+| Queue options `Queuemenu` | Partial | Clear the queue or pick a video and confirm a playlist change. Check each unique video separately. Creating a playlist for the entire queue still needs YouTube. |
 | Clear queue `Queueclr` | Partial | The question distinguishes waiting videos from an active player. Check immediate reopening and keeping the current video. |
 | Up next `Upnext` | Partial | Check that only usable Cancel time counts and a changed target restarts the count. |
 | End of video `Endscreen` | Partial | Check replay, Play now and cancellation at a real natural end. No download. |
@@ -356,7 +366,7 @@ See [Comments.kt](src/main/java/applet/Comments.kt), [Drafts.kt](src/main/java/a
 | No comments `Cempty` | Partial | Explain empty discussions. Check whether the first comment has a matching form. |
 | Comments off `Coff` | ✅ Done | Distinguish comments turned off from an empty thread. |
 | Write a comment `Cwrite` | Partial | Save, post or discard a draft. Offer copy when setup or the form requires it. |
-| Reply `Creply` | Partial | Keep a draft per parent. Check parent and form before sending. |
+| Reply `Creply` | Partial | Keep a draft per target. Check the close button, suggested handle, restored text and posting form before sending. Verify a confirmed child reply appears in the original thread. |
 | Comment posted `Cposted` | Partial | Confirm a new comment ID and show a returned row. Live verification due. |
 | Comment failed `Cfail` | Partial | Keep drafts on failure. Check again reads without resending. |
 | Comment menu `Cmenu` | Handoff | Copy or visit a channel here. Open the site for translation and reports. |
@@ -404,7 +414,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Channel home `Channel` | Partial | Browse tabs and subscribe with a verified header control. |
-| Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. |
+| Posts `Chposts` | Partial | Open a poll or discussion here. Vote on YouTube. |
 | Videos `Chvideos` | Partial | Browse channel uploads. |
 | Shorts `Chshorts` | Partial | Open the channel's Shorts. |
 | Live `Chlive` | Partial | Browse supplied broadcasts. |
@@ -416,7 +426,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Search in channel `Chsearch` | ✅ Done | Search within the channel. Wait for completion before reporting a count. |
 | Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |
 | Hide user `Chblock` | Blocked | No verified owner control or outcome for hiding a user. |
-| Post and comments `Postpage` | Handoff | Read and share here. Finish reactions and replies on YouTube. |
+| Post and comments `Postpage` | Partial | [Replies](src/main/java/applet/PostReplies.kt) use the [matching post and parent](site/postReplies.ts). Check a live thread, pagination and return position on Android. The comment menu offers Copy text and Go to channel. Writing and reactions use YouTube. |
 | Channel with nothing yet `Chempty` | Partial | Show an empty channel. Subscribe when the header identifies it. |
 
 ### You, history and playlists
@@ -430,7 +440,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | Your channel `Mychannel` | Partial | Show a known channel. Open Studio to manage videos or edit. |
 | Edit channel `Editch` | Blocked | Edit the channel in Studio with a verified owner. |
 | Create a channel `Createch` | Blocked | Channel creation needs YouTube and remains deferred. |
-| History `History` | Partial | Read, search and filter. A repeated video does not identify one visit for removal. |
+| History `History` | Partial | On Samsung, You, History, View all and a video menu opened the in-app review. Cancel returned to the same rows. Check the processed reply, stale menu, duplicate videos and refreshed list with disposable history before claiming live removal. |
 | Search history `Histsearch` | ✅ Done | Search available history entries. |
 | History empty `Histempty` | ✅ Done | Explain an empty history separately from load failure. |
 | History options `Histmenu` | Handoff | Open the relevant history controls on the site. |
@@ -475,7 +485,7 @@ See [Creating.kt](src/main/java/applet/Creating.kt), [Drafts.kt](src/main/java/a
 | You're live `Livenow` | Blocked | No local capture, encoder or broadcast controls. |
 | End stream `Liveendq` | Blocked | Stop the broadcast and confirm its end in Studio. |
 | Create a post `Postnew` | Partial | Draft text, poll or quiz. Media and publishing need YouTube and a channel. |
-| Your videos `Myvideos` | Blocked | The published inventory belongs to Studio. Local drafts remain separate. |
+| Your videos `Myvideos` | Partial | With a known handle, browse the channel’s Videos, Shorts or Live tabs. Private uploads and editing require Studio. Local drafts remain separate. |
 | Video numbers `Myvideo` | Blocked | Studio supplies analytics. |
 | Your video menu `Myvmenu` | Blocked | Use Studio to manage a published video. |
 | Delete video `Myvdel` | Blocked | Only Studio handles permanent deletion. |
@@ -492,7 +502,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | No notifications `Notifempty` | ✅ Done | Explain an empty list and offer settings or YouTube. |
 | Allow notifications `Pushask` | Blocked | No applet push registration or permission flow. |
 | Settings `Settings` | Partial | Local preferences sit beside site links. Family Center opens help. |
-| Account `Setacc` | Partial | The channel name can appear. The user ID needs the provider page. |
+| Account `Setacc` | Partial | Open the known channel and watch history here. The account ID needs the provider page. |
 | Google Account page `Googleacc` | Handoff | Open Google Account in the external browser. Check its identity separately. |
 | Time management `Settime` | ✅ Done | Compare rolling daily averages and set break or bedtime reminders. |
 | Shorts limit `Shlimitset` | ✅ Done | Choose a daily allowance or turn the limit off. |
@@ -515,7 +525,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | Language `Langpick` | Blocked | English text needs resources, translations and a decision on supported languages. |
 | Your data in YouTube `Yourdata` | Blocked | Open Google Account for YouTube data. |
 | Report history `Rephist` | Blocked | Open YouTube for report history. |
-| Help and feedback `Help` | Partial | Feedback leads to the account menu. Confirm a direct form. |
+| Help and feedback `Help` | Partial | You and Settings open the same help screen. Feedback still leads to the account menu. Confirm a direct form. |
 | Send feedback `Feedback` | Blocked | No verified feedback form or receipt here. |
 | Original page `Original` | Partial | The SDK owns browser options. |
 | About `About` | ✅ Done | Read app information and licence notices. |

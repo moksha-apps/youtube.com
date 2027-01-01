@@ -2,6 +2,7 @@ import type { Control } from '@moksha/page';
 import { ORIGIN, ownerId, ownerIn, signedOut, GUEST } from './identity.ts';
 import { direct, expectingSuggestions, initialData, type Answer } from './network.ts';
 import { readAbout, readPage, unavailableChannel, type Page } from './normalize.ts';
+import { postReplies, tookPostReplies } from './postReplies.ts';
 import { accept, holds, info, reject, replies } from './store.ts';
 import { endsOf, only, type Json } from './values.ts';
 
@@ -133,6 +134,7 @@ async function chip(key: string, path: string, { text }: Json) {
 
 /** An answer to the page's own request for rows. */
 export function took(answer: Answer) {
+  if (answer.path.startsWith('/post/') && tookPostReplies(answer)) return;
   const { key, since } = names.get(answer.path) ?? { key: '', since: 0 };
   // The first rows of a list came with [load]. The website reads them again when it moves there.
   if (answer.kind === 'page' || !key || !holds(key) || answer.path !== here()) return;
@@ -184,6 +186,7 @@ const once = (work: (key: string, path: string, rest: Json) => Promise<void>): C
 export const lists = {
   load: once(load),
   more: once(more),
+  morePostReplies: once((key, path, args) => postReplies(key, path, args, go)),
   chip: once(chip),
   /** Home is already in the document the website started with, so it needs no request. */
   first: ({ key }: { key: string }) => {

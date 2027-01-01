@@ -33,6 +33,8 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
     val acts: List<Pair<String, String>> = emptyList(),
     val preview: String = "",
     val publishedAtMs: Long = 0,
+    /** Where to recheck the original video menu when saving a queued item. Never persisted. */
+    val queuedFrom: From? = null,
 ) : Entry {
     val path get() = "/watch?v=$id"
     val facts get() = meta.ifEmpty { listOf(views, age).filter(String::isNotEmpty).joinToString(" · ") }
@@ -88,7 +90,7 @@ object Read {
             "off" -> false
             else -> it.opt("subscribed") as? Boolean
         })
-        "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),
+        "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote").lowercase(), it.optJSONArray("images").words(),
             it.optJSONObject("poll")?.optJSONArray("choices").objects().map { one -> Choice(one.optString("text"), one.optString("share"), one.optBoolean("chosen"), one.optString("image")) },
             it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"), it.optBoolean("open") && !it.optBoolean("members"))
         // Older cached comments inferred "verified" from a substring anywhere in a badge.

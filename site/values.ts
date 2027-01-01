@@ -69,6 +69,41 @@ export function seconds(value: unknown): number | undefined {
   return undefined;
 }
 
+/** Shared links can use seconds, 90s or 1h2m3s. Keep a real zero distinct from a missing time. */
+function sharedTime(value: string) {
+  const plain = seconds(value);
+  if (plain !== undefined) return plain;
+  const parts = /^(?:([0-9]{1,5})h)?(?:([0-9]{1,7})m)?(?:([0-9]{1,8})s)?$/.exec(value);
+  if (!parts || !value) return undefined;
+  return seconds(Number(parts[1] ?? 0) * 3600 + Number(parts[2] ?? 0) * 60 + Number(parts[3] ?? 0));
+}
+
+/** Keep links from descriptions, comments and chat in the player, including its active discussion. */
+function sharedVideo(to: URL, own: boolean): string | undefined {
+  const query = to.searchParams;
+  const watch = own && to.pathname === '/watch';
+  const id = watch ? query.get('v') : to.hostname === 'youtu.be'
+    ? /^\/([\w-]{11})\/?$/.exec(to.pathname)?.[1]
+    : own ? /^\/(?:live|embed)\/([\w-]{11})\/?$/.exec(to.pathname)?.[1] : undefined;
+  if (!isVideo(id) || query.getAll('v').length !== (watch ? 1 : 0) || query.has('end') || query.has('clip')) return;
+  const path = new URLSearchParams({ v: id });
+  for (const [key, pattern] of [['list', /^[\w-]{2,128}$/], ['index', /^\d{1,6}$/], ['lc', /^[\w.-]{1,256}$/]] as const) {
+    const values = query.getAll(key);
+    if (values.length > 1 || values.length === 1 && !pattern.test(values[0]!)) return;
+    if (values.length) path.set(key, values[0]!);
+  }
+  if (path.has('index') && !path.has('list')) return;
+  const times = [...query.getAll('t'), ...query.getAll('start'), ...query.getAll('time_continue')];
+  if (to.hash.startsWith('#t=')) times.push(to.hash.slice(3));
+  else if (to.hash) return;
+  if (times.length) {
+    const time = times.length === 1 ? sharedTime(times[0]!) : undefined;
+    if (time === undefined) return;
+    path.set('t', String(time));
+  }
+  return '/watch?' + path;
+}
+
 /** Where an endpoint leads: a path on YouTube, or a full address anywhere else. */
 export function target(endpoint: Json): string {
   if (!endpoint) return '';
@@ -102,11 +137,18 @@ export function target(endpoint: Json): string {
   if (!url) return '';
   try {
     let to = new URL(url, 'https://m.youtube.com');
-    const own = () => ['m.youtube.com', 'www.youtube.com', 'youtube.com'].includes(to.hostname);
+    const own = () => ['https://m.youtube.com', 'https://www.youtube.com', 'https://youtube.com'].includes(to.origin) &&
+      !to.username && !to.password;
     // YouTube's own way out names where it goes. That address is as unknown as any other, so it is checked like one.
     const out = own() && to.pathname === '/redirect' ? to.searchParams.get('q') : null;
     if (out) to = new URL(out);
-    if (to.protocol !== 'https:' && to.protocol !== 'http:') return '';
+    if (to.username || to.password || to.protocol !== 'https:' && to.protocol !== 'http:') return '';
+    if (to.protocol === 'https:' && !to.port) {
+      const video = sharedVideo(to, own());
+      if (video) return video;
+      // Never pass an ambiguous ID or an unsupported clip through the player's partial path parser.
+      if (own() && /^\/(?:watch$|embed\/|live\/)/.test(to.pathname)) return to.href;
+    }
     if (own()) return to.pathname + to.search;
     return to.href;
   } catch { return ''; }

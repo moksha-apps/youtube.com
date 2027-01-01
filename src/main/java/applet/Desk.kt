@@ -29,7 +29,7 @@ enum class Part(val title: String) {
 @Stable sealed class Place {
     val list = LazyGridState()
     /** A list of the website, by its address. */
-    class Page(val path: String, val title: String = "") : Place() {
+    class Page(val path: String, val title: String = "", val postThread: PostThread? = null) : Place() {
         var filter by mutableStateOf("All")
         var order by mutableStateOf("YouTube order")
         /** What a search is narrowed to. It is part of [path] too. */
@@ -356,7 +356,11 @@ data class Spot(val place: Place, val tab: Tab, val depth: Int)
 @Stable
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
-    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }.apply { seen = ::wants }
+    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key ->
+        val path = key.removePrefix("page:")
+        key == "me" || key == "suggest" || roots.values.any { it.path == path } ||
+            stacks.values.any { stack -> stack.any { it is Place.Page && (it.path == path || it.postThread?.key == key) } }
+    }.apply { seen = ::wants }
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }.apply { seen = ::watches }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(Stores.open(context, App.settings(owner, live.person.handle)), Vault.notes(context))
@@ -434,6 +438,14 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
      * is said, with a way back to it, and the place to write under those comments says it too.
      */
     fun dismiss() {
+        if ((sheet as? Sheets.SaveVideo)?.fromQueue == true && proven && !actions.busy) {
+            sheet = Sheets.QueueOptions
+            return
+        }
+        if (sheet == Sheets.QueueOptions && proven) {
+            sheet = Sheets.Queue
+            return
+        }
         val left = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }
         val draft = left?.let { drafts.of(it.video, it.parent) }
         val video = when (val current = sheet) {
@@ -512,7 +524,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Whether the list of [key] is asked for again when nothing came. A page that waits out of sight does that when it is back. */
     private fun wants(key: String): Boolean {
         val page = place as? Place.Page
-        if (page != null && (page.path == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
+        if (page != null && (page.path == key || page.postThread?.key == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
         // One that was left is not wanted any more. What was asked for goes on when it is opened again.
         return false
     }
@@ -682,15 +694,18 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     var watchSource by mutableStateOf<Pair<Video, From>?>(null)
         private set
 
-    fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
+    fun play(video: Video, from: From? = null, tapped: Tapped? = null, comments: Boolean = false) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
         if (video.unavailable) app.tell("This video is not available", open = true)
         // A card belongs to the account, so its Play does not wait for the account to be proven again.
         else if (!live.guest && !proven) app.tell("Wait for YouTube to verify this page and try again", open = true)
         else player.consent(video.id) {
-            watchSource = if (from?.context == MAIN && (from.path == Actions.WATCH_LATER || video.acts.any { it.first == "later" })) video to from else null
+            watchSource = if (from?.context == MAIN) video to from else null
             player.play(if (list == null) video else video.copy(set = list), tapped)
-            player.panel = Panel.NONE
+            if (player.id == video.id) {
+                player.thread = null
+                player.panel = if (comments) Panel.COMMENTS else Panel.NONE
+            }
         }
     }
 
@@ -736,11 +751,13 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
-    data class Feedback(val change: Change, val from: From) : Sheets
-    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val offered: Set<String>, val fromPlayer: Boolean) : Sheets {
+    data class Feedback(val change: Change, val from: From, val historyRow: Video? = null) : Sheets
+    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val fromPlayer: Boolean,
+                         val fromQueue: Boolean = false) : Sheets {
         val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
     }
     data class PostMenu(val post: Post) : Sheets
+    data class PostCommentMenu(val page: Place.Page, val comment: Comment, val list: Listing) : Sheets
     data object History : Sheets
     /** [head] is what the website says about the channel, and [path] the page that is open. */
     data class ChannelMenu(val head: JSONObject, val path: String) : Sheets
@@ -776,7 +793,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class PersonMenu(val person: Person) : Sheets
     data object Sleep : Sheets
     data class CommentOptions(val video: String, val comment: Comment) : Sheets
-    data class Draft(val video: String, val parent: String = "", val author: String = "") : Sheets { val wish = Wish() }
+    data class Draft(val video: String, val parent: String = "", val author: String = "",
+        val thread: String = parent, val handle: String = "") : Sheets { val wish = Wish() }
     data object Talk : Sheets
     /** What the live chat shows. */
     data object Chat : Sheets

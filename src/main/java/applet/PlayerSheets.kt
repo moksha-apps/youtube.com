@@ -261,7 +261,8 @@ internal fun There(desk: Desk, change: Change) {
     // Each try by itself, because they can be about different playlists or directions.
     noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { if (here()) desk.actions.hide(attempt) } }
     if (change.feedback) {
-        Label("YouTube has no direct link to this recommendation.", Modifier.padding(Gutter), color = muted)
+        Label(if (change.effect == "forget") "Check your watch history before trying to remove this video again."
+            else "YouTube has no direct link to this recommendation.", Modifier.padding(Gutter), color = muted)
         Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
     } else Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN, enabled = !checking) {
         if (here()) desk.actions.visit(change)

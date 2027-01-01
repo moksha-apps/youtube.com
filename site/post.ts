@@ -3,13 +3,14 @@ import { begin, settled } from './evidence.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
 import { all, isVideo, source } from './values.ts';
-import { commentsFor, partOf } from './watch.ts';
+import { commentsFor, partOf, replyTarget } from './watch.ts';
 
 interface Post {
   owner: string;
   id: string;
   video: string;
   parent: string;
+  thread: string;
   text: string;
   target: string;
   submissionId: string;
@@ -27,7 +28,7 @@ function findDestination(call: Post) {
     const header = oneControl([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer')]);
     return header && commentsFor(call.video, '', parameters(header, false)) ? header : null;
   }
-  if (!commentsFor(call.video, call.parent)) return null;
+  if (!replyTarget(call.video, call.parent, call.thread)) return null;
   if (!/^[\w.-]{1,220}$/.test(call.parent)) return null;
   return oneControl([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')].filter(one => source(one)?.commentId === call.parent));
 }
@@ -58,17 +59,27 @@ function findEditor(call: Post, root: HTMLElement) {
   return send ? { field, send, key: formKey } : null;
 }
 
-/** Runs only after a person presses Post. Opening the empty editor cannot submit a draft or create a channel. */
-export async function preparePost(call: Post) {
+/** A matching, open editor is stronger evidence than stale setup metadata. This read never opens a form. */
+export function postStatus(call: Post) {
   if (!call.owner || call.owner === GUEST || account() !== call.owner || !isVideo(call.video) || !partOf(call.video)) return { ready: false };
+  const root = destination(call);
+  if (root && editor(call, root)?.field.value === '') return { ready: true };
   // Channel setup replaces the form entirely, so detect it before requiring a matching form identifier.
   const header = underVideo(() => oneControl([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer')]));
   const create = source(header)?.createRenderer;
   if (all(create, 'prepareAccountEndpoint').length || all(create, 'channelCreationFormEndpoint').length) return { ready: false, channel: true };
-  const root = destination(call);
   if (!root) return { ready: false };
   const data = call.parent ? source(root) : source(root)?.createRenderer;
   if (all(data, 'prepareAccountEndpoint').length || all(data, 'channelCreationFormEndpoint').length) return { ready: false, channel: true };
+  return parameters(root, !!call.parent) ? { ready: false, channel: false } : { ready: false };
+}
+
+/** Runs only after a person presses Post. Opening the empty editor cannot submit a draft or create a channel. */
+export async function preparePost(call: Post) {
+  const status = postStatus(call);
+  if (status.ready || status.channel) return status;
+  const root = destination(call);
+  if (!root) return { ready: false };
   if (!editor(call, root)) {
     const opener = underVideo(() => oneControl([...root.querySelectorAll<HTMLElement>('button')].filter(button => {
       if (button.closest('ytm-commentbox-renderer, ytm-comment-reply-dialog-renderer') || button.matches(':disabled, [aria-disabled=true]')) return false;
