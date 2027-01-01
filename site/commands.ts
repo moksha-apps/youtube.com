@@ -5,6 +5,7 @@ import { allowed, go, here } from './browse.ts';
 import { account, GUEST } from './identity.ts';
 import { drawnControl, oneControl, underVideo } from './player.ts';
 import { posting, preparePost } from './post.ts';
+import { playlistChooser, playlistOptions } from './playlistPicker.ts';
 import { feedbackEffect } from './feedback.ts';
 import { openVideoMenu, recommendation, rowIsCurrent } from './rows.ts';
 import { all, find, isVideo, source } from './values.ts';
@@ -99,9 +100,14 @@ function libraryButton(call: Call) {
 /** A generic Save button may select another playlist. Only press a single edit naming this exact resource. */
 const listOf = (call: Call) => call.effect === 'later' ? 'WL' : call.list;
 
+function playlistSource(call: Call) {
+  if (call.page === 'watch:' + call.id) return call.video === call.id && isVideo(call.id) ? partOf(call.id) : null;
+  return rowIsCurrent(call.page) ? document : null;
+}
+
 function playlistButton(call: Call) {
   const list = listOf(call);
-  if (!isVideo(call.id) || !editableList(list) || !rowIsCurrent(call.page)) return null;
+  if (!isVideo(call.id) || !editableList(list) || !playlistSource(call)) return null;
   const removing = call.to === 'false' && call.now === 'true';
   if (removing) {
     if (call.page !== '/playlist?list=' + list || !call.entry || call.entry.length > 220) return null;
@@ -113,7 +119,7 @@ function playlistButton(call: Call) {
     if (box.width <= 0 || box.height <= 0) return null;
   } else if (call.now !== 'false' || call.to !== 'true' || call.entry) return null;
   const choices = [...document.querySelectorAll<HTMLElement>('ytm-thumbnail-overlay-toggle-button-renderer, yt-toggle-button-view-model, ytm-menu-service-item-renderer, yt-list-item-view-model')];
-  const buttons: HTMLElement[] = [];
+  const buttons: HTMLElement[] = removing ? [] : playlistOptions(call.id, list);
   for (const choice of choices) {
     if (!drawnControl(choice)) continue;
     const edits = all(source(choice), 'playlistEditEndpoint');
@@ -316,8 +322,20 @@ export const commandControls = {
     if (feedbackEffect(call.effect)) return { opened: validFeedback(call) &&
       (!!suggestion(call) || openVideoMenu(call.page, call.id, '')) };
     if (!['later', 'playlist'].includes(call.effect)) return { opened: false };
+    if (call.page === 'watch:' + call.id) return { opened: !!playlistSource(call) };
     return { opened: !!underVideo(() => playlistButton(call)) || openVideoMenu(call.page, call.id, call.entry) };
   },
+  /** Called only while preparing a confirmed addition. The actual edit still runs through the command guard. */
+  showPlaylistChoices: (call: Call) => underVideo(() => {
+    if (!call.owner || call.owner === GUEST || call.owner !== account() || !isVideo(call.id) ||
+        !['later', 'playlist'].includes(call.effect) || !editableList(listOf(call)) ||
+        call.now !== 'false' || call.to !== 'true' || call.entry) return { opened: false };
+    const scope = playlistSource(call);
+    if (!scope || playlistButton(call)) return { opened: false };
+    const chooser = playlistChooser(call.id, scope);
+    chooser?.click();
+    return { opened: !!chooser };
+  }),
   savedLists: async ({ owner }: { owner: string }) => {
     if (!owner || owner === GUEST || account() !== owner) return {};
     const result = await savedLists();

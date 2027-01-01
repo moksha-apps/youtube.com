@@ -688,7 +688,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         // A card belongs to the account, so its Play does not wait for the account to be proven again.
         else if (!live.guest && !proven) app.tell("Wait for YouTube to verify this page and try again", open = true)
         else player.consent(video.id) {
-            watchSource = if (from?.context == MAIN && (from.path == Actions.WATCH_LATER || video.acts.any { it.first == "later" })) video to from else null
+            watchSource = if (from?.context == MAIN) video to from else null
             player.play(if (list == null) video else video.copy(set = list), tapped)
             if (player.id == video.id) {
                 player.thread = null
@@ -740,7 +740,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
     data class Feedback(val change: Change, val from: From, val historyRow: Video? = null) : Sheets
-    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val offered: Set<String>, val fromPlayer: Boolean) : Sheets {
+    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val fromPlayer: Boolean) : Sheets {
         val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
     }
     data class PostMenu(val post: Post) : Sheets

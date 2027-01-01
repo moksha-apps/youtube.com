@@ -112,8 +112,7 @@ class Actions(private val desk: Desk) {
         if (desk.live.guest) return desk.app.tell("Sign in to save videos", "Sign in", open = true) { desk.app.add() }
         if (!desk.proven || busy || card == null && (!desk.provenHere || desk.player.id != id)) return
         val source = if (card != null) card.from else desk.watchSource?.takeIf { it.first.id == id }?.second
-        val video = card?.video ?: desk.watchSource?.first?.takeIf { it.id == id }
-        desk.sheet = Sheets.SaveVideo(id, title, short, source, video?.acts.orEmpty().map { it.first }.toSet(), card == null)
+        desk.sheet = Sheets.SaveVideo(id, title, short, source, card == null)
     }
 
     fun saveOnSite(sheet: Sheets.SaveVideo) = visit(Change("saved", sheet.id, "", "", "Save to a playlist",
@@ -474,6 +473,8 @@ class Actions(private val desk: Desk) {
             if (result != null && !result.optBoolean("available")) return false
         }
         var opened = !change.editsList && !change.feedback
+        val adding = change.editsList && change.to == "true"
+        var chooser = false
         repeat(32) { turn ->
             if (proof.take(800)?.owner != desk.owner || !current()) return false
             if (!opened) {
@@ -483,6 +484,12 @@ class Actions(private val desk: Desk) {
             }
             if (opened && proof.take(800)?.owner == desk.owner && current() &&
                 feed.tell("readyChange", arguments)?.optBoolean("ready") == true) return true
+            if (adding && opened && !chooser && current()) {
+                // Stop early on a menu with no exact edit or read-only selector. Never repeat a lost press.
+                val result = feed.tell("showPlaylistChoices", arguments)
+                chooser = result == null || result.optBoolean("opened")
+                if (!chooser && turn >= 7) return false
+            }
             delay(if (turn < 5) 80 else 160)
         }
         return false

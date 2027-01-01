@@ -119,8 +119,13 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
             val count = checkedList?.optString("count").orEmpty().ifBlank { option.count }
             val details = listOf(privacy, count).filter(String::isNotBlank).joinToString(" · ")
             val edit = entryChange(sheet.id, sheet.path, id, checkedList?.optString("entry").orEmpty(), selected == true)
-            val from = if (selected == true) From(MAIN, "/playlist?list=$id")
-                else sheet.source?.takeIf { (id == "WL" && "later" in sheet.offered) || "save:$id" in sheet.offered }
+            // Cached menus can omit a live edit. Recheck the original card or the exact current player on Done.
+            val from = when {
+                selected == true -> From(MAIN, "/playlist?list=$id")
+                sheet.source != null -> sheet.source
+                sheet.fromPlayer -> From(PLAYER, "watch:${sheet.id}")
+                else -> null
+            }
             val picked = pick?.change?.list == id
             when {
                 edit != null && desk.actions.unsettled(edit, attempts).isNotEmpty() ->
