@@ -33,6 +33,8 @@ internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() el
     val acts: List<Pair<String, String>> = emptyList(),
     val preview: String = "",
     val publishedAtMs: Long = 0,
+    /** Where to recheck the original video menu when saving a queued item. Never persisted. */
+    val queuedFrom: From? = null,
 ) : Entry {
     val path get() = "/watch?v=$id"
     val facts get() = meta.ifEmpty { listOf(views, age).filter(String::isNotEmpty).joinToString(" · ") }

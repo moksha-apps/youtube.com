@@ -18,8 +18,8 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
     val acts = remember(video) { if (sheet.from == null) emptySet() else video.acts.map { it.first }.toSet() }
     fun leave() { desk.sheet = null }
     SheetTitle(video.title, video.by.name)
-    Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video) }
-    Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video, next = true) }
+    Line(Glyph.QUEUE, "Add to queue") { leave(); desk.enqueue(video.copy(queuedFrom = sheet.from)) }
+    Line(Glyph.NEXT, "Play next") { leave(); desk.enqueue(video.copy(queuedFrom = sheet.from), next = true) }
     if (desk.player.queue.isNotEmpty()) Line(Glyph.LIST, "View queue") { leave(); desk.viewQueue() }
     val watchLater = sheet.from?.path == Actions.WATCH_LATER
     if (sheet.from != null && (watchLater || "later" in acts)) {
@@ -240,7 +240,12 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         }
     }
     if (videos.isNotEmpty()) {
-        Line(Glyph.QUEUE, "Add all to queue") { leave(); desk.player.editQueue { addAll(videos) }; desk.queued("${videos.size} added to queue") }
+        Line(Glyph.QUEUE, "Add all to queue") {
+            leave()
+            val from = From(MAIN, path)
+            desk.player.editQueue { addAll(videos.map { it.copy(queuedFrom = from) }) }
+            desk.queued("${videos.size} added to queue")
+        }
         Line(Glyph.DRAG, "Arrange playback", "Choose an order for this time only") { leave(); desk.open(Place.Arrange(videos)) }
     }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(path, name) }

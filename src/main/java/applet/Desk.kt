@@ -438,6 +438,14 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
      * is said, with a way back to it, and the place to write under those comments says it too.
      */
     fun dismiss() {
+        if ((sheet as? Sheets.SaveVideo)?.fromQueue == true && proven && !actions.busy) {
+            sheet = Sheets.QueueOptions
+            return
+        }
+        if (sheet == Sheets.QueueOptions && proven) {
+            sheet = Sheets.Queue
+            return
+        }
         val left = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }
         val draft = left?.let { drafts.of(it.video, it.parent) }
         val video = when (val current = sheet) {
@@ -744,7 +752,8 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
     data class Feedback(val change: Change, val from: From, val historyRow: Video? = null) : Sheets
-    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val fromPlayer: Boolean) : Sheets {
+    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val fromPlayer: Boolean,
+                         val fromQueue: Boolean = false) : Sheets {
         val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
     }
     data class PostMenu(val post: Post) : Sheets

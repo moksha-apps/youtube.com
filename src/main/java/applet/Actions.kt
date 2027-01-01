@@ -302,6 +302,7 @@ class Actions(private val desk: Desk) {
         val owner = desk.me
         fun current() = desk.proven && desk.inSight && desk.live.visits == visit && desk.me == owner &&
             desk.spot == spot && desk.showing === sheet && (suggestion == null || suggestion.current(desk)) &&
+            (picker == null || desk.queuedForSave(picker)) &&
             (!fromWatch || desk.provenHere && !desk.player.away && desk.player.id == video) && (context == MAIN || desk.provenHere && !desk.player.away && desk.player.id == video)
         if (!current()) return tell("Wait for YouTube to finish loading")
         val arguments = args("effect" to change.effect, "id" to change.id, "now" to change.now, "to" to change.to,
@@ -326,7 +327,7 @@ class Actions(private val desk: Desk) {
                         tell(if (change.to == "true") "Subscribed" else "Unsubscribed")
                     }
                     if (change.editsList || change.effect == "kept") {
-                        if (current()) desk.sheet = null
+                        if (current()) desk.dismiss()
                         val label = when (change.effect) {
                             "later" -> "Watch later"
                             "kept" -> "your playlists"

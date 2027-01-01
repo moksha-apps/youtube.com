@@ -63,13 +63,18 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
     val playing = if (desk.onVideo(sheet)) desk.live.playing.now else null
     val visit = desk.live.visits
     val owner = desk.me
+    if (sheet.fromQueue && desk.proven && !desk.queuedForSave(sheet)) {
+        SheetTitle("The queue changed", "Choose a video again.")
+        Line(Glyph.QUEUE, "Return to queue") { if (desk.sheet === sheet) desk.sheet = Sheets.Queue }
+        return
+    }
     val visible = desk.inSight && desk.proven && !desk.live.guest && owner.isNotEmpty() &&
         (!desk.onVideo(sheet) || desk.provenHere && !desk.player.away) &&
         (!sheet.fromPlayer || desk.player.id == sheet.id) &&
         (sheet.source?.context != PLAYER || sheet.source.path == "related:${desk.player.id}")
     fun current() = visible && desk.sheet === sheet && desk.inSight && desk.proven && desk.me == owner &&
         desk.live.visits == visit && desk.live.main.now === main && (!desk.onVideo(sheet) || desk.live.playing.now === playing) &&
-        (!sheet.fromPlayer || desk.player.id == sheet.id) &&
+        (!sheet.fromPlayer || desk.player.id == sheet.id) && desk.queuedForSave(sheet) &&
         (sheet.source?.context != PLAYER || sheet.source.path == "related:${desk.player.id}")
 
     // Keep the last rows during the slide out. Losing proof still removes them immediately.
@@ -185,8 +190,15 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
         Action(label, Modifier.fillMaxWidth().padding(Gutter, 12.dp), Tone.MAIN, enabled = !busy) {
             if (current()) {
                 val selected = pick
-                if (selected == null) desk.sheet = null else desk.actions.editList(selected.change, selected.from)
+                if (selected == null) desk.dismiss() else desk.actions.editList(selected.change, selected.from)
             }
         }
     }
+}
+
+internal fun Desk.queuedForSave(sheet: Sheets.SaveVideo): Boolean = when {
+    !sheet.fromQueue -> true
+    sheet.fromPlayer -> player.stage != Stage.HIDDEN && player.id == sheet.id
+    sheet.source?.context == PLAYER && sheet.source.path != "related:${player.id}" -> false
+    else -> player.queue.any { it.id == sheet.id } || player.above.any { it.id == sheet.id }
 }

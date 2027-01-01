@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 102 partial, 61 blocked and 15 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 107 partial, 61 blocked and 10 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -116,7 +116,7 @@ These results describe the checked part of each journey. A phone check covers on
 | Playlist library (12.4) | Partial, fixtures | A header must match the playlist and direction. Check the next live read after saving or removing a playlist. |
 | Recommendation feedback (2.6, 2.7) | Partial, fixtures | A receipt must identify one exact suggestion or channel. No live feedback, Undo or follow-up reason verified. |
 | Subscriptions and ratings (3.3, 4.2, 10.3) | Partial, fixtures | The exact channel, button and submitted change must agree. Verify live changes and interrupted review with permission. |
-| Queue (2.4, 6.1) | Partial, phone checked | A Home item remained in the queue after switching to You and back. View queue and removal worked. Check reordering and repeat during playback. |
+| Queue (2.4, 6.1) | Partial, phone checked | A Home item remained in the queue after switching to You and back. Queue options opened the playlist picker for the same title without starting playback. Back returned through the options to that item. Removing it restored Home. Check reordering and repeat during playback. |
 | Share and Shorts (5.3, 9.1, 9.2) | Partial, phone and fixtures | On Samsung a paused Short opened Share and its QR code, then Quality. Back returned from both. Check the original card's tab and public sharing separately. |
 | Comments and replies (8.1 to 8.4) | Partial, phone and fixtures | On Samsung both local orders changed the discussion. A thread showed its replies. The editor explained channel setup before typing. Fixtures cover a confirmed first reply, delayed ordering, removed rows and a single return to the top per sort. No live post, reply or vote. |
 | Notifications (15.1) | Partial, phone and fixtures | The bell showed an empty list and a YouTube link on Samsung. Grouped rows, filters, temporary hiding and exact linked comment IDs have regression checks. A real matching row is still needed. |
@@ -328,7 +328,7 @@ See [Queue.kt](src/main/java/applet/Queue.kt), [Arrange.kt](src/main/java/applet
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Queue `Queue` | ✅ Done | Move or remove occurrences and select what plays next. |
-| Queue options `Queuemenu` | Handoff | Clear locally. Save opens playlists without transferring the queue. |
+| Queue options `Queuemenu` | Partial | Clear the queue or pick a video and confirm a playlist change. Check each unique video separately. Creating a playlist for the entire queue still needs YouTube. |
 | Clear queue `Queueclr` | Partial | The question distinguishes waiting videos from an active player. Check immediate reopening and keeping the current video. |
 | Up next `Upnext` | Partial | Check that only usable Cancel time counts and a changed target restarts the count. |
 | End of video `Endscreen` | Partial | Check replay, Play now and cancellation at a real natural end. No download. |
