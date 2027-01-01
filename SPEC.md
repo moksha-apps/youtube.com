@@ -52,7 +52,7 @@ Quick filters include Unwatched and shortcuts for types, recent uploads and live
 
 A channel shows the tabs YouTube supplies, such as videos, Shorts, live, podcasts, playlists and posts. Search this channel scopes a query to an identified channel. About shows available details and links. The channel menu offers sharing, the original page and eligible moderation or report routes. Subscribe here when the header identifies the channel. Membership and hiding a user finish on YouTube. A members-only post and its discussion need current account confirmation.
 
-You brings together personal destinations such as History, playlists, Watch later and creator tools. Guests see a sign-in invitation. If the applet cannot identify an own channel, it can open YouTube's account page. Search or filter loaded history locally. Repeated visits can point to the same video, so individual removal stays unavailable. Use YouTube for pausing or clearing history and for past comments, posts and live messages.
+You brings together personal destinations such as History, playlists, Watch later and creator tools. Guests see a sign-in invitation. If the applet cannot identify an own channel, it can open YouTube's account page. Search or filter loaded history locally. A verified video menu can offer **Remove from watch history**. The confirmation names the video and warns that YouTube may remove more than one viewing. The applet requires one matching row and action on both the loaded list and the live page. It refreshes History and the library after a confirmed removal. An uncertain result can be checked without sending it again. Use YouTube for pausing or clearing history and for past comments, posts and live messages.
 
 ## Watching
 

@@ -192,7 +192,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 11.3 Voice | Check recognized text, cancellation, missing speech service and settings. |
 | 11.4 Recent | Remove one or clear all locally without claiming a site deletion. |
 | 11.5 Hashtag | Check real images, result tabs and return position. |
-| 11.6 History | Find a loaded visit. Keep ambiguous row removal unavailable. |
+| 11.6 History | Find a loaded visit. Confirm only a unique watch history action. Keep ambiguous row removal unavailable. |
 | 11.7 Clear history | Open site history controls. Local search clearing is separate. |
 | 11.8 Pause history | Leave the switch and confirmation on YouTube. |
 | 12.1 Own channel | Handle a missing channel. Creation waits and editing opens Studio. |
@@ -433,7 +433,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | Your channel `Mychannel` | Partial | Show a known channel. Open Studio to manage videos or edit. |
 | Edit channel `Editch` | Blocked | Edit the channel in Studio with a verified owner. |
 | Create a channel `Createch` | Blocked | Channel creation needs YouTube and remains deferred. |
-| History `History` | Partial | Read, search and filter. A repeated video does not identify one visit for removal. |
+| History `History` | Partial | Read, search, filter and review removal for one exact video. Check the processed reply, stale menu, duplicate videos and refreshed list with disposable history before claiming live removal. |
 | Search history `Histsearch` | ✅ Done | Search available history entries. |
 | History empty `Histempty` | ✅ Done | Explain an empty history separately from load failure. |
 | History options `Histmenu` | Handoff | Open the relevant history controls on the site. |

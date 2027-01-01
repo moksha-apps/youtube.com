@@ -1,6 +1,6 @@
 import { all, find, text, type Json } from './values.ts';
 
-export const feedbackEffect = (effect: string) => effect === 'hide' || effect === 'block';
+export const feedbackEffect = (effect: string) => effect === 'hide' || effect === 'block' || effect === 'forget';
 
 export function feedbackName(label: string) {
   return label.trim().toLowerCase().replace(/’/g, "'").replace(/\s+/g, ' ');
@@ -11,7 +11,8 @@ export function feedbackChoice(item: Json) {
   const name = feedbackName(text(item?.text ?? item?.title));
   const icon = item?.icon?.iconType ?? find(item?.leadingImage, 'imageName');
   const effect = name === 'not interested' && (icon === 'HIDE' || icon === 'NOT_INTERESTED') ? 'hide'
-    : name === "don't recommend this channel" && icon === 'REMOVE' ? 'block' : '';
+    : name === "don't recommend this channel" && icon === 'REMOVE' ? 'block'
+    : (name === 'remove from watch history' || name === 'remove from history') && icon === 'DELETE' ? 'forget' : '';
   if (!effect || find(item, 'playlistEditEndpoint') || find(item, 'likeEndpoint')) return null;
   const endpoints = all(item, 'feedbackEndpoint');
   const token = endpoints.length === 1 && endpoints[0]?.feedbackToken;

@@ -65,7 +65,7 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
             }
         }
     }
-    if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
+    if ("forget" in acts && !desk.live.guest && !desk.live.person.privateViewing) FeedbackOption(desk, sheet, "forget")
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
 }

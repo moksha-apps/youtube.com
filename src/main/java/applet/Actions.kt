@@ -36,7 +36,7 @@ internal fun receiptResult(status: String?, page: String? = null): Outcome = whe
  */
 data class Change(val effect: String, val id: String, val now: String, val to: String, val title: String, val how: String, val path: String, val name: String, val lists: List<String> = emptyList(), val entry: String = "", val list: String = "", val channel: String = "") {
     val editsList get() = effect == "later" || effect == "playlist"
-    val feedback get() = effect == "hide" || effect == "block"
+    val feedback get() = effect == "hide" || effect == "block" || effect == "forget"
     val key get() = when (effect) {
         "playlist" -> "playlist $id/$list"
         "block" -> "block $channel"
@@ -44,6 +44,7 @@ data class Change(val effect: String, val id: String, val now: String, val to: S
     }
     val target get() = when {
         effect == "hide" -> "$id.hide"
+        effect == "forget" -> "$id.forget"
         effect == "block" -> "$id.block.$channel"
         effect == "playlist" -> "$id/$list/$entry"
         entry.isNotEmpty() -> "$id $entry"
@@ -144,9 +145,15 @@ class Actions(private val desk: Desk) {
         editList(change, from)
     }
 
-    fun recommend(sheet: Sheets.Feedback) {
+    fun feedbackSent(change: Change): Boolean {
+        // A new visit to the same video can show up on a later read of History.
+        val at = if (change.effect == "forget") desk.feeds.info("page:/feed/history").value?.optLong("at") ?: 0L else 0L
+        return now(change.key, "", at) == "sent"
+    }
+
+    fun confirmFeedback(sheet: Sheets.Feedback) {
         if (desk.sheet !== sheet || !desk.proven || !desk.inSight || busy || !sheet.change.feedback ||
-            !sheet.current(desk) || chosen[sheet.change.key]?.to == "sent") return
+            !sheet.current(desk) || feedbackSent(sheet.change)) return
         press(sheet.change, sheet.from.path, sheet.from.context)
     }
 
@@ -160,6 +167,7 @@ class Actions(private val desk: Desk) {
             change.effect == "like" -> "setLike"
             change.effect == "commentVote" -> "setCommentVote"
             change.effect == "subscribed" -> if (context == PLAYER) "setSubscribed" else "setFollowing"
+            change.effect == "forget" -> "removeHistory"
             change.feedback -> if (context == PLAYER) "sendRelatedRecommendation" else "sendRecommendation"
             change.editsList -> if (context == PLAYER) "setRelated" else "setRow"
             change.effect == "kept" -> "setKept"
@@ -212,6 +220,7 @@ class Actions(private val desk: Desk) {
 
     /** Tries about the same thing that were sent, by this version or an earlier one, and that YouTube never confirmed. */
     fun unsettled(change: Change, writes: List<Submission> = desk.prefs.unsettled()): List<Submission> = writes.filter { write ->
+        if (change.effect == "forget") return@filter write.target == change.target && write.command in setOf("removeHistory", "setRow")
         if (change.feedback && write.command in setOf("sendRecommendation", "sendRelatedRecommendation", "setRow", "setRelated")) {
             return@filter if (change.effect == "hide") write.target == change.target
                 else write.target.endsWith(".block.${change.channel}") || write.target.endsWith(".block")
@@ -305,7 +314,10 @@ class Actions(private val desk: Desk) {
             when (result) {
                 Outcome.DONE -> {
                     chosen[change.key] = Picked(change.to, System.currentTimeMillis())
-                    if (change.feedback) {
+                    if (change.effect == "forget") {
+                        if (current()) desk.sheet = null
+                        tell("Removed from watch history")
+                    } else if (change.feedback) {
                         responses[page to change.id] = change.effect
                         if (current()) desk.sheet = null
                         tell("YouTube received your feedback")
@@ -331,7 +343,8 @@ class Actions(private val desk: Desk) {
                 Outcome.WEBSITE, Outcome.CHANNEL -> if (current()) {
                     if (change.feedback) {
                         desk.sheet = null
-                        tell("YouTube couldn’t identify that recommendation. No feedback sent.")
+                        tell(if (change.effect == "forget") "Couldn’t verify that history entry. Nothing was removed."
+                            else "YouTube couldn’t identify that recommendation. No feedback sent.")
                     } else desk.sheet = Sheets.There(change)
                 }
                 Outcome.FAILED -> tell("Couldn’t make this change. Refresh and try again.")
