@@ -185,6 +185,15 @@ test('the live playlist row and menu must identify the same occurrence and list'
   original.data.videoId = second;
   assert.equal(plan.guard(button, 0), false);
   assert.throws(() => commands.setRow(null, { ...call, target: 'other' }));
+  original.data.videoId = video;
+  assert.equal(plan.guard(button, 0), true);
+  assert.equal(plan.until(), false);
+  settle(editReply(endpoint));
+  assert.equal(plan.until(), true);
+  const review = { owner, id: call.submissionId, attempt: call.attemptId, target: call.target };
+  assert.deepEqual(commandControls.previous(review), { status: 'confirmed' });
+  assert.deepEqual(commandControls.previous({ ...review, attempt: 'another' }), {});
+  assert.deepEqual(commandControls.previous({ ...review, owner: 'other' }), {});
 });
 
 test('saving a playlist requires its own header, direction and playlist endpoint', t => {
@@ -211,6 +220,97 @@ test('saving a playlist requires its own header, direction and playlist endpoint
   assert.equal(commandControls.readyChange(call).ready, false);
 });
 
+const removal = { action: 'ACTION_REMOVE_VIDEO', setVideoId: 'first' };
+const editQuestion = { playlistId: list, actions: [removal] };
+const removeMentions = [['playlistId', list], ['setVideoId', removal.setVideoId], ['action', removal.action]];
+const editReply = (asked = editQuestion, body = { status: 'STATUS_SUCCEEDED', responseContext: {} }) =>
+  ({ kind: 'browse/edit_playlist', status: 200, asked, body, sentAt: Date.now() });
+
+test('one exact successful removal settles a paged playlist without a membership read', async () => {
+  const partial = playlist([occurrence(video, 'again'), { continuationItemRenderer: {} }]);
+  assert.equal(membership(partial, list, video, 'first').removed, false);
+  const attempt = { submissionId: 'paged-remove', target: video + '/' + list + '/first', attemptId: 'specific' };
+  let reads = 0;
+  begin({ ...attempt, kinds: /^browse\/edit_playlist$/, mentions: removeMentions,
+    check: async () => { reads++; return membership(partial, list, video, 'first').removed; } });
+  settle(editReply());
+  const evidence = writeEvidence(null, attempt);
+  assert.equal(evidence.accepted, true);
+  assert.equal(evidence.attemptId, attempt.attemptId);
+  assert.equal(writeEvidence(null, { ...attempt, target: video + '/' + list + '/again' }).accepted, undefined);
+  await new Promise(resolve => setTimeout(resolve, 650));
+  assert.equal(reads, 0);
+});
+
+test('a playlist success cannot borrow the action, occurrence or list from another edit', () => {
+  const attempt = { submissionId: 'strict-remove', target: video + '/' + list + '/first', attemptId: 'strict' };
+  begin({ ...attempt, kinds: /^browse\/edit_playlist$/, mentions: removeMentions });
+  for (const asked of [
+    null, {}, { playlistId: list }, { actions: [removal] },
+    { playlistId: 'PLwrong', actions: [removal] },
+    { playlistId: list, actions: [] },
+    { playlistId: list, actions: [removal, removal] },
+    { playlistId: list, actions: [{ setVideoId: 'first' }] },
+    { playlistId: list, actions: [{ action: 'ACTION_ADD_VIDEO', setVideoId: 'first' }] },
+    { playlistId: list, actions: [{ ...removal, setVideoId: 'again' }] },
+    { playlistId: list, actions: [{ ...removal, addedVideoId: video }] },
+    { playlistId: list, actions: [{ ...removal, playlistId: 'PLwrong' }] },
+    { playlistId: list, actions: [{ nested: removal }] },
+  ]) {
+    settle(editReply(asked));
+    assert.equal(writeEvidence(null, attempt).accepted, undefined);
+  }
+  for (const answer of [
+    { ...editReply(), sentAt: 0 }, { ...editReply(), sentAt: undefined }, { ...editReply(), status: 503 },
+    { ...editReply(), kind: 'other' }, editReply(editQuestion, null),
+    editReply(editQuestion, {}), editReply(editQuestion, { status: 'OTHER' }),
+  ]) {
+    settle(answer);
+    assert.equal(writeEvidence(null, attempt).accepted, undefined);
+  }
+  settle(editReply(editQuestion, { status: 'STATUS_FAILED' }));
+  settle(editReply());
+  assert.equal(writeEvidence(null, attempt).accepted, false);
+});
+
+test('the pending command must also identify exactly one operation, list and entry', () => {
+  const weak = [
+    [], removeMentions.slice(0, 1), removeMentions.slice(1), removeMentions.slice(0, 2),
+    [removeMentions[0], removeMentions[2]], [...removeMentions, removeMentions[0]],
+    [removeMentions[0], removeMentions[2], removeMentions[2]],
+  ];
+  for (const [index, mentions] of weak.entries()) {
+    const attempt = { submissionId: 'weak-' + index, target: 'same', attemptId: 'weak' };
+    begin({ ...attempt, kinds: /^browse\/edit_playlist$/, mentions });
+    settle(editReply());
+    assert.equal(writeEvidence(null, attempt).accepted, undefined);
+  }
+});
+
+test('a missing removal status can still be confirmed by a complete list with another copy', async () => {
+  const attempt = { submissionId: 'complete-list', target: video + '/' + list + '/first', attemptId: 'read-again' };
+  const full = playlist([occurrence(video, 'again')]);
+  begin({ ...attempt, kinds: /^browse\/edit_playlist$/, mentions: removeMentions,
+    check: async () => membership(full, list, video, 'first').removed });
+  settle(editReply(editQuestion, { responseContext: {} }));
+  assert.equal(writeEvidence(null, attempt).accepted, undefined);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(writeEvidence(null, attempt).accepted, true);
+});
+
+test('a successful add still waits for fresh membership of the named video', async () => {
+  const attempt = { submissionId: 'add-read', target: video, attemptId: 'new-item' };
+  let reads = 0;
+  const edit = { action: 'ACTION_ADD_VIDEO', addedVideoId: video };
+  begin({ ...attempt, kinds: /^browse\/edit_playlist$/, mentions: [['playlistId', list], ['addedVideoId', video], ['action', edit.action]],
+    check: async () => { reads++; return membership(playlist([occurrence(video, 'new')]), list, video).selected; } });
+  settle(editReply({ playlistId: list, actions: [edit] }));
+  assert.equal(writeEvidence(null, attempt).accepted, undefined);
+  await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(reads, 1);
+  assert.equal(writeEvidence(null, attempt).accepted, true);
+});
+
 test('a failed edit beats a delayed membership check and ignores unrelated edits in a batch', async () => {
   let release;
   let started;
@@ -221,7 +321,7 @@ test('a failed edit beats a delayed membership check and ignores unrelated edits
     check: () => { started(); return pending; } });
   const edit = { action: 'ACTION_REMOVE_VIDEO', setVideoId: 'entry' };
   const answer = { kind: 'browse/edit_playlist', status: 200, asked: { playlistId: list, actions: [edit] },
-    sentAt: Date.now(), body: { status: 'STATUS_SUCCEEDED', responseContext: {} } };
+    sentAt: Date.now(), body: { responseContext: {} } };
   settle({ ...answer, asked: { playlistId: list, actions: [edit, edit] }, body: { status: 'STATUS_FAILED' } });
   assert.equal(writeEvidence(null, attempt).accepted, undefined);
   settle(answer);
