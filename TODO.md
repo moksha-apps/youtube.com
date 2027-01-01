@@ -137,7 +137,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 1.8 Expiry | Hide private rows, reconnect and reject a different channel until chosen. |
 | 2.1 Browse | Test separate video and channel taps, shelf navigation and muted preview eligibility. |
 | 2.2 Refresh | Pull down, accept new rows and recover from an offline refresh without mixing pages. |
-| 2.3 Poll | Check image choices and the discussion link. Vote only on the original post. |
+| 2.3 Poll | Check that image and text choices open the applet's discussion without voting. Only the labeled voting action should open YouTube. |
 | 2.4 Queue | Add one video or a loaded playlist. View, arrange and play a chosen occurrence before opening the player. |
 | 2.5 Watch later | Reopen the card after saving and check for a confirmed result or a read-only review route. |
 | 2.6 Feedback | Check Not interested on a Home or related card. If the option lacks its own data, the open menu must identify the card through a different action. Check the matching server response. No local Undo. |
@@ -186,7 +186,7 @@ Each number identifies one design journey. The checks below describe where to st
 | 10.3 Unsubscribe | Cancel the question, then confirm from a channel and from the player. Check that only the named channel changes after YouTube confirms. |
 | 10.4 Channel search | Keep the scope through submission, results and Back. |
 | 10.5 Hide user | Leave moderation to the channel owner on YouTube. |
-| 10.6 Post | Check protected content on proof loss. Open the post to participate. |
+| 10.6 Post | Open a thread, read more replies, copy text and visit the author's channel. Check Back, a refreshed post, a missing parent and loss of account proof. Posting and rating remain on YouTube. |
 | 10.7 Join | Check the original channel route. Membership stays external. |
 | 11.1 Search | Type, erase, reuse, submit and return with the keyboard closed. |
 | 11.2 Filters | Apply, reset and check no results against the latest query. |
@@ -257,14 +257,14 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Car
 | Shorts and live in the feed `Homeshelf` | Partial | Open a Short or live card from a shelf. |
 | Mini player `Homemini` | Partial | Restore or close the player above the navigation bar. |
 | Fresh videos ready `Homenew` | Partial | Accept new rows without losing the active feed. |
-| Post and poll in the feed `Homepost` | Handoff | Read the poll here. Open the post to vote or rate it. |
+| Post and poll in the feed `Homepost` | Partial | Poll choices open the post here. Vote on YouTube. Check an existing selection on a device. |
 | Video menu `Vidmenu` | Partial | Queue, share, check playlists and save to Watch later. Give feedback on an identified suggestion. No download. |
 | Added to queue `Queued` | Partial | View opens the queue even before playback. Check the notice above the mini player. |
 | Saved to Watch later `Wlsaved` | ✅ Done | On Samsung, the sheet closed and the card menu showed Saved on reopening. |
 | Not interested `Notint` | Partial | [Feedback](src/main/java/applet/Feedback.kt) checks the card, open menu and receipt. Live verification due. No Undo. |
 | Tell us why `Why` | Blocked | No verified follow-up reason form or receipt. |
 | Channel hidden `Notchan` | Partial | The byline, card and menu must agree. No Undo. Live verification due. |
-| Post menu `Postmenu` | Handoff | Open the post. YouTube may omit feedback. |
+| Post menu `Postmenu` | Partial | Open comments, share, copy the text or link and visit the channel here. Feedback and reports use YouTube. |
 | Subscriptions `Subs` | Partial | Browse recent uploads and select a channel. |
 | Shorts from subscriptions `Subshorts` | Partial | Filter the subscription feed to Shorts. |
 | No subscriptions `Subsempty` | Partial | Check the empty message after loading finishes. |
@@ -408,7 +408,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Design screen | Status | Behaviour or remaining gap |
 | --- | --- | --- |
 | Channel home `Channel` | Partial | Browse tabs and subscribe with a verified header control. |
-| Posts `Chposts` | Handoff | Read posts and polls. Vote on YouTube. |
+| Posts `Chposts` | Partial | Open a poll or discussion here. Vote on YouTube. |
 | Videos `Chvideos` | Partial | Browse channel uploads. |
 | Shorts `Chshorts` | Partial | Open the channel's Shorts. |
 | Live `Chlive` | Partial | Browse supplied broadcasts. |
@@ -420,7 +420,7 @@ See [Heads.kt](src/main/java/applet/Heads.kt), [Feed.kt](src/main/java/applet/Fe
 | Search in channel `Chsearch` | ✅ Done | Search within the channel. Wait for completion before reporting a count. |
 | Channel menu `Chmenu` | Handoff | Open the channel for moderation. Availability depends on the viewer. |
 | Hide user `Chblock` | Blocked | No verified owner control or outcome for hiding a user. |
-| Post and comments `Postpage` | Handoff | Read and share here. Finish reactions and replies on YouTube. |
+| Post and comments `Postpage` | Partial | [Replies](src/main/java/applet/PostReplies.kt) use the [matching post and parent](site/postReplies.ts). Check a live thread, pagination and return position on Android. The comment menu offers Copy text and Go to channel. Writing and reactions use YouTube. |
 | Channel with nothing yet `Chempty` | Partial | Show an empty channel. Subscribe when the header identifies it. |
 
 ### You, history and playlists

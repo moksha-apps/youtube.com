@@ -29,7 +29,7 @@ enum class Part(val title: String) {
 @Stable sealed class Place {
     val list = LazyGridState()
     /** A list of the website, by its address. */
-    class Page(val path: String, val title: String = "") : Place() {
+    class Page(val path: String, val title: String = "", val postThread: PostThread? = null) : Place() {
         var filter by mutableStateOf("All")
         var order by mutableStateOf("YouTube order")
         /** What a search is narrowed to. It is part of [path] too. */
@@ -356,7 +356,11 @@ data class Spot(val place: Place, val tab: Tab, val depth: Int)
 @Stable
 class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     val scope = CoroutineScope(app.scope.coroutineContext + SupervisorJob(app.scope.coroutineContext[Job]))
-    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key -> key.removePrefix("page:").let { path -> stacks.values.any { stack -> stack.any { (it as? Place.Page)?.path == path } } || roots.values.any { it.path == path } } || key == "me" || key == "suggest" }.apply { seen = ::wants }
+    val feeds = Feeds(live.session, MAIN, owner, live.main, scope) { key ->
+        val path = key.removePrefix("page:")
+        key == "me" || key == "suggest" || roots.values.any { it.path == path } ||
+            stacks.values.any { stack -> stack.any { it is Place.Page && (it.path == path || it.postThread?.key == key) } }
+    }.apply { seen = ::wants }
     val around = Feeds(live.session, PLAYER, owner, live.playing, scope) { key -> player.id.isNotEmpty() && key.endsWith(player.id) || key == "replies:${player.id}:${player.thread?.key}" }.apply { seen = ::watches }
     val images = Images(context.cacheDir, owner, scope, memoryOnly = live.person.privateViewing)
     val prefs = Prefs(Stores.open(context, App.settings(owner, live.person.handle)), Vault.notes(context))
@@ -512,7 +516,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     /** Whether the list of [key] is asked for again when nothing came. A page that waits out of sight does that when it is back. */
     private fun wants(key: String): Boolean {
         val page = place as? Place.Page
-        if (page != null && (page.path == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
+        if (page != null && (page.path == key || page.postThread?.key == key || page.order == ACTIVE && key == roots.getValue(Tab.FOLLOWING).path)) return sees(page)
         // One that was left is not wanted any more. What was asked for goes on when it is opened again.
         return false
     }
@@ -744,6 +748,7 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
         val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
     }
     data class PostMenu(val post: Post) : Sheets
+    data class PostCommentMenu(val page: Place.Page, val comment: Comment, val list: Listing) : Sheets
     data object History : Sheets
     /** [head] is what the website says about the channel, and [path] the page that is open. */
     data class ChannelMenu(val head: JSONObject, val path: String) : Sheets

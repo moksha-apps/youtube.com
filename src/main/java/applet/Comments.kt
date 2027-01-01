@@ -191,10 +191,14 @@ private fun WriteBar(desk: Desk, video: String, to: Comment?) {
 }
 
 @Composable
-internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", whole: Boolean = child, thread: String = it.key, current: () -> Boolean = { true }, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 56.dp else Gutter, end = 4.dp, top = 8.dp)) {
+internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: String = "", whole: Boolean = child, thread: String = it.key, current: () -> Boolean = { true }, menu: (() -> Unit)? = null, open: (() -> Unit)? = null) = Row(Modifier.fillMaxWidth().padding(start = if (child) 56.dp else Gutter, end = 4.dp, top = 8.dp)) {
     val comment = it
     val reachable = comment.key.isNotEmpty() && commentPath(video, comment.key) != null
-    Avatar(it.by.avatar, it.by.name, if (child) 26.dp else 34.dp, Modifier.padding(top = 3.dp).clip(if (it.owner) Corner else CircleShape).clickable(role = Role.Button) { if (current()) desk.follow(it.by.path, it.by.name) }, people = !it.owner, label = "Open ${it.by.name}")
+    val author = if (it.by.path.isEmpty()) Modifier else Modifier.clickable(role = Role.Button) {
+        if (current()) desk.follow(it.by.path, it.by.name)
+    }
+    Avatar(it.by.avatar, it.by.name, if (child) 26.dp else 34.dp, Modifier.padding(top = 3.dp).clip(if (it.owner) Corner else CircleShape).then(author),
+        people = !it.owner, label = if (it.by.path.isEmpty()) "" else "Open ${it.by.name}")
     Column(Modifier.weight(1f).padding(start = 12.dp)) {
         if (it.pinned.isNotEmpty()) Row(Modifier.padding(bottom = 3.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.PIN, color = muted, size = 13.dp); Label(it.pinned, Modifier.padding(start = 5.dp), 12, muted, lines = 1) }
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -231,13 +235,14 @@ internal fun CommentRow(desk: Desk, it: Comment, child: Boolean = false, video: 
             }.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) { Icon(Glyph.COMMENT, color = muted, size = 17.dp); Label("Reply", Modifier.padding(start = 6.dp), 13, colors.body, FontWeight.Medium) }
             if (it.hearted) Icon(Glyph.HEART, Modifier.padding(start = 8.dp).semantics { contentDescription = "The channel liked this" }, colors.error, 16.dp, colors.error)
         }
-        val replied = open != null && desk.actions.replied(video, it.key)
+        val replied = reachable && open != null && desk.actions.replied(video, it.key)
         if ((it.replies > 0 || replied) && open != null) Row(Modifier.heightIn(min = 44.dp).clip(Corner).clickable(role = Role.Button, onClick = open).padding(end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Glyph.DOWN, color = link, size = 16.dp)
             Label(if (replied) "View replies" else if (it.replies == 1) "1 reply" else "${it.replies} replies", Modifier.padding(start = 6.dp), 14, link, FontWeight.Bold)
         }
     }
     if (reachable) IconButton(Glyph.MORE, "More about this comment", color = muted, size = 20.dp) { if (current() && desk.player.id == video) desk.sheet = Sheets.CommentOptions(video, comment) }
+    else if (menu != null) IconButton(Glyph.MORE, "More about this comment", color = muted, size = 20.dp) { if (current()) menu() }
 }
 
 @Composable

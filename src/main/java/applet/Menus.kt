@@ -74,15 +74,22 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
 internal fun PostMenu(desk: Desk, post: Post) {
     fun leave() { desk.sheet = null }
     SheetTitle("Post by ${post.by.name}")
-    if (post.id.isEmpty()) return Line(Glyph.PERSON, "Go to channel", enabled = post.by.path.isNotEmpty()) { leave(); desk.follow(post.by.path, post.by.name) }
-    Line(Glyph.SHARE, "Share") { leave(); desk.send("https://www.youtube.com/post/${post.id}", "Post by ${post.by.name}") }
-    if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
-    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website("/post/${post.id}", "Post") }
-    if (!desk.live.guest) {
-        Line(Glyph.HIDE, "Not interested", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
-        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page, which may not offer it") { leave(); desk.app.website("/post/${post.id}", "Post") }
+    val discussion = post.discussion(desk.live.person.privateViewing)
+    if (discussion != null) {
+        Line(Glyph.COMMENT, "View comments") { leave(); desk.open(Place.Page(discussion.path, "Post")) }
+        val link = "https://www.youtube.com${discussion.path}"
+        Line(Glyph.SHARE, "Share") { leave(); desk.send(link, "Post by ${post.by.name}") }
+        Line(Glyph.LINK, "Copy link") { leave(); desk.copy("Link", link, "Link copied") }
     }
-    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website("/post/${post.id}", "Report") }
+    if (post.body.text.isNotBlank()) Line(Glyph.COPY, "Copy text") { leave(); desk.copy("Post", post.body.text, "Copied") }
+    if (post.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(post.by.path, post.by.name) }
+    if (discussion == null) return
+    Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(discussion.path, "Post") }
+    if (!desk.live.guest) {
+        Line(Glyph.HIDE, "Not interested", "Opens the original page, which may not offer it") { leave(); desk.app.website(discussion.path, "Post") }
+        if (post.by.path.isNotEmpty()) Line(Glyph.PERSON_OFF, "Don't recommend this channel", "Opens the original page, which may not offer it") { leave(); desk.app.website(discussion.path, "Post") }
+    }
+    if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(discussion.path, "Report") }
 }
 
 @Composable

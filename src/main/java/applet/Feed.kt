@@ -42,6 +42,7 @@ internal const val NOTICES = "/feed/notifications"
 fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx.compose.runtime.State<Boolean>) {
     if (desk.live.guest && page.path in setOf(FOLLOWING, "/feed/library", "/feed/history")) return GuestPage(desk, page, room)
     val list = remember(page) { desk.feeds.list(page.path) }
+    page.postThread?.let { return PostReplies(desk, page, it, list, room) }
     val info = remember(page) { desk.feeds.info("page:${page.path}") }
     // The page may have waited out of sight, and what it shows may have changed on the website since.
     val open by remember(page) { derivedStateOf { desk.sees(page) } }
@@ -95,7 +96,9 @@ fun PageScreen(desk: Desk, page: Place.Page, room: PaddingValues, late: androidx
         }
         if (page.isPost && list.known && !hidden && !desk.live.person.privateViewing) Column(Modifier.align(Alignment.BottomCenter).padding(bottom = (room.calculateBottomPadding() - 12.dp).coerceAtLeast(0.dp)).fillMaxWidth().background(card)) {
             Divider()
-            Action("Add a comment", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) { if (desk.live.guest) desk.app.add() else desk.app.website(page.path, "Add a comment") }
+            Action(if (desk.live.guest) "Sign in to comment" else "Comment on YouTube", Modifier.fillMaxWidth().padding(horizontal = Gutter, vertical = 12.dp)) {
+                if (desk.sees(page)) { if (desk.live.guest) desk.app.add() else desk.app.website(page.path, "Add a comment") }
+            }
         }
         if (page.path == "/" && !desk.live.guest && desk.proven) FreshPill(desk, page, list, room)
     } }
@@ -225,7 +228,7 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
                         }
                         row is Strip && page.path == "/feed/library" -> StripRow(desk, row, "View all")
                         page.isPost && row is Post -> PostWhole(desk, row)
-                        page.isPost && row is Comment -> CommentRow(desk, row, open = { desk.app.website(page.path, "Post") })
+                        page.isPost && row is Comment -> PostComment(desk, page, list, row)
                         head?.optString("kind") == "channel" && row is Title && row.path.isPlaylist -> TitleRow(row.title, "Play all", { desk.follow(row.path, row.title) }) {
                             val videos = rows.drop(at + 1).takeWhile { it is Video }.filterIsInstance<Video>()
                             desk.playAll(videos, row.path.substringAfter("list=").substringBefore('&')) { page.filtered(list.rows, System.currentTimeMillis()).under(row).keeps(videos) }
