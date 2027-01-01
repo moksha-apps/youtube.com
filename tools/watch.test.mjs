@@ -65,7 +65,7 @@ test('a closed discussion is distinct from an open empty one', () => {
   assert.ok(!open.closed);
 });
 
-test('a missing, stale or unrelated playlist reply cannot confirm a save', () => {
+test('a missing, stale, unrelated or untyped playlist reply cannot confirm an edit', () => {
   const target = 'playlist-a';
   const submissionId = 'save-one';
   begin({ target, submissionId, attemptId: 'attempt-a', kinds: /^browse\/edit_playlist$/, mentions: [['playlistId', target]] });
@@ -76,16 +76,18 @@ test('a missing, stale or unrelated playlist reply cannot confirm a save', () =>
   settle({ ...response, status: 503 });
   assert.equal(settled(submissionId), false);
   settle(response);
-  assert.equal(carried(submissionId), true);
+  assert.equal(carried(submissionId), false);
   assert.equal(writeEvidence(null, { target: 'playlist-b', submissionId }).accepted, undefined);
-  assert.equal(writeEvidence(null, { target, submissionId }).accepted, true);
+  assert.equal(writeEvidence(null, { target, submissionId }).accepted, undefined);
 });
 
 test('a refused save stays refused after a late duplicate response', () => {
   const target = 'playlist-b';
   const submissionId = 'save-two';
-  begin({ target, submissionId, attemptId: 'attempt-b', kinds: /^browse\/edit_playlist$/, mentions: [['playlistId', target]] });
-  const response = { kind: 'browse/edit_playlist', sentAt: Date.now(), status: 200, asked: { playlistId: target }, body: { status: 'STATUS_FAILED' } };
+  const action = { action: 'ACTION_ADD_VIDEO', addedVideoId: 'AAAAAAAAAAA' };
+  begin({ target, submissionId, attemptId: 'attempt-b', kinds: /^browse\/edit_playlist$/,
+    mentions: [['playlistId', target], ['addedVideoId', action.addedVideoId], ['action', action.action]] });
+  const response = { kind: 'browse/edit_playlist', sentAt: Date.now(), status: 200, asked: { playlistId: target, actions: [action] }, body: { status: 'STATUS_FAILED' } };
   settle(response);
   settle({ ...response, body: { status: 'STATUS_SUCCEEDED' } });
   assert.equal(settled(submissionId), true);

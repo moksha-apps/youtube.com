@@ -10,6 +10,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 
+private val shareable = Regex("[A-Za-z0-9_-]{11}")
+
+/** A card never borrows the playing video's title, image, timestamp or link. */
+internal fun cardShare(id: String, title: String, image: String, short: Boolean, from: From?): Sheets.Share {
+    val parent = from?.takeIf { it.context == PLAYER }?.path?.let { path ->
+        if (path.startsWith("related:")) path.removePrefix("related:") else ""
+    }
+    return Sheets.Share(id, title, short = short, image = image, boundTo = parent)
+}
+
+internal fun Sheets.Share.matches(playing: String) = shareable.matches(videoId) &&
+    (boundTo == null || shareable.matches(boundTo) && boundTo == playing)
+
+internal fun Sheets.Share.link(timed: Boolean) = if (short) "https://www.youtube.com/shorts/$videoId"
+    else "https://youtu.be/$videoId" + if (timed && seconds > 0) "?t=$seconds" else ""
+
+internal fun Desk.canShare(target: Sheets.Share) = app.desk === this && !app.checking &&
+    if (target.boundTo != null) following else live.guest || proven
+
 /** Whole seconds, m:ss or h:mm:ss. Keep the user's selected point fixed as the video advances. */
 internal fun shareTime(value: String, duration: Long): Long? {
     val parts = value.trim().split(':')
@@ -27,7 +46,7 @@ internal fun shareTime(value: String, duration: Long): Long? {
 internal data class Clip(val id: String, val title: String, val start: Long, val end: Long)
 
 internal fun passage(id: String, title: String, start: Long, length: Long, duration: Long): String? {
-    if (!id.matches(Regex("[A-Za-z0-9_-]{11}")) || title.isBlank() || title.length > 100 ||
+    if (!shareable.matches(id) || title.isBlank() || title.length > 100 ||
         title.any(Char::isISOControl) || length !in 1..60 || start < 0 || duration <= start || length > duration - start) return null
     val span = clock(start.toDouble()) + "–" + clock((start + length).toDouble())
     return "${title.trim()} · $span\nhttps://youtu.be/$id?t=$start"
@@ -48,20 +67,21 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     var replacing by remember(sheet) { mutableStateOf(false) }
     val start = shareTime(time, sheet.duration)
     val id = sheet.videoId
-    fun current() = desk.app.desk === desk && desk.following && desk.sheet === sheet && desk.player.id == id
-    if (desk.player.id != id) {
-        LaunchedEffect(sheet) { if (desk.sheet === sheet && desk.player.id != id) desk.sheet = null }
+    fun valid() = desk.canShare(sheet) && sheet.matches(desk.player.id)
+    fun current() = desk.sheet === sheet && valid()
+    if (!sheet.matches(desk.player.id)) {
+        LaunchedEffect(sheet) { if (desk.sheet === sheet && !sheet.matches(desk.player.id)) desk.sheet = null }
         return
     }
     fun share(text: String, subject: String) {
         if (!current()) return
         desk.sheet = null
-        desk.send(text, subject)
+        desk.send(text, subject, ::valid)
     }
     var from by remember(sheet) { mutableStateOf(false) }
     var code by remember(sheet) { mutableStateOf(false) }
-    val timed = sheet.seconds > 0
-    val link = "https://youtu.be/$id" + if (from) "?t=${sheet.seconds}" else ""
+    val timed = !sheet.short && sheet.seconds > 0
+    val link = sheet.link(from)
     /** The fields of a passage, right below the row that opens them. */
     @Composable
     fun Passage() {
@@ -115,23 +135,23 @@ internal fun ShareOptions(desk: Desk, sheet: Sheets.Share) {
     }
     SheetTitle("Share")
     Row(Modifier.fillMaxWidth().padding(Gutter, 10.dp).border(1.dp, colors.edge, Corner).padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Picture(desk.player.seed?.image.orEmpty().ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 240, Modifier.size(80.dp, 45.dp), Corner)
+        Picture(sheet.image.ifEmpty { "https://i.ytimg.com/vi/$id/hqdefault.jpg" }, 240, Modifier.size(80.dp, 45.dp), Corner)
         Column(Modifier.weight(1f).padding(start = 12.dp)) {
             Label(sheet.title, size = 14, color = colors.title, weight = FontWeight.Bold, lines = roomy(1))
             Label(link.removePrefix("https://"), Modifier.padding(top = 2.dp), 13, muted, lines = roomy(1))
         }
-        IconButton(Glyph.COPY, "Copy the link", size = 20.dp) { if (current()) { desk.copy("Link", link, "Link copied"); desk.sheet = null } }
+        IconButton(Glyph.COPY, "Copy the link", size = 20.dp) { if (current() && desk.copy("Link", link, "Link copied")) desk.sheet = null }
     }
     if (timed) Tick("Start at ${clock(sheet.seconds.toDouble())}", from) { from = !from }
     Line(Glyph.SHARE, "Share with another app", "Opens Android's share sheet") { share(link, sheet.title) }
     if (!desk.live.guest && !desk.live.person.privateViewing) Line(Glyph.EDIT, "Create post", "Opens the original page. The link is copied") {
-        if (current()) { desk.copy("Link", link, "Link copied"); desk.sheet = null; desk.visit(Destination.POST) }
+        if (current() && desk.copy("Link", link, "Link copied")) { desk.sheet = null; desk.visit(Destination.POST) }
     }
     // YouTube has the length once the video opened; without it no passage can be named.
     if (sheet.duration > 0L) Line(Glyph.CROP, "Name a passage", "Up to a minute, with its start and its end", on = named) { named = !named }
     if (named && sheet.duration > 0L) Passage()
     Line(Glyph.CODE, "Embed code", "Copies it for a web page") {
-        if (current()) { desk.copy("Embed code", embed(id, if (from) sheet.seconds else 0), "Embed code copied"); desk.sheet = null }
+        if (current() && desk.copy("Embed code", embed(id, if (from) sheet.seconds else 0), "Embed code copied")) desk.sheet = null
     }
     Line(Glyph.QR, if (code) "Hide QR code" else "Show QR code") { code = !code }
     if (code) QrCode(link)
@@ -164,13 +184,10 @@ private fun ShareField(label: String, value: String, limit: Int, counter: String
     if (refused) Label("That did not fit, so nothing was added. This takes up to $limit characters.", Modifier.padding(top = 4.dp), 13, colors.error)
 }
 
-/** Offers the address of a video to other apps. */
-fun Desk.share(id: String, title: String) = send("https://youtu.be/$id", title)
-
-fun Desk.send(address: String, title: String) {
+fun Desk.send(address: String, title: String, still: () -> Boolean = { true }) {
     val send = android.content.Intent(android.content.Intent.ACTION_SEND).setType("text/plain").putExtra(android.content.Intent.EXTRA_TEXT, address).putExtra(android.content.Intent.EXTRA_SUBJECT, title)
     // Android's own windows have no button that stops a video.
-    app.leaves {
+    app.leaves(still) {
         try {
             app.activity.startActivity(android.content.Intent.createChooser(send, "Share"))
         } catch (_: android.content.ActivityNotFoundException) {

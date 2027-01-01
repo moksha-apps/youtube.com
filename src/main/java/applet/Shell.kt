@@ -7,6 +7,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -60,27 +61,46 @@ private fun BoxScope.Screens(desk: Desk) {
     // A field left behind the video would take the keyboard with it whenever the applet has focus again.
     val focus = LocalFocusManager.current
     LaunchedEffect(player.stage == Stage.WATCH) { if (player.stage == Stage.WATCH) focus.clearFocus() }
-    val hidden by remember { derivedStateOf { player.stage == Stage.WATCH && player.folded.value == 0f } }
-    // A page nobody can see is neither drawn nor read aloud, but it keeps its place.
-    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (hidden) 0f else 1f }.inert(player.behind)) {
+    // This visibility switch belongs to drawing. Rebuilding the enclosing screen on the first
+    // frame of Back would also invalidate the list that has just been uncovered.
+    Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (away(player) == 0f) 0f else 1f }.inert(player.behind)) {
         Travel(desk, low + if (small) frame.bar else 0)
     }
-    if (player.stage == Stage.WATCH || small && !hidden) CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO) { WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
-        // The page stays under the picture on every way it takes.
-        translationY = Stand.move(player, frame).let { it.y - it.rest.y }
-        // A page without a video has nothing to show, and what says so fades over the page behind it.
-        alpha = if (player.absent) 0f else (1f - away(player) * 1.2f).coerceIn(0f, 1f)
-    }) }
+    if (small) {
+        val idle = remember(player) { derivedStateOf { !player.spread || !desk.following } }
+        CompositionLocalProvider(LocalProven provides desk.provenHere, LocalGrip provides Grip.VIDEO, LocalAway provides idle, LocalIdle provides idle) {
+            WatchPage(desk, Modifier.inert(!player.spread || player.untold || covering(player, frame)).graphicsLayer {
+                val at = Stand.move(player, frame)
+                val part = away(player)
+                if (player.origin != null) {
+                    // A new video grows out of its own thumbnail.
+                    translationY = at.y - at.rest.y
+                    alpha = if (player.absent) 0f else (1f - part * 1.2f).coerceIn(0f, 1f)
+                } else {
+                    // Keep Watch opaque and attached to the picture. Blending two full pages costs a
+                    // screen-sized offscreen buffer on every frame of a drag or Back animation.
+                    transformOrigin = TransformOrigin(0f, 0f)
+                    scaleX = at.scale
+                    scaleY = at.scale
+                    translationX = at.x
+                    translationY = at.y - at.rest.y * at.scale * (1f - part)
+                    alpha = if (player.absent || part == 1f) 0f else 1f
+                }
+            })
+        }
+    }
     // The Create square rests above the bars and rises with the small player.
-    if (desk.creates && player.stage != Stage.SHORTS && !hidden) {
-        // What the Create sheet says about drafts is ready before it opens.
-        val ready = desk.proven && desk.app.foreground
+    if (desk.creates && player.stage != Stage.SHORTS) {
+        // Stand by during a drag. Read drafts only when the button is available.
+        val ready = desk.proven && desk.app.foreground && player.browsing
         LaunchedEffect(desk, ready) { if (ready) { delay(1_500); desk.place.list.rested(); desk.readDrafts() } }
         val lift = animateFloatAsState(if (small) frame.bar.toFloat() else 0f, Motion.quick(), label = "lift")
         CreateButton(desk.proven, Modifier.align(Alignment.BottomEnd).padding(end = Gutter, bottom = px(low) + FabLift)
             .graphicsLayer { translationY = -lift.value; alpha = if (small) away(player) else 1f }.inert(player.behind)) { desk.sheet = Sheets.Create }
     }
-    if (small && !hidden || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
+    // Opening Watch already built the mini player. Keep it idle and transparent at the
+    // top so the first frame of Back or a cancelled drag does not have to rebuild it.
+    if (small || player.parting != null && desk.following) CompositionLocalProvider(LocalGrip provides Grip.FREE) { MiniBar(desk, Modifier.align(Alignment.BottomCenter).padding(bottom = px(low))) {
         alpha = if (player.origin != null) 0f else ((away(player) - .4f) / .6f).coerceIn(0f, 1f) * (1f - player.dropped.value)
         translationY = player.dropped.value * size.height
     } }
@@ -152,12 +172,12 @@ private fun Leaf(desk: Desk, move: Transition<Spot>, mine: Spot, order: Int, low
     Box(Modifier.zIndex(mine.depth + order * .01f).graphicsLayer { alpha = if (away.value) 0f else shown.value; translationX = shift.value }.fillMaxSize().inert(mine.place !== desk.place)) {
         // A page that nobody can see, or that may not be seen now, begins nothing new. It goes on when it is back in sight.
         val idle = remember { derivedStateOf { away.value || !desk.sees(mine.place) } }
-        CompositionLocalProvider(LocalAway provides away, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
+        CompositionLocalProvider(LocalAway provides idle, LocalIdle provides idle) { PageOf(desk, mine.place, held[0]) }
     }
 }
 
 /** Whether [place] is the open page, with its account proven, the app in front and neither a video nor the website over all of it. */
-internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && !(player.stage == Stage.SHORTS || player.stage == Stage.WATCH && player.folded.value == 0f)
+internal fun Desk.sees(place: Place) = inSight && this.place === place && (live.guest || proven) && player.browsing
 
 /** Whether the page something is on may start nothing now, such as a picture or the next rows. */
 internal val LocalIdle = staticCompositionLocalOf<androidx.compose.runtime.State<Boolean>> { mutableStateOf(false) }

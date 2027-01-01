@@ -16,13 +16,16 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
             for ((value, label) in sheet.options) Pick(label, value == sheet.selected, sheet.details[value].orEmpty()) { close(); sheet.choose(value) }
         }
         is Sheets.Share -> {
-            if (!desk.following) Label("Sharing comes back once YouTube says whose page this is.", Modifier.padding(Gutter), 14, muted)
-            Veil(!desk.following, Modifier.fillMaxWidth(), lines = true) { Column { ShareOptions(desk, sheet) } }
+            val hidden = !desk.canShare(sheet)
+            if (hidden) Label("Sharing comes back once YouTube says whose page this is.", Modifier.padding(Gutter), 14, muted)
+            Veil(hidden, Modifier.fillMaxWidth(), lines = true) { Column { ShareOptions(desk, sheet) } }
         }
         Sheets.ShortDetails -> ShortDetails(desk)
         Sheets.ShortMenu -> ShortMenu(desk)
         Sheets.Remix -> Remix(desk)
         is Sheets.VideoMenu -> VideoMenu(desk, sheet)
+        is Sheets.Feedback -> FeedbackSheet(desk, sheet)
+        is Sheets.SaveVideo -> SaveVideo(desk, sheet)
         is Sheets.PostMenu -> PostMenu(desk, sheet.post)
         is Sheets.ChannelMenu -> ChannelMenu(desk, sheet)
         is Sheets.ChannelAbout -> ChannelAbout(desk, sheet.head)
@@ -75,7 +78,7 @@ fun SheetOf(desk: Desk) = Sheet(desk.showing?.takeIf { !desk.asks(it.sheet) }, {
             for ((title, path) in sheet.links) Line(if (path.startsWith("/")) Glyph.EXPLORE else Glyph.WEB, title) { close(); desk.follow(path, title) }
         }
         // Asked in the middle of the window, in [AskOf].
-        is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
+        is Sheets.Forget, is Sheets.Unsubscribe, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> Unit
         is Sheets.CommentOptions -> CommentOptions(desk, sheet)
         is Sheets.Draft -> CommentDraft(desk, sheet)
         Sheets.Talk -> {

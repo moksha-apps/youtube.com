@@ -10,6 +10,7 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -30,8 +31,22 @@ internal fun <T : Any> MutableList<T>.consumeThrough(at: Int, current: T?, repea
 private val playlistParameter = Regex("[?&]list=([a-zA-Z0-9_-]+)(?:&|$)")
 internal fun playlistId(path: String) = playlistParameter.find(path)?.groupValues?.get(1).orEmpty()
 
+/** Only a unique comment on the named video can open a highlighted discussion. */
+internal fun linkedComment(path: String, video: String): String? {
+    if (!path.startsWith("/watch?")) return null
+    val fields = path.substringAfter('?').substringBefore('#').split('&')
+    if (fields.filter { it.startsWith("v=") }.singleOrNull() != "v=$video") return null
+    val comment = fields.filter { it.startsWith("lc=") }.singleOrNull()?.removePrefix("lc=") ?: return null
+    return comment.takeIf { it.isNotBlank() && commentPath(video, it) != null }
+}
+
+internal class CommentLink(val video: String, val comment: String) { var placed = false }
+
 /** Where the picture is. MINI is the bar above the tabs. */
 enum class Stage { HIDDEN, WATCH, MINI, SHORTS }
+
+/** A partially dragged video can still return to Watch. Wait for the final position before resuming list work. */
+internal fun Stage.browsing(folded: Float) = this == Stage.HIDDEN || this == Stage.MINI && folded == 1f
 /** What covers the list below the picture. */
 enum class Panel { NONE, COMMENTS, TRANSCRIPT, CHAT }
 
@@ -123,6 +138,7 @@ class Player(private val desk: Desk) {
     val near by derivedStateOf { stage == Stage.WATCH && folded.value < NEAR }
     /** The small bar is in its place. */
     val docked by derivedStateOf { stage == Stage.MINI && folded.value >= .95f && dropped.value <= .05f }
+    val browsing by derivedStateOf { stage.browsing(folded.value) }
     /** The page and the tabs behind the video cannot be used, also where they shine through. */
     val behind by derivedStateOf { stage == Stage.WATCH || stage == Stage.MINI && folded.value < .95f }
     /** What the small bar showed when it was closed. The video itself is over by then, and only this picture moves away. */
@@ -146,6 +162,8 @@ class Player(private val desk: Desk) {
     var panel by mutableStateOf(Panel.NONE)
     /** The comment whose replies are open. */
     var thread by mutableStateOf<Comment?>(null)
+    internal var commentLink by mutableStateOf<CommentLink?>(null)
+        private set
     /** How far a finger has moved a Short, in pixels. */
     var pull by mutableFloatStateOf(0f)
     var picture by mutableStateOf(false)
@@ -551,12 +569,12 @@ class Player(private val desk: Desk) {
     /** Whether the still picture of the video may show, also the one that was tapped. It says as much as the video, so it needs the same proof. */
     val pictured get() = desk.following
     /** What the video is called and who made it. It may be one that only this account can see, so without the account it has no name. */
-    val title: String get() = if (!desk.following) "" else if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty()
-    val by: String get() = if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty()
+    val title by derivedStateOf { if (!desk.following) "" else if (now.id == id && now.title.isNotEmpty()) now.title else seed?.title.orEmpty() }
+    val by by derivedStateOf { if (!desk.following) "" else if (now.id == id && now.by.isNotEmpty()) now.by else seed?.by?.name.orEmpty() }
     val tall by derivedStateOf { now.id == id && now.height > now.width && now.width > 0 }
     val about get() = desk.around.info("watch:$id")
     /** The website neither plays this video nor says anything about it. There is nothing to show then, so one page says so in place of both. */
-    val absent get() = !picture && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null
+    val absent by derivedStateOf { !picture && !preparing && problem.isEmpty() && now.id == id && now.state == "failed" && about.value == null }
     val untold get() = stage == Stage.WATCH && absent
     val chapters get() = if (desk.following) about.value?.optJSONArray("chapters").objects() else emptyList()
 
@@ -565,7 +583,19 @@ class Player(private val desk: Desk) {
             snapshotFlow { when { !mountedState || stage == Stage.HIDDEN || live.website -> PagePlace.COVERED; given && now.ad && now.playing && now.id == id && folded.value == 0f && !veiled -> PagePlace.TOUCH; else -> PagePlace.PICTURE } }
                 .collect { place -> if (mountedState) try { live.session.place(PLAYER, place) } catch (_: ClientFailure) { } }
         }
-        desk.scope.launch { snapshotFlow { if (mountedState && stage != Stage.SHORTS) Triple(share(), raised, zoom()) else null }.collect { if (it != null) { val asked = fitted; fitted = false; val video = id; took(video, dress(it.first), if (asked) "change how the picture fits" else "") } } }
+        desk.scope.launch {
+            // Removing Watch controls can lower the captions. Wait for the mini player to
+            // settle before asking the browser to lay them out. Never delay sound or ad controls.
+            snapshotFlow {
+                if (mountedState && stage != Stage.SHORTS && (stage != Stage.MINI || browsing || advert))
+                    Triple(share(), raised, zoom()) else null
+            }.filterNotNull().distinctUntilChanged().collect {
+                val asked = fitted
+                fitted = false
+                val video = id
+                took(video, dress(it.first), if (asked) "change how the picture fits" else "")
+            }
+        }
     }
 
     init {
@@ -678,10 +708,14 @@ class Player(private val desk: Desk) {
     private fun bring(path: String, video: Video?, from: Double? = null, tapped: Tapped? = null) {
         if (asleep) return
         val next = idIn(path).ifEmpty { return }
-        if (desk.tab == Tab.SHORTS) desk.show(Tab.HOME)
+        if (desk.tab == Tab.SHORTS) desk.show(desk.returnTab)
         // A time that was chosen for an earlier opening does not count for this one.
         if (chosen) resume = null
         begin(next, path, video)
+        if (commentLink != null) {
+            thread = null
+            panel = Panel.COMMENTS
+        }
         chosen = from != null
         if (from != null) resume = next to from
         val before = stage
@@ -720,6 +754,7 @@ class Player(private val desk: Desk) {
         }
         laid = ""
         this.path = path
+        commentLink = linkedComment(path, next)?.let { CommentLink(next, it) }
         seed = video ?: seed?.takeIf { it.id == next }
         problem = ""
         if (same && !force && !anew && now.state != "ended" && now.state != "failed") return go()
@@ -1277,10 +1312,11 @@ class Player(private val desk: Desk) {
         aloud(piece.takeIf { sounds })
         // The website moves to another Short by itself. While a start waits, only the page that agreed to it can say where it led.
         if (stage == Stage.SHORTS && now.short && now.id.isNotEmpty() && now.id != id && starting?.isActive != true && (!fresh || now.request == request)) {
-            id = now.id; path = "/shorts/$id"; seed = null
+            id = now.id; path = "/shorts/$id"; seed = null; commentLink = null
             thread = null
             if (desk.sheet is Sheets.Captions || desk.sheet is Sheets.Speed || desk.sheet is Sheets.ShortDetails || desk.sheet is Sheets.ShortMenu || desk.sheet is Sheets.Talk ||
-                desk.sheet is Sheets.CommentOptions || desk.sheet is Sheets.Draft) desk.sheet = null
+                desk.sheet is Sheets.CommentOptions || desk.sheet is Sheets.Draft || (desk.sheet as? Sheets.Option)?.commentsOf?.isNotEmpty() == true)
+                desk.sheet = null
             // A Short that comes after the wait was over may still not start.
             if (problem.isNotEmpty()) problem = LATE
         }

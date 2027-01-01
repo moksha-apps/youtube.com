@@ -36,14 +36,32 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
             else -> Line(icon, change.title) { desk.actions.later(change, sheet.from) }
         }
     }
-    if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", "On YouTube's own page", enabled = desk.proven) { desk.actions.save(video.id, video.title) }
+    if (!desk.live.guest) Line(Glyph.SAVE, "Save to playlist", enabled = desk.proven && !desk.actions.busy) {
+        if (desk.sheet === sheet) desk.actions.save(video.id, video.title, card = sheet)
+    }
     if (video.upcoming && !desk.live.person.privateViewing && scheduledMillis(video.id, video.startsAt) != null)
         Line(Glyph.BELL, "Add to calendar", "Choose a reminder in your calendar") { leave(); desk.calendar(video) }
-    Line(Glyph.SHARE, "Share") { leave(); desk.share(video.id, video.title) }
+    Line(Glyph.SHARE, "Share") {
+        if (desk.sheet === sheet) desk.sheet = cardShare(video.id, video.title, video.image, false, sheet.from)
+    }
     if (video.by.path.isNotEmpty()) Line(Glyph.PERSON, "Go to channel") { leave(); desk.follow(video.by.path, video.by.name) }
-    if ("hide" in acts) Line(Glyph.HIDE, "Not interested", NO_LINK, enabled = false) { }
-    if ("block" in acts) Line(Glyph.PERSON_OFF, "Don't recommend this channel", NO_LINK, enabled = false) { }
-    if (!watchLater && "take" in acts) Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+    if (!desk.live.guest && !desk.live.person.privateViewing && sheet.from?.recommendations == true) {
+        if ("hide" in acts) FeedbackOption(desk, sheet, "hide")
+        if ("block" in acts) FeedbackOption(desk, sheet, "block")
+    }
+    if (!watchLater && "take" in acts) {
+        val change = sheet.from?.let { source -> removal(video, source) }
+        when {
+            change == null -> Line(Glyph.DELETE, "Remove from this playlist", NO_LINK, enabled = false) { }
+            desk.actions.pending(change.key) -> Line(Glyph.DELETE, "Removing…", enabled = false) { }
+            desk.actions.unsettled(change).isNotEmpty() -> Line(Glyph.CLOCK, "Check playlist", "Earlier change not confirmed") {
+                desk.sheet = Sheets.There(change)
+            }
+            else -> Line(Glyph.DELETE, change.title, enabled = desk.proven && !desk.actions.busy) {
+                if (desk.sheet === sheet) desk.actions.editList(change, sheet.from)
+            }
+        }
+    }
     if ("forget" in acts) Line(Glyph.DELETE, "Remove from history", NO_LINK, enabled = false) { }
     Line(Glyph.WEB, "Open original page") { leave(); desk.app.website(video.path, video.title) }
     if (!desk.live.guest) Line(Glyph.FLAG, "Report", "Opens YouTube, where you can report it", tint = colors.error) { leave(); desk.app.website(video.path, "Report") }
@@ -134,8 +152,30 @@ internal fun SubscriptionMenu(desk: Desk, sheet: Sheets.Subscription) {
     SheetTitle(sheet.name.ifEmpty { "Subscription" })
     val path = sheet.page.ifEmpty { if (sheet.channel.startsWith("@")) "/${sheet.channel}" else "/channel/${sheet.channel}" }
     Line(Glyph.BELL, "Notifications from this channel", "Opens the original page") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    if (sheet.now == null) Line(Glyph.PERSON, "Check your subscription", "YouTube did not say here whether you follow this channel") { desk.sheet = null; desk.app.website(path, sheet.name.ifEmpty { "Channel" }) }
-    if (sheet.now == true) Line(Glyph.PERSON_OFF, if (desk.actions.pending("subscribed ${sheet.channel}")) "Unsubscribing…" else "Unsubscribe", enabled = !desk.actions.busy, tint = colors.error) { desk.actions.subscribe(sheet.channel, sheet.name, sheet.now, false) }
+    var current by remember(sheet) { mutableStateOf(sheet.now) }
+    var checking by remember(sheet) { mutableStateOf(sheet.now == null) }
+    LaunchedEffect(sheet) {
+        if (checking) {
+            current = desk.actions.checkSubscription(sheet)
+            checking = false
+        }
+    }
+    when {
+        checking -> Line(Glyph.PERSON, "Checking subscription…", enabled = false) { }
+        current == true -> Line(Glyph.PERSON_OFF, "Unsubscribe", enabled = !desk.actions.busy, tint = colors.error) {
+            if (desk.sheet === sheet && sheet.matches(desk.player.id)) desk.sheet = Sheets.Unsubscribe(sheet.copy(now = true))
+        }
+        current == false -> Line(Glyph.PERSON, "Subscribe", enabled = !desk.actions.busy) {
+            if (desk.sheet === sheet && sheet.matches(desk.player.id)) {
+                desk.sheet = null
+                desk.actions.subscribe(sheet.channel, sheet.name, false, true, sheet.page)
+            }
+        }
+        else -> Line(Glyph.PERSON, "Check your subscription", "YouTube did not say whether you follow this channel") {
+            desk.sheet = null
+            desk.app.website(path, sheet.name.ifEmpty { "Channel" })
+        }
+    }
 }
 
 /** What can be done with a playlist before it is opened. */
@@ -172,7 +212,21 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
         if (now == null || !desk.proven) Line(Glyph.SAVE, "Save to your playlists", "YouTube does not say whether it is there", enabled = false) {}
         else {
             val on = desk.actions.now("kept $id", "$now", head.optLong("at")).toBooleanStrictOrNull()
-            Line(Glyph.SAVE, when (on) { true -> "Remove from your playlists"; false -> "Save to your playlists"; null -> "Save or remove this playlist" }, "On YouTube's own page") { desk.actions.keep(id, name, now, !(on ?: now)) }
+            val pending = desk.actions.pending("kept $id")
+            val title = when {
+                pending -> if (on == true) "Removing…" else "Saving…"
+                on == true -> "Remove from your playlists"
+                on == false -> "Save to your playlists"
+                else -> "Check this playlist"
+            }
+            Line(Glyph.SAVE, title, enabled = !desk.actions.busy) {
+                if (on == null) {
+                    val check = Change("kept", id, "", "", "Check this playlist", "Check your library on YouTube.",
+                        path, name, listOf("/feed/library", "/feed/playlists"))
+                    if (desk.actions.unsettled(check).isNotEmpty()) desk.sheet = Sheets.There(check)
+                    else { leave(); desk.app.website(path, name) }
+                } else desk.actions.keep(id, name, on, !on)
+            }
         }
     }
     if (videos.isNotEmpty()) {
@@ -183,13 +237,26 @@ internal fun PlaylistMenu(desk: Desk, sheet: Sheets.PlaylistMenu) {
     if (mine) Line(Glyph.DELETE, "Delete playlist", "Opens the original page", tint = colors.error) { leave(); desk.app.website(path, "Delete playlist") }
 }
 
-/** Only YouTube's own list can hide one notification. Which kinds arrive is a setting of the account. */
+/** Hiding a row lasts until this list closes. YouTube manages account-level changes. */
 @Composable
 internal fun AlertMenu(desk: Desk, alert: Alert) {
     fun leave() { desk.sheet = null }
     SheetTitle(alert.text)
     if (alert.path.isNotEmpty()) Line(Glyph.OPEN, "Open") { leave(); desk.follow(alert.path) }
-    Line(Glyph.HIDE, "Hide, or turn off this kind", NO_LINK, enabled = false) { }
+    val page = (desk.place as? Place.Page)?.takeIf { it.path == NOTICES }
+    if (page != null) Line(Glyph.HIDE, "Hide for this visit", "Leaves your notifications unchanged on YouTube") {
+        if (desk.proven && desk.place === page && desk.feeds.list(NOTICES).rows.any { it === alert }) {
+            leave()
+            page.hiddenNotices += alert.key
+            desk.app.tell("Hidden for this visit", "Undo") {
+                if (desk.proven && desk.place === page) page.hiddenNotices -= alert.key
+            }
+        } else leave()
+    }
+    Line(Glyph.WEB, "Manage on YouTube", "Open the bell there to hide or mute notifications") {
+        leave()
+        desk.visit(Destination.NOTIFICATIONS)
+    }
     Line(Glyph.SETTINGS, "Notification settings", "Opens YouTube's settings") { leave(); desk.visit(Destination.SETTINGS, "Notification settings") }
 }
 
@@ -207,7 +274,7 @@ internal fun HistoryMenu(desk: Desk) {
 
 /** Whether this is asked in the middle of the window, not in a sheet from the bottom. */
 internal fun Desk.asks(sheet: Sheets) = when (sheet) {
-    is Sheets.Forget, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
+    is Sheets.Forget, is Sheets.Unsubscribe, Sheets.ClearQueue, Sheets.Microphone, Sheets.ClearSearches, Sheets.Break, Sheets.Bedtime, is Sheets.Mobile, is Sheets.Keep -> true
     Sheets.Private -> live.person.privateViewing
     else -> false
 }
@@ -223,6 +290,14 @@ internal fun AskOf(desk: Desk) {
         fun leave() = answer { }
         when (val ask = one.sheet) {
             is Sheets.Forget -> Question("Remove ${desk.named(ask.person).title}?", "Its lists, drafts and settings leave this phone, and it does not open here again. If this phone kept damaged versions of the lists that all accounts share, those are deleted too. ${if (desk.app.counted(ask.person)) "" else "${App.UNCOUNTED}. "}YouTube's site may stay signed in to it on this phone. You can end that in your Google Account under Your devices. The channel itself is not touched.", "Cancel", ::leave, "Remove", true) { answer { desk.app.remove(ask.person) } }
+            is Sheets.Unsubscribe -> {
+                val source = ask.source
+                Question("Unsubscribe from ${source.name.ifEmpty { "this channel" }}?", "New videos will stop appearing in Subscriptions.", "Cancel", ::leave, "Unsubscribe", true) {
+                    desk.deletes { answer {
+                        if (source.matches(desk.player.id) && source.now == true) desk.actions.subscribe(source.channel, source.name, true, false, source.page)
+                    } }
+                }
+            }
             is Sheets.Keep -> KeepDraft(desk, ask.place, ::answer)
             Sheets.ClearQueue -> Question("Clear the queue?", if (desk.player.stage == Stage.HIDDEN) "Remove all waiting videos?" else "The video that's playing keeps playing.", "Cancel", ::leave, "Clear", true) { desk.deletes { answer { desk.player.clearQueue() } } }
             Sheets.Microphone -> Question("Turn on the microphone", "Your phone’s speech app may not be allowed to use it. It is only used while you search by voice.", "Not now", ::leave, "Open settings") { answer { desk.app.showMicrophone() } }

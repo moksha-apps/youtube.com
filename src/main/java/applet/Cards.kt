@@ -181,10 +181,14 @@ fun VideoRow(desk: Desk, video: Video, on: Boolean = false, tap: (() -> Unit)? =
 }
 
 @Composable
-fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) = Column(modifier.clip(Corner).clickable(role = Role.Button) { desk.follow("/shorts/${short.id}") }) {
-    Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
-    Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
-    if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
+fun ShortCard(desk: Desk, short: ShortVideo, modifier: Modifier) {
+    val from = LocalFrom.current
+    val share = { desk.sheet = cardShare(short.id, short.title, short.image, true, from) }
+    Column(modifier.clip(Corner).pressing("Play Short", share) { desk.follow("/shorts/${short.id}") }) {
+        Picture(short.image, 360, Modifier.fillMaxWidth().aspectRatio(2f / 3f), Corner)
+        Label(short.title, Modifier.padding(top = 8.dp), 13.5f, colors.title, FontWeight.Bold, roomy(2))
+        if (short.views.isNotEmpty()) Label(short.views, Modifier.padding(top = 1.dp), 12, muted, lines = roomy(1))
+    }
 }
 
 private fun Desk.show(list: Playlist) = if (list.mix && list.first.isNotEmpty()) player.open("/watch?v=${list.first}&list=${list.id}") else follow("/playlist?list=${list.id}", list.title)
@@ -234,9 +238,14 @@ fun ChannelRow(desk: Desk, channel: Channel) = Column(Modifier.fillMaxWidth()) {
             if (facts.isNotEmpty()) Label(facts, Modifier.padding(top = 1.dp), 13, muted, lines = roomy(1))
         }
         if (LocalFrom.current?.path?.startsWith("/results?") == true && channel.who.id.isNotEmpty()) Follow(desk, channel.who.id, if (desk.live.guest) false else channel.subscribed.takeIf { desk.proven }, desk.feeds.info("page:${LocalFrom.current?.path}").value?.optLong("at") ?: 0, Modifier.padding(start = 12.dp), channel.who.path, channel.who.name)
-        else if (LocalFrom.current?.path == "/feed/channels" && channel.who.id.isNotEmpty() && channel.subscribed != false)
-            IconButton(Glyph.BELL, "Notifications from ${channel.who.name}, on YouTube", enabled = desk.proven) { desk.sheet = Sheets.Subscription(channel.who.id, channel.who.path, channel.who.name, channel.subscribed) }
-        else Icon(Glyph.FORWARD, color = muted, size = 18.dp)
+        else if (LocalFrom.current?.path == "/feed/channels" && channel.who.id.isNotEmpty() && channel.subscribed != false) {
+            val id = channel.who.id
+            val at = desk.feeds.info("page:/feed/channels").value?.optLong("at") ?: 0L
+            val on = desk.actions.follows(id, channel.subscribed, at)
+            IconButton(Glyph.BELL, "Subscription options for ${channel.who.name}", enabled = desk.proven && !desk.actions.pending("subscribed $id")) {
+                desk.sheet = Sheets.Subscription(id, channel.who.path, channel.who.name, on)
+            }
+        } else Icon(Glyph.FORWARD, color = muted, size = 18.dp)
     }
     Divider()
 }
@@ -303,7 +312,11 @@ private fun AlertRow(desk: Desk, alert: Alert) = Column(Modifier.fillMaxWidth().
 
 @Composable
 fun Row(desk: Desk, row: Entry, compact: Boolean) = when (row) {
-    is Video -> if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    is Video -> {
+        val feedback = desk.actions.feedback(LocalFrom.current, row.id)
+        if (feedback != null) FeedbackNotice(feedback)
+        else if (compact) VideoRow(desk, row) else VideoCard(desk, row)
+    }
     is ShortVideo -> ShortCard(desk, row, Modifier.padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 10.dp).fillMaxWidth())
     is Playlist -> PlaylistRow(desk, row)
     is Channel -> ChannelRow(desk, row)

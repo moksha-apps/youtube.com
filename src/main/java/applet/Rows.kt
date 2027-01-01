@@ -15,7 +15,9 @@ internal fun JSONArray?.objects(): List<JSONObject> = if (this == null) emptyLis
 internal fun JSONArray?.words(): List<String> = if (this == null) emptyList() else (0 until length()).map(::optString)
 
 /** Text with the places in it that lead somewhere: start, length and address. */
-@Immutable data class Words(val text: String, val links: List<Triple<Int, Int, String>> = emptyList())
+@Immutable data class Words(val text: String, val links: List<Triple<Int, Int, String>> = emptyList()) {
+    fun containsLink(start: Int, length: Int) = start >= 0 && length > 0 && length <= text.length - start
+}
 
 /** One row of a list, as the website sent it. */
 @Immutable sealed interface Entry { val key: String }
@@ -81,7 +83,11 @@ object Read {
         "segment" -> Segment(key, it.getDouble("seconds"), it.getString("words"))
         "short" -> ShortVideo(key, it.getString("id"), it.optString("title"), it.optString("views"), it.optString("image"), who(it))
         "playlist" -> Playlist(key, it.getString("id"), it.optString("title"), it.optString("image"), it.optString("count"), it.optJSONArray("lines").words(), it.optString("first"), it.optBoolean("mix"))
-        "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), it.opt("subscribed") as? Boolean)
+        "channel" -> Channel(key, Who(it.optString("name"), it.optString("path"), it.optString("avatar"), it.optString("id"), it.optBoolean("verified")), it.optString("handle"), it.optString("subscribers"), when (it.optString("state")) {
+            "on" -> true
+            "off" -> false
+            else -> it.opt("subscribed") as? Boolean
+        })
         "post" -> Post(key, who(it), words(it.optJSONObject("body")), it.optString("age"), it.optString("likes"), it.optString("vote"), it.optJSONArray("images").words(),
             it.optJSONObject("poll")?.optJSONArray("choices").objects().map { one -> Choice(one.optString("text"), one.optString("share"), one.optBoolean("chosen"), one.optString("image")) },
             it.optJSONObject("poll")?.optString("total").orEmpty(), it.optJSONObject("video")?.let { one -> video(one.optString("id"), one) }, it.optString("comments"), it.optBoolean("members"), it.optString("id"), it.optBoolean("open") && !it.optBoolean("members"))

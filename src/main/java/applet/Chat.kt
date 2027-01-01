@@ -421,7 +421,7 @@ private fun Written(desk: Desk, words: Words, name: String, color: Color, tint: 
             if (name.isNotEmpty()) { withStyle(SpanStyle(color = by, fontWeight = FontWeight.Bold)) { append(name) }; append("  ") }
             val from = length
             append(words.text)
-            for ((start, count, to) in words.links) if (start >= 0 && count > 0 && start + count <= words.text.length && to.isNotEmpty())
+            for ((start, count, to) in words.links) if (words.containsLink(start, count) && to.isNotEmpty())
                 addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint, textDecoration = TextDecoration.Underline))) { desk.follow(to) }, from + start, from + start + count)
         }
     }

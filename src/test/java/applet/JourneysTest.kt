@@ -4,6 +4,204 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class JourneysTest {
+    @Test fun timestampsRequireTheNamedRecordingAndNoConflictingDestination() {
+        val video = "AAAAAAAAAAA"
+        val link = "/watch?v=$video&t=90"
+        assertEquals(90.0, linkedMoment(link, video))
+        assertEquals(90.0, linkedMoment(link + "s", video))
+        assertEquals(0.0, linkedMoment("#0", video))
+        assertEquals(90.0, linkedMoment("$link&list=one", video, "one"))
+        assertNull(linkedMoment("$link&list=two", video, "one"))
+        assertNull(linkedMoment("$link&lc=comment", video))
+        assertNull(linkedMoment("$link&v=$video", video))
+        assertNull(linkedMoment("$link&t=1", video))
+        assertNull(linkedMoment(link, "BBBBBBBBBBB"))
+        assertNull(linkedMoment("#5", ""))
+        assertNull(linkedMoment("/watch?v=$video&t=-2", video))
+        assertNull(linkedMoment("/watch?v=$video#&t=2", video))
+    }
+
+    @Test fun seekTargetsRejectAdsLiveStreamsMissingDurationsAndStaleVideos() {
+        val video = "AAAAAAAAAAA"
+        val now = Now(id = video, state = "paused", duration = 30.0)
+        assertTrue(now.hasMoment(video, 0.0))
+        assertTrue(now.hasMoment(video, 29.0))
+        assertFalse(now.hasMoment(video, 30.0))
+        assertFalse(now.hasMoment(video, Double.NaN))
+        assertFalse(now.copy(id = "BBBBBBBBBBB").hasMoment(video, 1.0))
+        assertFalse(now.copy(duration = 0.0).hasMoment(video, 1.0))
+        assertFalse(now.copy(live = true).hasMoment(video, 1.0))
+        assertFalse(now.copy(ad = true).hasMoment(video, 1.0))
+        assertFalse(Words("Time").containsLink(2, Int.MAX_VALUE))
+    }
+
+    @Test fun inboxFiltersKeepOnlyMatchingGroupsAndRestoreHiddenRowsInOrder() {
+        val today = Title("now", "Today", "")
+        val week = Title("week", "This week", "")
+        val upload = Alert("one", "Demo uploaded: Somebody mentioned you", "1 hour ago", "", "", "", true)
+        val mention = Alert("two", "Other mentioned you in a comment", "1 day ago", "", "", "", false)
+        val rows = listOf(today, upload, week, mention)
+        assertEquals(listOf(week, mention), notices(rows, "Mentions", "", emptySet()))
+        assertEquals(listOf(today, upload), notices(rows, "Unread", "", emptySet()))
+        assertEquals(listOf(week, mention), notices(rows, "All", " OTHER ", emptySet()))
+        assertEquals(listOf(week, mention), notices(rows, "All", "", setOf("one")))
+        assertTrue(notices(rows, "Unread", "", setOf("one")).isEmpty())
+        assertEquals(rows, notices(rows, "All", "", emptySet()))
+    }
+
+    @Test fun highlightedCommentsRequireOneExactVideoAndOneValidId() {
+        val video = "AAAAAAAAAAA"
+        val linked = "/watch?v=$video&lc=First.Reply"
+        assertEquals("First.Reply", linkedComment(linked, video))
+        assertNull(linkedComment(linked, "BBBBBBBBBBB"))
+        assertNull(linkedComment("$linked&v=$video", video))
+        assertNull(linkedComment("$linked&lc=second", video))
+        assertNull(linkedComment("$linked/invalid", video))
+        assertNull(linkedComment("/watch?v=$video#&lc=First", video))
+        assertNull(linkedComment("/watch?v=$video&lc=", video))
+    }
+
+    @Test fun recoveryRequiresASettledReceiptOrEvidenceOfTheOriginalAttempt() {
+        assertEquals(Outcome.UNSURE, receiptResult(null))
+        assertEquals(Outcome.UNSURE, receiptResult("uncertain", ""))
+        assertEquals(Outcome.UNSURE, receiptResult("dispatched", "confirmed"))
+        assertEquals(Outcome.UNSURE, receiptResult("unknown", "confirmed"))
+        assertEquals(Outcome.DONE, receiptResult("confirmed"))
+        assertEquals(Outcome.DONE, receiptResult("uncertain", "confirmed"))
+        assertEquals(Outcome.FAILED, receiptResult("uncertain", "rejected"))
+        assertEquals(Outcome.FAILED, receiptResult("cancelled", "confirmed"))
+        assertEquals(Outcome.FAILED, receiptResult("rejected"))
+    }
+
+    @Test fun aLocalOrderNeverFlashesSuppliedRowsOrConsumesTheTopRequestEarly() {
+        val old = Comment("old", Who("Person", "", ""), Words("first"), "2 years ago", "100", "", 0, false, "", false, false)
+        val recent = old.copy(key = "new", age = "1 minute ago", likes = "5")
+        val source = listOf(old, recent)
+        val selection = CommentSelection(RECENT_COMMENTS, moveFirst = true)
+        var resets = 0
+        selection.placed(1) { resets++ }
+        assertEquals(0, resets)
+        assertTrue(selection.rows(source).isEmpty())
+        val sorted = selection.rank(source, 1)
+        selection.accept(sorted, 1)
+        assertEquals(listOf(recent, old), selection.rows(source))
+        selection.placed(1) { resets++ }
+        selection.placed(1) { resets++ }
+        assertEquals(1, resets)
+
+        val newer = recent.copy(key = "newer", age = "3 seconds ago")
+        val edited = recent.copy(body = Words("updated"), canRate = false)
+        val next = listOf(old, edited, newer)
+        assertFalse(selection.ready(2))
+        assertEquals(listOf(edited, old), selection.rows(next))
+        assertSame(edited, selection.rows(next).first())
+        assertEquals(listOf(edited), selection.rows(listOf(edited, newer)))
+        selection.accept(selection.rank(next, 2), 2)
+        selection.accept(sorted, 2)
+        assertEquals(listOf(newer, edited, old), selection.rows(next))
+        selection.placed(2) { resets++ }
+        assertEquals(1, resets)
+
+        // A new order or another discussion gets no rows from the previous selection.
+        assertTrue(CommentSelection(LIKED_COMMENTS, moveFirst = true).rows(next).isEmpty())
+        assertTrue(CommentSelection(RECENT_COMMENTS).rows(next).isEmpty())
+        val site = CommentSelection(SUPPLIED, moveFirst = true)
+        assertSame(next, site.rows(next))
+        site.placed(2) { resets++ }
+        assertEquals(2, resets)
+    }
+
+    @Test fun localCommentOrdersLeaveUnknownValuesLastAndTiesInOriginalOrder() {
+        val first = Comment("first", Who("Person", "", ""), Words("a"), "2 years ago", "1.2K", "", 0, false, "", false, false)
+        val second = first.copy(key = "second", age = "2 seconds ago", likes = "1,200")
+        val third = first.copy(key = "third", age = "1 minute ago (edited)", likes = "1.1M")
+        val unknown = first.copy(key = "unknown", age = "", likes = "Like")
+        val rows = listOf(first, unknown, second, third)
+        assertSame(rows, orderComments(rows, SUPPLIED))
+        assertEquals(listOf(second, third, first, unknown), orderComments(rows, RECENT_COMMENTS))
+        assertEquals(listOf(third, first, second, unknown), orderComments(rows, LIKED_COMMENTS))
+        assertEquals(listOf(RECENT_COMMENTS, LIKED_COMMENTS), loadedOrders(rows))
+        assertTrue(loadedOrders(listOf(first, unknown)).isEmpty())
+        assertEquals(listOf(RECENT_COMMENTS), loadedOrders(listOf(first, second.copy(likes = "1,2"))))
+    }
+
+    @Test fun suggestionResponsesKeepTheTargetAndResourceDistinct() {
+        val channel = "UC" + "C".repeat(22)
+        val home = From(MAIN, "/")
+        val row = Video("first", "AAAAAAAAAAA", "Demo", "", Who("Creator", "", "", channel), "", "", "", "",
+            false, false, 0L, 0, false, "", "", "", acts = listOf("hide" to "Not interested", "block" to "Don't recommend this channel"))
+        val hide = recommendation(row, home, "hide")!!
+        assertEquals("AAAAAAAAAAA.hide", hide.target)
+        val block = recommendation(row, home, "block")!!
+        assertEquals("AAAAAAAAAAA.block.$channel", block.target)
+        val second = recommendation(row.copy(id = "BBBBBBBBBBB"), From(PLAYER, "related:CCCCCCCCCCC"), "block")!!
+        assertEquals(block.key, second.key)
+        assertNotEquals(block.target, second.target)
+        assertNull(recommendation(row.copy(by = row.by.copy(id = "")), home, "block"))
+        assertNull(recommendation(row.copy(acts = row.acts + row.acts), home, "hide"))
+        assertNull(recommendation(row, From(MAIN, "/feed/history"), "hide"))
+        assertNull(recommendation(row, From(PLAYER, "related:AAAAAAAAAAA"), "block"))
+        assertNull(recommendation(row, From(MAIN, "related:CCCCCCCCCCC"), "block"))
+    }
+
+    @Test fun sharingUsesTheSelectedCardAndOnlyItsOriginalPlayerWhenNeeded() {
+        val watch = Sheets.Share("AAAAAAAAAAA", "Original", 75, 200)
+        assertEquals("https://youtu.be/AAAAAAAAAAA?t=75", watch.link(true))
+        assertEquals("https://youtu.be/AAAAAAAAAAA", watch.link(false))
+        assertFalse(watch.matches("BBBBBBBBBBB"))
+        val card = cardShare("BBBBBBBBBBB", "Another", "poster", false, From(MAIN, "/"))
+        assertTrue(card.matches(""))
+        assertTrue(card.matches(watch.videoId))
+        assertEquals("poster", card.image)
+        assertEquals("https://youtu.be/BBBBBBBBBBB", card.link(true))
+        val short = cardShare("CCCCCCCCCCC", "Vertical", "portrait", true, From(PLAYER, "related:AAAAAAAAAAA"))
+        assertTrue(short.matches(watch.videoId))
+        assertFalse(short.matches("BBBBBBBBBBB"))
+        assertFalse(cardShare(short.videoId, "", "", true, From(PLAYER, "/")).matches(""))
+        assertFalse(short.copy(videoId = "bad?id").matches(watch.videoId))
+        assertEquals("https://www.youtube.com/shorts/CCCCCCCCCCC", short.link(true))
+        assertNotNull(qr(short.link(false)))
+    }
+
+    @Test fun aCancelledBackGestureDoesNotWakeTheFeed() {
+        val cancelled = listOf(0f, .25f, .8f, .99f, 1f, .4f, 0f)
+        assertFalse(cancelled.any(Stage.WATCH::browsing))
+        assertFalse(cancelled.any(Stage.SHORTS::browsing))
+        assertFalse(listOf(0f, .6f, .95f, .999f).any(Stage.MINI::browsing))
+        assertTrue(Stage.MINI.browsing(1f))
+        assertTrue(cancelled.all(Stage.HIDDEN::browsing))
+    }
+
+    @Test fun playlistEditsBindTheOccurrenceAndShareOnePendingResource() {
+        val source = From(MAIN, "/playlist?list=PLsample")
+        val first = Video("first", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",
+            false, false, 0L, 0, false, "", "PLsample", "entry1", acts = listOf("take" to "Remove"))
+        val removeFirst = removal(first, source)!!
+        val removeNext = removal(first.copy(entry = "entry2"), source)!!
+        assertEquals("AAAAAAAAAAA/PLsample/entry1", removeFirst.target)
+        assertNotEquals(removeFirst.target, removeNext.target)
+        assertEquals(removeFirst.key, removeNext.key)
+        assertNull(removal(first, source.copy(context = PLAYER)))
+        assertNull(removal(first, source.copy(path = "/playlist?list=PLother")))
+        assertNull(removal(first.copy(set = ""), source.copy(path = "/playlist?list=LL")))
+        assertNull(removal(first.copy(entry = ""), source))
+        assertNull(removal(first.copy(entry = "a".repeat(221)), source))
+        assertNull(removal(first.copy(acts = emptyList()), source))
+    }
+
+    @Test fun subscriptionQuestionsStayWithTheirOrigin() {
+        val header = Sheets.Subscription("UCdemo", "/channel/UCdemo", "Demo", true)
+        assertFalse(header.fromPlayer)
+        assertTrue(header.matches(""))
+        val watch = header.copy(page = "", video = "AAAAAAAAAAA")
+        assertTrue(watch.fromPlayer)
+        assertTrue(watch.matches("AAAAAAAAAAA"))
+        assertFalse(watch.matches("BBBBBBBBBBB"))
+        assertFalse(watch.matches(""))
+        assertFalse(watch.copy(video = "").matches(""))
+        assertEquals("/channel/UCdemo", Sheets.Unsubscribe(header).source.page)
+    }
+
     @Test fun playbackDraftKeepsDuplicateOccurrencesAndNeverEditsTheSource() {
         val first = Video("a", "AAAAAAAAAAA", "Demo", "", Who("", "", ""), "", "", "", "",
             false, false, 0L, 0, false, "", "PLdemo", "a", acts = listOf("take" to "Remove"))

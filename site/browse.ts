@@ -19,7 +19,11 @@ const filters = new Map<string, string>();
 /** Lists whose next answer takes the place of what they hold. */
 const replaced = new Set<string>();
 
+// Some accounts are redirected to Home. Its videos cannot stand in for the inbox.
+export const validInbox = (page: Page) => page.rows.every(row => ['head', 'notice', 'note'].includes(row.kind));
+
 function publish(key: string, page: Page) {
+  if (key === '/feed/notifications' && !validInbox(page)) return reject(key, 'changed');
   const { head, chips, tabs, searchFilters } = page;
   const query = new URL(key, ORIGIN).searchParams.get('search_query');
   const options = query ? searchFilters.filter(one => new URL(one.path, ORIGIN).searchParams.get('search_query') === query) : [];
@@ -47,7 +51,7 @@ async function load(key: string, path: string) {
   const owner = ownerId();
   if (!owner) return reject(key, 'account');
   let reply: Response;
-  try { reply = await fetch(path, { credentials: 'same-origin', cache: path === '/playlist?list=WL' ? 'no-store' : 'default' }); }
+  try { reply = await fetch(path, { credentials: 'same-origin', cache: path.startsWith('/playlist?list=') || path === '/feed/playlists' ? 'no-store' : 'default' }); }
   catch { return reject(key, 'failed'); }
   if (!reply.ok) {
     if (ownerId() !== owner) return reject(key, 'account');
@@ -55,6 +59,7 @@ async function load(key: string, path: string) {
     if (missing) return publish(key, missing);
     return reject(key, reply.status === 429 ? 'limit' : 'failed');
   }
+  if (path === '/feed/notifications' && reply.redirected && new URL(reply.url).pathname !== path) return reject(key, 'changed');
   const html = await reply.text();
   // The website may have changed account while this was on its way.
   if (ownerIn(html) !== owner || ownerId() !== owner) return reject(key, 'account');
@@ -136,6 +141,7 @@ export function took(answer: Answer) {
   if (signedOut(answer.body) !== (ownerId() === GUEST)) return;
   const reloaded = [...answer.body.onResponseReceivedActions ?? [], ...answer.body.onResponseReceivedEndpoints ?? []].some((action: Json) => action.reloadContinuationItemsCommand);
   const page = readPage(answer.body, key);
+  if (key === '/feed/notifications' && !validInbox(page)) return reject(key, 'changed');
   // The comments of a post follow the post, though the website puts them in the place of its spinner.
   if (reloaded && key.startsWith('/post/')) return accept(key, page.rows, page.more, true, endsOf(answer.body));
   if (reloaded || answer.body.onResponseReceivedActions || answer.body.onResponseReceivedCommands || answer.body.onResponseReceivedEndpoints || answer.body.continuationContents) accept(key, page.rows, page.more, !replaced.delete(key) && !reloaded, endsOf(answer.body));

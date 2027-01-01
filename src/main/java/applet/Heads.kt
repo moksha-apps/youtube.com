@@ -162,11 +162,17 @@ private fun ChannelHead(desk: Desk, page: Place.Page, head: JSONObject) = Column
 @Composable
 fun Follow(desk: Desk, channel: String, now: Boolean?, at: Long, modifier: Modifier = Modifier, page: String = "", name: String = "") {
     val on = desk.actions.follows(channel, now, at)
-    if (now == null) return Action("Subscription", modifier, Tone.SOFT, enabled = false) { }
+    val enabled = !desk.live.person.privateViewing && if (page.isEmpty()) desk.following else desk.proven
     // After a visit to the website it is not known until YouTube says so, and what can be done stays within reach.
     val pending = desk.actions.pending("subscribed $channel")
-    Action(if (pending) "Subscribing…" else when (on) { true -> "Subscribed"; false -> "Subscribe"; null -> "Subscription" }, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null, enabled = !pending) {
-        if (on == false) desk.actions.subscribe(channel, name, on, true, page) else desk.sheet = Sheets.Subscription(channel, page, name, on)
+    val label = if (pending) (if (on == true) "Unsubscribing…" else "Subscribing…") else when (on) {
+        true -> "Subscribed"
+        false -> "Subscribe"
+        null -> "Subscription"
+    }
+    Action(label, modifier, if (on == false) Tone.MAIN else Tone.SOFT, icon = if (on == true) Glyph.BELL else null, enabled = enabled && !pending) {
+        if (on == false) desk.actions.subscribe(channel, name, on, true, page)
+        else desk.sheet = Sheets.Subscription(channel, page, name, on, if (page.isEmpty()) desk.player.id else "")
     }
 }
 

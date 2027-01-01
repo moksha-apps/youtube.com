@@ -1,5 +1,6 @@
+import { feedbackChoice } from './feedback.ts';
 import { publicationClock } from './publication.ts';
-import { all, endsOf, find, isVideo, picture, rich, target, text, trim, type Json } from './values.ts';
+import { all, endsOf, find, isVideo, picture, rich, seconds, target, text, trim, type Json } from './values.ts';
 
 /** One row of a list. `key` is unique within its list. */
 export interface Row { key: string; kind: string; data: Json }
@@ -28,11 +29,19 @@ function overlay(overlays: Json) {
 }
 
 /** What YouTube offers for a video in this list: what it does, and the name of its menu entry. */
-function acts(menu: Json): [string, string][] {
+function acts(menu: Json, video: string): [string, string][] {
   return [...all(menu, 'menuServiceItemRenderer'), ...all(menu, 'listItemViewModel')].flatMap((it): [string, string][] => {
     const name = text(it.text ?? it.title), icon = String(it.icon?.iconType ?? find(it.leadingImage, 'imageName') ?? '');
-    const act = icon === 'ADD_TO_WATCH_LATER' ? 'later' : icon === 'HIDE' || icon === 'NOT_INTERESTED' ? 'hide' : icon === 'REMOVE' ? 'block'
-      : icon !== 'DELETE' ? '' : find(it, 'playlistEditEndpoint') ? 'take' : find(it, 'feedbackEndpoint') ? 'forget' : '';
+    const edits = all(it, 'playlistEditEndpoint');
+    const edit = edits.length === 1 ? edits[0] : null;
+    const action = edit?.actions?.length === 1 ? edit.actions[0] : null;
+    if (action?.action === 'ACTION_ADD_VIDEO' && action.addedVideoId === video) {
+      if (edit.playlistId === 'WL') return [['later', name]];
+      if (/^PL[\w-]{1,78}$/.test(edit.playlistId)) return [['save:' + edit.playlistId, name]];
+    }
+    const act = icon === 'ADD_TO_WATCH_LATER' ? 'later' : icon === 'DELETE'
+      ? find(it, 'playlistEditEndpoint') ? 'take' : find(it, 'feedbackEndpoint') ? 'forget' : ''
+      : feedbackChoice(it)?.effect;
     return act && name ? [[act, name]] : [];
   });
 }
@@ -71,7 +80,7 @@ function classicVideo(it: Json): Json | null {
     seen: state.seen || (it.isWatched ? 100 : undefined),
     verified: verified(it.ownerBadges),
     unavailable: it.isPlayable === false,
-    acts: acts(it.menu),
+    acts: acts(it.menu, it.videoId),
     note: (it.badges ?? []).map((badge: Json) => badge?.metadataBadgeRenderer?.label).filter((label: Json) => label && !/^live$/i.test(label)).join(' · '),
   });
 }
@@ -102,7 +111,7 @@ function lockup(it: Json): Row | null {
       avatar: picture(avatar?.avatar?.avatarViewModel?.image, 88),
       length: badges.find(badge => /^[\d:.]+$/.test(badge.text))?.text,
       views: last[0], age: last[1],
-      live, seen: find(thumb?.overlays, 'startPercent') || undefined, verified: verified(about.metadata), acts: acts(about.menuButton),
+      live, seen: find(thumb?.overlays, 'startPercent') || undefined, verified: verified(about.metadata), acts: acts(about.menuButton, id),
     }) };
   }
   const watch = find(it.rendererContext, 'watchEndpoint');
@@ -127,12 +136,15 @@ function short(it: Json): Json | null {
 function channel(it: Json): Row | null {
   if (!it.channelId) return null;
   const count = text(it.videoCountText), other = text(it.subscriberCountText);
+  const button = it.subscribeButton?.subscribeButtonRenderer;
+  const state = button?.channelId && button.channelId !== it.channelId ? undefined : button?.subscribed;
   const handle = [count, other].find(line => line.startsWith('@')) ?? '';
   return { key: it.channelId, kind: 'channel', data: trim({
     id: it.channelId, name: text(it.displayName ?? it.title), avatar: picture(it.thumbnail, 176),
     path: it.navigationEndpoint?.browseEndpoint?.canonicalBaseUrl || `/channel/${it.channelId}`,
     handle, subscribers: [count, other].find(line => line && !line.startsWith('@')),
-    subscribed: it.subscribeButton?.subscribeButtonRenderer?.subscribed, verified: verified(it.ownerBadges),
+    // Keep an explicit "off" through trim. A missing button only means we need a fresh read.
+    state: onOff(state), verified: verified(it.ownerBadges),
   }) };
 }
 
@@ -268,7 +280,8 @@ class Reader {
     inner.walk(it, inside);
     if (!inner.rows.length) { this.more ||= inner.more; return; }
     const head = it.header ?? {};
-    const about = find(head, 'sectionHeaderViewModel') ?? find(head, 'richListHeaderRenderer') ?? find(head, 'itemSectionHeaderRenderer') ?? it;
+    const about = find(head, 'sectionHeaderViewModel') ?? find(head, 'richListHeaderRenderer') ??
+      find(head, 'itemSectionHeaderRenderer') ?? find(head, 'multiPageMenuNotificationSectionHeaderRenderer') ?? it;
     const title = text(about.headline) || text(about.title) || text(it.title);
     const to = target(it.endpoint) || target(about.endpoint) || target(about.navigationEndpoint) || (about === it ? '' : target(find(about, 'onTap')));
     const allShort = inner.rows.every(row => row.kind === 'short');
@@ -315,12 +328,15 @@ const namesChannel = (key: unknown, channel: unknown) => {
 };
 
 /** Whether the account follows the channel of this button. An answer can hold the state of other channels too, so one that is not tied to the button counts as not sent. */
-function follows(data: Json, button: Json): { subscribed: boolean; state: string } {
+function follows(data: Json, button: Json, channel?: string) {
   const one = button?.subscribeButtonViewModel ?? button;
-  const states = all(data.frameworkUpdates, 'subscriptionStateEntity');
-  const key = one?.stateEntityStoreKey;
-  const found = states.find(state => key ? state.key === key : namesChannel(state.key, one?.channelId))?.subscribed;
-  return { subscribed: found === true, state: onOff(found) };
+  if (!one || channel && one.channelId && one.channelId !== channel) return {};
+  const key = one.stateEntityStoreKey;
+  const states = all(data.frameworkUpdates, 'subscriptionStateEntity')
+    .filter(state => key ? state?.key === key : namesChannel(state?.key, one.channelId));
+  const answers = [...states.map(state => state.subscribed), one.subscribed].filter(v => typeof v === 'boolean');
+  if (!answers.length || !answers.every(value => value === answers[0])) return {};
+  return { subscribed: answers[0], state: onOff(answers[0]) };
 }
 
 export function pageHead(data: Json): Json | null {
@@ -365,7 +381,7 @@ export function pageHead(data: Json): Json | null {
     lines: lines.filter(line => !line.startsWith('@')), text: about?.description ? String(about.description).slice(0, 4000) : text(find(page.description, 'description')),
     path, link: text(page.attribution?.attributionViewModel?.text).trim(), links: text(page.attribution?.attributionViewModel?.suffix).trim(),
     about: find(page.description, 'continuationCommand')?.token, join: all(page.actions, 'buttonViewModel').some(one => /^join$/i.test(one?.title ?? '')),
-    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel')), verified: verified(page.title),
+    subscribable: !!find(page.actions, 'subscribeButtonViewModel'), ...follows(data, find(page.actions, 'subscribeButtonViewModel'), about?.externalId), verified: verified(page.title),
   });
 }
 
@@ -483,7 +499,7 @@ export function readShort(data: Json): Json | null {
 }
 
 /** Everything around one video that is not its playback. */
-export function readWatch(data: Json): Json | null {
+export function readWatch(data: Json, video = ''): Json | null {
   const results = data?.contents?.singleColumnWatchNextResults;
   if (!results) return null;
   const main = results.results?.results?.contents ?? [];
@@ -491,27 +507,36 @@ export function readWatch(data: Json): Json | null {
   const line = find(about, 'videoSubtitleViewModel') ?? {};
   const bar = find(main, 'channelBarHeaderViewModel') ?? {};
   const owner = find(main, 'compactChannelBarViewModel') ?? {};
-  const like = find(main, 'likeStatusEntity')?.likeStatus ?? line.likeStatusEntity?.likeStatus ?? '';
+  const like = line.likeStatusEntity?.likeStatus ?? find(main, 'likeStatusEntity')?.likeStatus ?? '';
   const panel = (data.engagementPanels ?? []).map((one: Json) => one.engagementPanelSectionListRenderer).filter(Boolean);
   const described = panel.find((one: Json) => /description/.test(one.panelIdentifier ?? one.targetId ?? ''));
   const head = find(described, 'videoDescriptionHeaderRenderer') ?? {};
   const body = find(described, 'attributedDescriptionBodyText') ?? find(described, 'descriptionBodyText');
+  const author = handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint) as Json;
+  const subscription = find(main, 'subscribeButtonViewModel');
   const likes = line[like === 'LIKE' ? 'likeCountIfLiked' : 'likeCountIfIndifferent']?.likeCount;
   // The website has two ways to lead to the comments, and gives each video one of them.
   const entry = all(main, 'carouselTitleViewModel').find(one => /COMMENT/.test(one.teaserType ?? ''));
   const teaser = find(main, 'commentsEntryPointTeaserViewModel');
   const header = find(main, 'commentsEntryPointHeaderRenderer');
   const count = text(header?.commentCount) || text(teaser?.commentCount) || text(entry?.subtitle);
-  const chapters = all(panel, 'macroMarkersListItemRenderer').map(item => trim({ title: text(item.title), time: text(item.timeDescription), at: find(item.onTap, 'startTimeSeconds') ?? 0, image: picture(item.thumbnail, 320) })).filter(item => item.title);
+  const chapters = all(panel, 'macroMarkersListItemRenderer').flatMap(item => {
+    const title = text(item?.title);
+    const watch = find(item?.onTap, 'watchEndpoint');
+    const at = seconds(find(item?.onTap, 'startTimeSeconds'));
+    if (!title || at === undefined || watch?.videoId && watch.videoId !== video) return [];
+    return [trim({ title, time: text(item.timeDescription), at, image: picture(item.thumbnail, 320) })];
+  });
   const unique = new Set<string>();
   const list = results.playlist?.playlist;
   return {
     about: trim({
       title: text(about?.title) || text(head.title), views: text(line.viewCount) || text(head.views), age: text(line.date) || text(head.publishDate), date: text(head.publishDate),
-      likes: text(likes), like, text: body ? rich(body, 5000) : undefined,
+      likes: text(likes), likedCount: text(line.likeCountIfLiked?.likeCount), neutralCount: text(line.likeCountIfIndifferent?.likeCount),
+      like, text: body ? rich(body, 5000) : undefined,
       owner: trim({
-        name: text(bar.title) || text(head.channel), ...handleOf(bar.onTap ?? owner.onTap ?? head.channelNavigationEndpoint), avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
-        subscribers: text(bar.subtitle), verified: verified(bar.title), ...follows(data, find(main, 'subscribeButtonViewModel')),
+        name: text(bar.title) || text(head.channel), ...author, avatar: picture(find(bar.avatar ?? bar.image, 'image') ?? bar.avatar, 176) || picture(head.channelThumbnail, 176),
+        subscribers: text(bar.subtitle), verified: verified(bar.title), ...follows(data, subscription, author.channel),
       }),
       // Some videos, such as those made for children, cannot be talked about. YouTube says why in place of the comments.
       closed: text(find(main, 'commentsEntryPointMessageViewModel')?.messageText).replace(/\s*Learn more\.?$/, '').slice(0, 200),

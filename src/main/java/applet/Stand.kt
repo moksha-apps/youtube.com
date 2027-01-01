@@ -69,7 +69,7 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
     val playerHeld get() = page != null
     /** What the window shows where nothing else does. */
     var paper = Color.BLACK
-        set(value) { field = value; pages?.setBackgroundColor(value); back() }
+        set(value) { if (field != value) { field = value; pages?.setBackgroundColor(value); back() } }
     /** The applet's pages fill the window, so painting the window under them would only cost the graphics chip time. */
     private var bare = false
         set(value) { if (field != value) { field = value; back() } }
@@ -82,6 +82,17 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
         addView(cover)
         ViewCompat.setOnApplyWindowInsetsListener(this) { _, insets -> measured(insets); insets }
         scope.launch { snapshotFlow { arrange() }.collect(::draw) }
+        // Moving the video should only move its layer. Layout, proof, accessibility and
+        // orientation have separate inputs and must remain responsive while a gesture runs.
+        scope.launch { snapshotFlow { motion() }.collect { position ->
+            clip?.apply {
+                scaleX = position.scale
+                scaleY = position.scale
+                translationX = position.x
+                translationY = position.y
+                alpha = position.alpha
+            }
+        } }
         // Home does not use this font, so the first other tab would read its file while it slides in.
         scope.launch(Dispatchers.IO) { runCatching { ResourcesCompat.getFont(activity, applet.android.R.font.ibm_plex_mono) } }
     }
@@ -182,18 +193,28 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
 
     fun paint(color: androidx.compose.ui.graphics.Color) = color.toArgb()
 
-    private class Arranged(val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val scale: Float, val x: Float, val y: Float, val alpha: Float, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Boolean, val veiled: Boolean)
+    private data class Arranged(val desk: Desk?, val page: Int, val shown: Boolean, val covered: Boolean, val controls: Boolean, val rest: Box4, val full: Boolean, val asked: Boolean, val tall: Boolean, val picture: Boolean, val chat: Boolean, val veiled: Boolean)
+
+    private data class Position(val scale: Float = 1f, val x: Float = 0f, val y: Float = 0f, val alpha: Float = 1f)
+
+    private fun away(player: Player?) = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
+
+    private fun motion(): Position {
+        val player = app.desk?.player ?: return Position()
+        if (away(player)) return Position()
+        val at = move(player, frame)
+        return Position(at.scale, at.x, at.y, 1f - player.dropped.value)
+    }
 
     /** Everything here is read in a snapshot, so any change of it draws again. */
     private fun arrange(): Arranged {
         val player = app.desk?.player
         val stage = player?.stage ?: Stage.HIDDEN
         val full = player != null && filling(player, frame)
-        val at = player?.let { move(it, frame) } ?: Move(place(null, frame), 1f, 0f, 0f)
-        val away = app.state !is State.Broken && (player?.away == true || app.live?.website == true)
+        val away = away(player)
         val open = app.state is State.Open && !app.checking
-        return Arranged(if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
-            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else at.rest, if (away) 1f else at.scale, if (away) 0f else at.x, if (away) 0f else at.y, if (away || player == null) 1f else 1f - player.dropped.value, full, player?.full == true, player?.tall == true, player?.picture == true, app.live?.website == true && app.desk?.chat?.visiting == true, player?.veiled == true)
+        return Arranged(app.desk, if (player == null || away) frame.height else page(player, frame), stage != Stage.HIDDEN && app.live?.website != true, !open && !away, open && !away && player?.picture != true,
+            if (player?.away == true) Box4(0f, 0f, frame.width, frame.height) else place(player, frame), full, player?.full == true, player?.tall == true, player?.picture == true, app.live?.website == true && app.desk?.chat?.visiting == true, player?.veiled == true)
     }
 
     private fun draw(it: Arranged) {
@@ -216,9 +237,6 @@ class Stand(private val activity: Activity, private val scope: CoroutineScope) :
             if (layoutParams.width != it.rest.width || layoutParams.height != it.rest.height) layoutParams = LayoutParams(it.rest.width, it.rest.height)
             this@Stand.page?.apply { if (layoutParams.height != it.page) layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, it.page) }
             pivotX = 0f; pivotY = 0f
-            scaleX = it.scale; scaleY = it.scale
-            translationX = it.x; translationY = it.y
-            alpha = it.alpha
         }
         fill(it.full, it.asked, it.tall)
     }

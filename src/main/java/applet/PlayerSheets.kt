@@ -19,6 +19,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlinx.coroutines.launch
 
 // What the open video can be told: how it looks, sounds and ends, and where it is saved.
 
@@ -28,7 +29,7 @@ internal fun PlayerSettings(desk: Desk) {
     val choices = player.choices.takeIf { it.id == player.id }
     val live = player.now.live
     SheetTitle("Player settings")
-    Line(Glyph.SLIDERS, "Quality", value = qualityName(player, choices), chevron = true, enabled = choices != null) { desk.sheet = Sheets.Quality }
+    QualityOption(desk)
     Line(Glyph.SPEED, "Playback speed", value = if (live) "" else speedName(player.now.rate), chevron = true, enabled = !live) { desk.sheet = Sheets.Speed }
     val tracks = choices?.tracks.orEmpty()
     Line(Glyph.CAPTIONS, "Captions", value = if (tracks.isEmpty()) "None" else tracks.find { it.id == choices?.track }?.label ?: "Off", chevron = true, enabled = tracks.isNotEmpty()) { desk.sheet = Sheets.Captions }
@@ -50,6 +51,17 @@ private fun sleepName(at: Long) = when {
 
 private fun sizeName(id: String, choices: Choices?) = choices?.qualities?.find { it.id == id }?.label ?: QUALITIES.find { it.first == id && id.isNotEmpty() }?.second.orEmpty()
 
+@Composable
+internal fun QualityOption(desk: Desk) {
+    val player = desk.player
+    val id = player.id
+    val choices = player.choices.takeIf { it.id == id && id.isNotEmpty() }
+    Line(Glyph.SLIDERS, "Quality", value = if (choices == null) "Unavailable" else qualityName(player, choices),
+        chevron = true, enabled = choices != null) {
+        if (player.id == id && player.choices.id == id) desk.sheet = Sheets.Quality
+    }
+}
+
 private fun qualityName(player: Player, choices: Choices?): String {
     val now = sizeName(player.now.quality, choices)
     return when (player.selectedQuality) {
@@ -65,14 +77,23 @@ internal fun QualitySheet(desk: Desk) {
     val player = desk.player
     val choices = player.choices.takeIf { it.id == player.id }
     val now = sizeName(player.now.quality, choices)
-    fun choose(to: String) { desk.sheet = null; player.quality(to) }
-    SheetTitle("Quality for this video")
+    val id = player.id
+    fun choose(to: String) {
+        if (desk.sheet != Sheets.Quality || player.id != id || player.choices.id != id) return
+        desk.sheet = null
+        player.quality(to)
+    }
+    SheetTitle(if (player.stage == Stage.SHORTS) "Quality for this Short" else "Quality for this video")
+    if (choices == null || id.isEmpty()) {
+        Label("No quality settings are available for this video yet.", Modifier.padding(Gutter), color = muted)
+        return
+    }
     Pick("Auto", player.selectedQuality.isEmpty(), "Adjusts to your connection" + if (now.isEmpty()) "" else ". Now $now") { choose("") }
     // YouTube may take a moment, or play another size than was asked for.
     fun plays(what: String, on: Boolean) = if (on && now.isNotEmpty()) "$what. Now $now" else what
     Pick("Higher picture quality", player.selectedQuality == "high", plays("Uses more data", player.selectedQuality == "high")) { choose("high") }
     Pick("Data saver", player.selectedQuality == "low", plays("Lower picture quality", player.selectedQuality == "low")) { choose("low") }
-    val sizes = choices?.qualities.orEmpty().filter { it.id.isNotEmpty() && it.id != "auto" }
+    val sizes = choices.qualities.filter { it.id.isNotEmpty() && it.id != "auto" }
     if (sizes.isEmpty()) return
     Group("Advanced") { for (size in sizes) Pick(size.label, player.selectedQuality == size.id, if (!size.playable) "Not offered to this account" else if (player.selectedQuality == size.id && now.isNotEmpty() && now != size.label) "YouTube still plays $now" else "", size.playable) { choose(size.id) } }
 }
@@ -201,12 +222,48 @@ internal fun SleepSheet(desk: Desk) {
 /** A change that is made on YouTube's own page, and what became of an earlier try from here. */
 @Composable
 internal fun There(desk: Desk, change: Change) {
-    val open = desk.actions.unsettled(change)
-    SheetTitle(change.title, if (open.isEmpty()) change.how else "Check the original page before trying again. This app won’t repeat the change.")
+    val sheet = remember(change) { desk.showing }
+    val scope = rememberCoroutineScope()
+    var checking by remember(sheet) { mutableStateOf(false) }
+    var result by remember(sheet) { mutableStateOf<Outcome?>(null) }
+    fun here() = desk.showing === sheet && desk.proven && desk.inSight
+    fun check() {
+        if (!here() || checking || desk.actions.busy) return
+        checking = true
+        scope.launch {
+            try {
+                val answer = desk.actions.checkEarlier(change)
+                if (here()) result = answer
+            } finally { checking = false }
+        }
+    }
+    if (result == Outcome.DONE || result == Outcome.FAILED) {
+        SheetTitle(if (result == Outcome.DONE) "Earlier change confirmed" else "Earlier change didn’t go through",
+            "Nothing was sent again. Refresh to see the current state.")
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+        return
+    }
+    val open = remember(desk, change, desk.actions.busy, desk.actions.receiptRevision) { desk.actions.unsettled(change) }
+    val reviewing = remember(sheet) { open.isNotEmpty() }
+    if (reviewing && open.isEmpty()) {
+        SheetTitle("Review finished", "Nothing was sent again. Refresh to see the current state.")
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+        return
+    }
+    SheetTitle(if (open.isEmpty()) change.title else "Check an earlier change",
+        if (open.isEmpty()) change.how else "Check the result before trying again. This app won’t repeat the change.")
     val noted = open.filterNot(desk.prefs::hidden)
-    if (noted.isNotEmpty()) Note("YouTube never confirmed an earlier try from this app. Look there whether it was done before you do it again.")
-    else if (open.isNotEmpty()) Note("An earlier try is not confirmed.")
+    if (open.size == 1) {
+        Line(Glyph.REFRESH, if (checking) "Checking…" else "Check again",
+            if (result == Outcome.UNSURE) "Still unconfirmed. Nothing was sent again." else "Read the original result without sending anything.",
+            enabled = !checking && !desk.actions.busy && desk.proven) { check() }
+    } else if (open.size > 1) Note("Several earlier changes need checking on YouTube.")
     // Each try by itself, because they can be about different playlists or directions.
-    noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { desk.actions.hide(attempt) } }
-    Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN) { desk.actions.visit(change) }
+    noted.forEachIndexed { at, attempt -> Line(Glyph.CLOSE, if (noted.size == 1) "Hide this note" else "Hide the note of try ${at + 1} of ${noted.size}", "The try stays unconfirmed. Nothing changes on YouTube.") { if (here()) desk.actions.hide(attempt) } }
+    if (change.feedback) {
+        Label("YouTube has no direct link to this recommendation.", Modifier.padding(Gutter), color = muted)
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+    } else Action("Open on YouTube", Modifier.fillMaxWidth().padding(Gutter, 10.dp), Tone.MAIN, enabled = !checking) {
+        if (here()) desk.actions.visit(change)
+    }
 }

@@ -43,6 +43,8 @@ enum class Part(val title: String) {
         fun find() { finding = true; wish.ask() }
         /** Whether videos that can no longer be played stay out of the list. */
         var tidy by mutableStateOf(false)
+        /** A temporary hide belongs only to this visit to the bell. */
+        internal var hiddenNotices by mutableStateOf(emptySet<String>())
         /** What the bar says under the title. */
         var note = ""
 
@@ -318,9 +320,26 @@ class Prefs(from: SharedPreferences, private val vault: Vault) {
     private var quiet by mutableStateOf(store.getString("quiet", "").orEmpty().split(' ').filter(String::isNotEmpty).toSet())
     fun hidden(write: Submission) = write.submissionId in quiet
     fun hide(write: Submission) { quiet = quiet + write.submissionId; store.edit().putString("quiet", quiet.joinToString(" ")).apply() }
+    /** Save a final result under the original identity before the host forgets its receipt. */
+    fun reviewed(write: Submission): Outcome? = when (store.getString(reviewKey(write), "")) {
+        "yes" -> Outcome.DONE
+        "no" -> Outcome.FAILED
+        else -> null
+    }
+
+    suspend fun reviewing(write: Submission, result: Outcome): Boolean = withContext(Dispatchers.IO) {
+        synchronized(store) {
+            if (result != Outcome.DONE && result != Outcome.FAILED || write !in unsettled() || lost || fixed ||
+                reviewed(write)?.let { it != result } == true) return@synchronized false
+            store.edit().putString(reviewKey(write), if (result == Outcome.DONE) "yes" else "no").commit()
+        }
+    }
+
+    private fun reviewKey(write: Submission) = "review " + digest(line(write))
+
     /** Forgets this write, and never a newer one about the same thing. */
     fun settled(write: Submission) = synchronized(store) {
-        val edit = store.edit()
+        val edit = store.edit().remove(reviewKey(write))
         for ((name, value) in store.words.orEmpty()) if (name.startsWith("write ") && value == line(write)) edit.remove(name)
         edit.apply()
     }
@@ -374,6 +393,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 
     var tab by mutableStateOf(Tab.HOME)
         private set
+    /** A Short opened from a card belongs to that tab's current stack. The Shorts tab itself returns Home. */
+    var shortsOrigin by mutableStateOf<Tab?>(null)
+        private set
+    internal val returnTab get() = if (tab == Tab.SHORTS) shortsOrigin ?: Tab.HOME else Tab.HOME
     private val stacks = Tab.entries.associateWith { mutableStateListOf<Place>() }
     private val roots = mapOf(Tab.HOME to Place.Page("/").also { it.shapes = app.shapes }, Tab.FOLLOWING to Place.Page("/feed/subscriptions", "Subscriptions"), Tab.YOU to Place.Page("/feed/library", "You"), Tab.SHORTS to Place.Page("/shorts"))
     val place: Place get() = stacks.getValue(tab).lastOrNull() ?: roots.getValue(tab)
@@ -391,7 +414,8 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) return Spot(stack.getOrNull(stack.lastIndex - 1) ?: roots.getValue(tab), tab, stack.lastIndex)
         if (tab == Tab.HOME) return null
-        return stacks.getValue(Tab.HOME).let { Spot(it.lastOrNull() ?: roots.getValue(Tab.HOME), Tab.HOME, it.size) }
+        val target = returnTab
+        return stacks.getValue(target).let { Spot(it.lastOrNull() ?: roots.getValue(target), target, it.size) }
     }
     /** Whether the page on screen wears the dark bar of Incognito. */
     val dark get() = live.person.privateViewing && tab != Tab.SHORTS && root(place)
@@ -412,7 +436,13 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     fun dismiss() {
         val left = (sheet as? Sheets.Draft)?.takeIf { it.video == player.id && provenHere }
         val draft = left?.let { drafts.of(it.video, it.parent) }
-        sheet = null
+        val video = when (val current = sheet) {
+            is Sheets.Option -> current.commentsOf
+            is Sheets.Draft -> current.video
+            is Sheets.CommentOptions -> current.video
+            else -> ""
+        }
+        returnToDiscussion(video)
         if (left == null || draft == null || draft.shut || !draft.unkept) return
         scope.launch {
             if (draft.store() || !draft.unkept || app.desk !== this@Desk || sheet == left) return@launch
@@ -422,12 +452,20 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         }
     }
 
+    /** Shorts replaces the discussion with a sheet. Watch leaves its panel under the sheet. */
+    fun returnToDiscussion(video: String) {
+        sheet = if (video.isNotEmpty() && player.id == video && player.stage == Stage.SHORTS && following) Sheets.Talk else null
+    }
+
     fun show(next: Tab) {
         if (next == tab) { if (stacks.getValue(tab).isNotEmpty()) stacks.getValue(tab).clear() else top++ ; return }
         if (next == Tab.SHORTS) return watchShorts()
         val before = tab
         tab = next
-        if (before == Tab.SHORTS) player.leaveShorts()
+        if (before == Tab.SHORTS) {
+            player.leaveShorts()
+            shortsOrigin = null
+        }
     }
     /** Back to Home from an unavailable video should not reopen an old search or lose a draft. */
     internal fun returnHome() {
@@ -441,7 +479,11 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     }
 
     private fun watchShorts(first: String? = null) {
-        val go = { tab = Tab.SHORTS; player.shorts(first) }
+        val go = {
+            if (tab != Tab.SHORTS) shortsOrigin = tab.takeIf { first != null }
+            tab = Tab.SHORTS
+            player.shorts(first)
+        }
         // Once the day's Shorts are used up nothing plays, so there is nothing to ask.
         if (prefs.shortsFull()) go() else player.consent(go = go)
     }
@@ -450,7 +492,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         private set
 
     fun open(place: Place) {
-        if (tab == Tab.SHORTS) show(Tab.HOME)
+        if (tab == Tab.SHORTS) show(returnTab)
         if (player.stage == Stage.WATCH) player.fold()
         val stack = stacks.getValue(tab)
         stack.add(place)
@@ -463,7 +505,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         (place as? Place.Make)?.let { if (unmake(it)) return true }
         val stack = stacks.getValue(tab)
         if (stack.isNotEmpty()) { stack.removeAt(stack.lastIndex); return true }
-        if (tab != Tab.HOME) { show(Tab.HOME); return true }
+        if (tab != Tab.HOME) { show(returnTab); return true }
         return false
     }
 
@@ -672,7 +714,6 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
 /** Opens a page of the settings and keeps what plays in the small bar. */
 internal fun Desk.settings(part: Part = Part.MAIN) {
     sheet = null
-    if (player.stage == Stage.SHORTS) { player.leaveShorts(); show(Tab.HOME) } else player.fold()
     open(Place.Settings(part))
 }
 
@@ -695,6 +736,10 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
 /** What a sheet offers. */
 @Stable sealed interface Sheets {
     data class VideoMenu(val video: Video, val from: From?) : Sheets
+    data class Feedback(val change: Change, val from: From) : Sheets
+    data class SaveVideo(val id: String, val title: String, val short: Boolean, val source: From?, val offered: Set<String>, val fromPlayer: Boolean) : Sheets {
+        val path get() = if (short) "/shorts/$id" else "/watch?v=$id"
+    }
     data class PostMenu(val post: Post) : Sheets
     data object History : Sheets
     /** [head] is what the website says about the channel, and [path] the page that is open. */
@@ -716,8 +761,10 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data object ShortDetails : Sheets
     data object Remix : Sheets
     data object ShortMenu : Sheets
-    data class Share(val videoId: String, val title: String, val seconds: Long, val duration: Long) : Sheets
-    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val choose: (String) -> Unit) : Sheets
+    /** A suggestion belongs to the video it appeared under. A browse card needs no player at all. */
+    data class Share(val videoId: String, val title: String, val seconds: Long = 0, val duration: Long = 0,
+                     val short: Boolean = false, val image: String = "", val boundTo: String? = videoId) : Sheets
+    data class Option(val title: String, val options: List<Pair<String, String>>, val selected: String, val details: Map<String, String> = emptyMap(), val commentsOf: String = "", val choose: (String) -> Unit) : Sheets
     data object Bedtime : Sheets
     data object Break : Sheets
     data object ClearSearches : Sheets
@@ -738,8 +785,12 @@ val LocalFrom = staticCompositionLocalOf<From?> { null }
     data class Sifting(val page: Place.Page) : Sheets
     /** Links to other parts of YouTube, as title and path. */
     data class Explore(val links: List<Pair<String, String>>) : Sheets
-    /** [video] is the open one, whose button is used when there is no [page]. */
-    data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean?) : Sheets
+    /** A nonempty page belongs to browsing. Otherwise this question belongs to just one open video. */
+    data class Subscription(val channel: String, val page: String, val name: String, val now: Boolean?, val video: String = "") : Sheets {
+        val fromPlayer get() = page.isEmpty()
+        fun matches(currentVideo: String) = !fromPlayer || video.isNotEmpty() && video == currentVideo
+    }
+    data class Unsubscribe(val source: Subscription) : Sheets
     data class ListMenu(val list: Playlist, val privacy: String) : Sheets
     data class PlaylistMenu(val head: JSONObject, val page: Place.Page) : Sheets
     data class AlertMenu(val alert: Alert) : Sheets

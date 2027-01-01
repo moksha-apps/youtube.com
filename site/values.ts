@@ -62,6 +62,13 @@ export function trim<T extends Json>(value: T): T {
 const ID = /^[\w-]{11}$/;
 export const isVideo = (id: unknown): id is string => typeof id === 'string' && ID.test(id);
 
+/** An explicit zero means the start. Missing or malformed times have no destination. */
+export function seconds(value: unknown): number | undefined {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0 && value < 100000000) return value;
+  if (typeof value === 'string' && /^[0-9]{1,8}$/.test(value)) return Number(value);
+  return undefined;
+}
+
 /** Where an endpoint leads: a path on YouTube, or a full address anywhere else. */
 export function target(endpoint: Json): string {
   if (!endpoint) return '';
@@ -70,7 +77,21 @@ export function target(endpoint: Json): string {
   if (watch?.videoId) {
     const query = new URLSearchParams({ v: watch.videoId });
     if (watch.playlistId) query.set('list', watch.playlistId);
-    if (watch.startTimeSeconds) query.set('t', `${watch.startTimeSeconds}`);
+    const time = seconds(watch.startTimeSeconds);
+    if (time !== undefined) query.set('t', String(time));
+    // A notification can carry its highlighted comment only in the accompanying web URL.
+    const link = at.commandMetadata?.webCommandMetadata?.url;
+    if (isVideo(watch.videoId) && typeof link === 'string' && link.includes('lc=')) {
+      try {
+        const to = new URL(link, 'https://m.youtube.com');
+        const ids = to.searchParams.getAll('lc');
+        if (['https://m.youtube.com', 'https://www.youtube.com', 'https://youtube.com'].includes(to.origin) &&
+            !to.username && !to.password && to.pathname === '/watch' && to.searchParams.getAll('v').length === 1 &&
+            to.searchParams.get('v') === watch.videoId && ids.length === 1 && /^[a-zA-Z0-9._-]{1,256}$/.test(ids[0]!)) {
+          query.set('lc', ids[0]!);
+        }
+      } catch { /* The watch endpoint still identifies the video. */ }
+    }
     return `/watch?${query}`;
   }
   if (at.reelWatchEndpoint?.videoId) return `/shorts/${at.reelWatchEndpoint.videoId}`;
@@ -106,12 +127,14 @@ export function rich(value: Json, max = 6000): Rich {
       at += size;
     }
   }
-  for (const run of value?.commandRuns ?? []) {
+  for (const run of Array.isArray(value?.commandRuns) ? value.commandRuns : []) {
     const to = target(run?.onTap);
     if (to) links.push([run.startIndex ?? 0, run.length ?? 0, to]);
   }
-  const kept = links.filter(([start, size]) => start + size <= max).slice(0, 80);
-  return kept.length ? { text: whole.slice(0, max), links: kept } : { text: whole.slice(0, max) };
+  const shown = whole.slice(0, max);
+  const kept = links.filter(([start, size]) => Number.isInteger(start) && Number.isInteger(size) &&
+    start >= 0 && size > 0 && size <= shown.length - start).slice(0, 80);
+  return kept.length ? { text: shown, links: kept } : { text: shown };
 }
 
 /** What the website drew an element from. Its own ids are there, while names and titles can be shared by two things. */

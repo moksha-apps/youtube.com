@@ -20,13 +20,17 @@ import androidx.compose.ui.unit.*
 
 /** Text whose links open here when this applet can show them. */
 @Composable
-fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 14, lines: Int = Int.MAX_VALUE) {
+fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 14, lines: Int = Int.MAX_VALUE, video: String = "", current: () -> Boolean = { true }) {
     val tint = link
-    val text = remember(words, tint) {
+    val text = remember(desk, words, tint, video, current) {
         buildAnnotatedString {
             append(words.text)
-            for ((start, length, to) in words.links) if (start >= 0 && length > 0 && start + length <= words.text.length && to.isNotEmpty())
-                addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint))) { Regex("^#(\\d+)$").find(to)?.let { desk.player.seek(it.groupValues[1].toDouble()) } ?: desk.follow(to) }, start, start + length)
+            for ((start, length, to) in words.links) {
+                if (!words.containsLink(start, length) || to.isEmpty() || video.isEmpty() && to.startsWith("#")) continue
+                addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint))) {
+                    if (current()) desk.followText(video, to)
+                }, start, start + length)
+            }
         }
     }
     BasicText(text, modifier, TextStyle(color = ink, fontSize = size.sp, lineHeight = (size * 1.42f).sp, fontFamily = Sans), maxLines = lines, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)

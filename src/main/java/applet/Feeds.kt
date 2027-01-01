@@ -14,13 +14,13 @@ import computer.nirvana.moksha.sdk.FeedState
 import computer.nirvana.moksha.sdk.Session
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
+import computer.nirvana.moksha.sdk.BatchReader
 import org.json.JSONObject
 
 /** One list of the website, joined from the parts the page sends. YouTube's order is kept. */
 @Stable
 class Listing(val key: String) {
+    internal val discussion by lazy { Discussion() }
     var rows by mutableStateOf<List<Entry>>(emptyList())
         internal set
     /** An answer has come. A list without rows is only empty when there is no [more] of it either. */
@@ -78,7 +78,7 @@ class Feeds(private val session: Session, private val context: String, private v
     private val lists = LinkedHashMap<String, Listing>(16, .75f, true)
     private val infos = LinkedHashMap<String, Info>(16, .75f, true)
     private val watches = HashMap<String, Job>()
-    private val reading = Semaphore(3)
+    private val reading = BatchReader(session, parallelism = 3, rows = 150, timeoutMs = 6_000)
 
     fun list(key: String): Listing = lists.getOrPut(key) {
         room(lists, LISTS_MAX, ::forgetList)
@@ -120,12 +120,19 @@ class Feeds(private val session: Session, private val context: String, private v
         list.last = control to arguments
         list.problem = ""
         list.waiting = scope.launch {
-            val started = tell(control, arguments)
-            if (started?.optBoolean("started") != true) {
-                // The page may still be on its way.
-                for (turn in 1..30) { delay(400); snapshotFlow { seen(list.key) }.first { it }; if (tell(control, arguments)?.optBoolean("started") == true) break }
+            // A rejected request has no future reply. Only wait for one after acceptance.
+            var started = tell(control, arguments)?.optBoolean("started") == true
+            if (!started) {
+                for (turn in 1..30) {
+                    delay(400)
+                    snapshotFlow { seen(list.key) && proof.now?.owner == owner }.first { it }
+                    if (tell(control, arguments)?.optBoolean("started") == true) {
+                        started = true
+                        break
+                    }
+                }
             }
-            delay(20_000)
+            if (started) delay(20_000)
             list.loading = false
             // Also when nobody looks. The page then says so when it is opened again, or asks anew when it has nothing yet.
             list.problem = "failed"
@@ -162,13 +169,21 @@ class Feeds(private val session: Session, private val context: String, private v
         val parts = meta.getInt("batches")
         val fresh = run != list.run
         val from = if (fresh) 0 else list.held
-        val added = coroutineScope { (from until parts).map { async { read("${list.key}/$run/$it") } }.awaitAll() }
-        if (added.any { it == null }) return false
-        val rows = added.flatMap { it!! }
+        val held = proof.now?.takeIf { it.owner == owner } ?: return false
+        if (parts !in from..ROWS_MAX) return false
+        val pages = (from until parts).asSequence().map { query("batch", "${list.key}/$run/$it") }
+        val added = try {
+            reading.read(pages, { proof.now == held }) { items ->
+                Read.rows(items.map { it.id to it.value })
+            }
+        } catch (_: ClientFailure) { null } ?: return false
+        val rows = added.flatten()
         val size = list.rows.size
         if (fresh || rows.isNotEmpty()) {
             val before = if (fresh) emptyList() else list.rows
-            list.rows = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key }.take(ROWS_MAX) }
+            val next = withContext(Dispatchers.Default) { (before + rows).distinctBy { it.key }.take(ROWS_MAX) }
+            if (proof.now != held) return false
+            list.rows = next
         }
         list.run = run
         list.held = parts
@@ -194,17 +209,6 @@ class Feeds(private val session: Session, private val context: String, private v
         if (list.problem.isEmpty()) list.last = null
         list.answers++
         return true
-    }
-
-    private suspend fun read(key: String): List<Entry>? = reading.withPermit {
-        try {
-            session.observeObjects(query("batch", key), Bounds(0, 150)).use { watch ->
-                withTimeoutOrNull(6_000) {
-                    val state = watch.states.first { it is FeedState.Closed || it is FeedState.Failed || it is FeedState.Rows && it.complete && it.items.size >= it.total }
-                    if (state !is FeedState.Rows) null else withContext(Dispatchers.Default) { Read.rows(state.items.map { it.id to it.value }) }
-                }
-            }
-        } catch (_: ClientFailure) { null }
     }
 
     private fun query(feed: String, key: String) =

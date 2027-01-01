@@ -152,8 +152,8 @@ private fun Rows(desk: Desk, page: Place.Page, list: Listing, info: JSONObject?,
         val middle = maxHeight - room.calculateTopPadding() - room.calculateBottomPadding() - 2.dp
         val columns = (maxWidth / COLUMN).toInt().coerceIn(1, 4)
         val time = if (recent) now else 0
-        val asked = remember(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, neutral, posted, columns, makers) {
-            Sought(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral)
+        val asked = remember(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, neutral, posted, columns, makers, page.hiddenNotices) {
+            Sought(list.rows, shorts, page.filter, page.order, page.channel, page.query, page.tidy, time, posted, columns, makers, neutral, page.hiddenNotices)
         }
         val laid = laid(page, list, asked, desk.prefs::recall)
         // The list itself waits too, because one without rows would forget how far it was scrolled.
@@ -321,7 +321,7 @@ internal val Place.Page.tagged get() = path.startsWith("/hashtag/")
 internal val Place.Page.isList get() = path.startsWith("/playlist?")
 /** Watch later and Liked, which YouTube keeps for everyone. They cannot be renamed, shared or deleted. */
 internal val Place.Page.kept get() = path == "/playlist?list=WL" || path == "/playlist?list=LL"
-private val Place.Page.hasTools get() = searchable || path == FOLLOWING && channel.isEmpty()
+private val Place.Page.hasTools get() = searchable || path == NOTICES || path == FOLLOWING && channel.isEmpty()
 /** Lists that can be searched on the phone, for what is loaded of them. */
 internal val Place.Page.searchable get() = isList || path in setOf("/feed/history", "/feed/channels", "/feed/playlists")
 internal val ORDERS = listOf("YouTube order", "A to Z", "Z to A", "Reverse")
@@ -333,11 +333,17 @@ private fun CollectionTools(desk: Desk, page: Place.Page, info: JSONObject?, sho
     fun top() { scope.launch { page.list.scrollToItem(0) } }
     Column(Modifier.fillMaxWidth()) {
         val names = when {
+            page.path == NOTICES && info?.optJSONArray("chips").objects().size < 2 -> listOf("All", "Mentions", "Unread")
             page.path == FOLLOWING -> listOf("All", RECENT, "Videos", "Shorts", "Live", "Posts", "Continue watching")
             page.path == "/feed/history" && info?.optJSONArray("chips").objects().size < 2 -> listOf("All", "Videos", "Shorts")
             else -> emptyList()
         }.filter { shorts || it != "Shorts" }
         if (names.isNotEmpty()) Chips(names.map { (if (it == RECENT) "Today" else it) to (it == page.filter) }) { page.filter = names[it]; top() }
+        if (page.path == NOTICES && page.filter != "All") Label(
+            if (page.filter == "Mentions") "Loaded notifications that say “mentioned you”" else "Loaded notifications marked unread by YouTube",
+            Modifier.padding(horizontal = Gutter, vertical = 6.dp), 13, muted)
+        if (page.path == NOTICES && page.hiddenNotices.isNotEmpty()) Line(Glyph.REFRESH, "Show hidden notifications",
+            "Hidden for this visit only") { page.hiddenNotices = emptySet() }
         if (page.isList || page.path == "/feed/playlists") Box(Modifier.padding(horizontal = Gutter, vertical = 4.dp)) {
             Chip(page.orderName(page.order), false, trail = Glyph.DOWN, role = Role.Button) { desk.sheet = page.sorting(desk.feeds.list(page.path).rows) }
         }
@@ -376,6 +382,9 @@ private fun Nothing(desk: Desk, page: Place.Page, list: Listing) = when {
     page.path == "/feed/history" -> Blank("No history", "Videos you watch appear here.", Art.STILL)
     page.path == "/feed/playlists" -> Blank("No playlists yet", "Save a video to start one.", Art.STILL)
     page.path == "/feed/library" -> Unit
+    page.path == NOTICES && page.hiddenNotices.isNotEmpty() -> Blank("No visible notifications", "Your hidden items are unchanged on YouTube.", Art.STILL) {
+        Action("Show all") { page.hiddenNotices = emptySet() }
+    }
     page.path == NOTICES -> Blank("Your notifications live here", "Subscribe to your favorite channels to hear about their latest videos.", Art.BLOOM) { Action("Open the YouTube page") { desk.visit(Destination.NOTIFICATIONS) } }
     else -> Blank("Nothing here yet", art = Art.STILL)
 }
@@ -420,6 +429,13 @@ private fun GuestPage(desk: Desk, page: Place.Page, room: PaddingValues) = Colum
 @Composable
 internal fun Problem(desk: Desk, page: Place.Page?, problem: String, alone: Boolean,
                      open: (() -> Unit)? = page?.let { { desk.app.website(it.path, it.title.ifEmpty { "YouTube" }) } }, again: () -> Unit) {
+    if (page?.path == NOTICES && problem != "account" && problem != "limit") {
+        if (alone) Blank("Notifications unavailable", "Try again or open the bell on YouTube.", Art.STILL) {
+            Action("Try again", tone = Tone.MAIN, icon = Glyph.REFRESH, action = again)
+            Action("Open YouTube") { desk.visit(Destination.NOTIFICATIONS) }
+        } else Note("More notifications didn’t load") { Action("Try again", tone = Tone.PLAIN, small = true, action = again) }
+        return
+    }
     val (title, detail) = when (problem) {
         "limit" -> "YouTube asks for a short break" to "Too many requests came from here. Wait a minute and try again."
         "changed" -> "This page looks different now" to "It cannot be shown here yet. The original page still works."

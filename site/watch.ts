@@ -72,7 +72,7 @@ function marksOf(node: Json): Map<string, string> {
 /** The first data of a video's page: what it says about the video, and what to watch after it. */
 function opened(asked: string, data: Json) {
   const id = about(data) ?? asked;
-  const read = readWatch(data);
+  const read = readWatch(data, id);
   if (!read) return;
   // One filter is no choice, and one that leads elsewhere is none either.
   const main = data.contents?.singleColumnWatchNextResults;
@@ -93,6 +93,11 @@ function shown(data: Json) {
 /** The threads whose replies were asked for last, with the one on the screen at the end. */
 const read: string[] = [];
 const READ_MAX = 20;
+function rememberThread(key: string) {
+  const at = read.indexOf(key);
+  if (at >= 0) read.splice(at, 1);
+  if (read.push(key) > READ_MAX) read.shift();
+}
 /** Lists of the open video. Their next rows could not stand without the first ones. */
 export const onScreen = (key: string) => key.endsWith(`:${current()}`) || threads.video === current() && read.includes(key);
 
@@ -227,7 +232,18 @@ export function posted(target: string, answer: Answer) {
   const row = comment(find(created, 'commentRenderer'));
   if (!row || !row.data.by || !row.data.body?.text) return;
   const key = parent ? `replies:${video}:${parent}` : `comments:${video}`;
-  if (appendCreated(key, row) && !parent) threads.rows.push(row);
+  if (!parent) {
+    if (appendCreated(key, row)) threads.rows.push(row);
+    return;
+  }
+  const original = threads.rows.find(item => item.key === parent);
+  if (!original || row.key === parent) return;
+  // Reply can be pressed before the thread has ever been opened, including its first reply.
+  // Start that exact list with the returned row. A later page will deduplicate the same ID.
+  rememberThread(key);
+  if (!holds(key)) accept(key, [row], Number(original.data.replies) > 0, false);
+  else appendCreated(key, row);
+  (threads.children ??= new Set()).add(row.key);
 }
 
 const deck = () => [...document.querySelectorAll('ytm-comment-thread-renderer')];
@@ -241,11 +257,17 @@ export function threadOf(commentId: string): Element | null {
   const { by, body } = threads.rows[at]!.data as { by?: string; body?: { text?: string } };
   const label = (thread: Element) => plain(thread.querySelector('button[aria-label^="@"], button[class*=CommentRendererContent]')?.getAttribute('aria-label') ?? '');
   const all = deck();
-  const theirs = all.filter(thread => label(thread).startsWith(`${by}.`));
+  const identified = all.map(thread => ({
+    thread, id: source(thread)?.comment?.commentRenderer?.commentId ?? source(thread.querySelector('ytm-comment-renderer'))?.commentId,
+  }));
+  const matching = identified.filter(item => item.id === commentId);
+  if (matching.length) return matching.length === 1 ? matching[0]!.thread : null;
+  if (!by) return null;
+  const theirs = identified.filter(item => !item.id && label(item.thread).startsWith(`${by}.`)).map(item => item.thread);
   if (theirs.length < 2) return theirs[0] ?? null;
   const start = plain(body?.text ?? '').slice(0, 24);
   const same = theirs.filter(thread => label(thread).includes(start));
-  return same.length === 1 ? same[0]! : same.includes(all[at]!) ? all[at]! : null;
+  return same.length === 1 ? same[0]! : null;
 }
 
 /** What one of the website's own filters asks for by its own data. Empty when it does not say. */
@@ -344,7 +366,35 @@ function openComments(id: string): { started: boolean } {
   }));
 }
 
+/** Some mobile headers expose the orders as chips, others only send a submenu in the response. */
+const orderLabel = (button: HTMLElement) => plain(button.textContent || button.getAttribute('aria-label') || '');
+function orderButtons(header: Element) {
+  return [...header.querySelectorAll<HTMLElement>('button, [role=tab], .chip-container')].filter(button =>
+    /^(top( comments)?|newest( first)?|timed)$/i.test(orderLabel(button)) && shownAt(button) &&
+    !button.closest(':disabled, [aria-disabled=true], [inert]'));
+}
+
+export function commentTools(header: HTMLElement, parent?: Element) {
+  const create = source(header)?.createRenderer;
+  const reply = source(parent);
+  const needsChannel = [create, reply].some(data => !!find(data, 'channelCreationFormEndpoint') || !!find(data, 'prepareAccountEndpoint'));
+  const orders = orderButtons(header).map(button => ({
+    title: orderLabel(button), on: button.getAttribute('aria-selected') === 'true' || button.getAttribute('aria-pressed') === 'true',
+  }));
+  const unique = new Set(orders.map(item => item.title.toLowerCase()));
+  return { needsChannel, sorts: unique.size === orders.length && orders.filter(item => item.on).length <= 1 ? orders : [] };
+}
+
 export const watchControls = {
+  /** Read-only. Opening a draft must never click a channel setup button or touch a posting form. */
+  commentTools: ({ id, parent }: { id: string; parent?: string }) => {
+    if (!isPlayer() || id !== current() || !ownerId() || !partOf(id)) return {};
+    const header = only([...document.querySelectorAll<HTMLElement>('ytm-comments-header-renderer, comments-header-view-model')]);
+    if (!header) return {};
+    const row = parent && commentsFor(id, parent) ? only([...document.querySelectorAll<HTMLElement>('ytm-comment-renderer')]
+      .filter(item => source(item)?.commentId === parent)) : null;
+    return commentTools(header, row ?? undefined);
+  },
   transcript: ({ id }: { id: string }) => {
     const part = partOf(id);
     if (!isPlayer() || !part || location.pathname !== '/watch') return { started: false };
@@ -370,8 +420,7 @@ export const watchControls = {
     if (!isPlayer() || id !== current() || !title || threads.video !== id || !ownerId() || !partOf(id)) return { done: false };
     const headers = [...document.querySelectorAll('ytm-comments-header-renderer, comments-header-view-model')].filter(shownAt);
     if (headers.length !== 1) return { done: false };
-    const choices = [...headers[0]!.querySelectorAll<HTMLElement>('button, [role=tab], .chip-container')].filter(
-      it => shownAt(it) && plain(it.textContent ?? '') === title && !it.hasAttribute('disabled'));
+    const choices = orderButtons(headers[0]!).filter(button => orderLabel(button) === title);
     if (choices.length !== 1) return { done: false };
     choices[0]!.click();
     return { done: true };
@@ -387,9 +436,7 @@ export const watchControls = {
   replies: ({ id, video }: { id: string; video: string }) => {
     if (!isPlayer() || video !== current() || !/^[a-zA-Z0-9._-]{1,256}$/.test(id)) return { started: false };
     const key = `replies:${video}:${id}`;
-    const at = read.indexOf(key);
-    if (at >= 0) read.splice(at, 1);
-    if (read.push(key) > READ_MAX) read.shift();
+    rememberThread(key);
     return once(key, () => until(key, video, () => {
       if (threads.video !== video) return openComments(video).started;
       const own = threadOf(id)?.querySelector('ytm-comment-replies-renderer') ?? null;

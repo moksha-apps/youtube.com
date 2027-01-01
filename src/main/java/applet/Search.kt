@@ -19,7 +19,9 @@ import androidx.compose.ui.text.input.*
 import androidx.compose.ui.unit.*
 import java.net.URLEncoder
 import java.util.UUID
-import kotlinx.coroutines.delay
+import computer.nirvana.moksha.sdk.reconcileLatest
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.first
 
 internal fun searchPath(asked: String, channel: String = "", sift: Sift = Sift()): String {
     val encoded = URLEncoder.encode(asked, "UTF-8")
@@ -79,14 +81,33 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
         val request = remember(place, typed, active, proof) {
             if (active && typed.length in 1..200) UUID.randomUUID().toString() else null
         }
-        LaunchedEffect(request) {
-            if (request == null) return@LaunchedEffect
-            delay(120)
-            if (desk.sees(place) && desk.proven && desk.live.main.now == proof && place.text.trim() == typed)
-                desk.feeds.tell("suggest", args("text" to typed, "request" to request))
+        val latest by rememberUpdatedState(typed to request)
+        var suggestions by remember(request) { mutableStateOf<org.json.JSONObject?>(null) }
+        var missed by remember(request) { mutableStateOf(false) }
+        val response by rememberUpdatedState<(org.json.JSONObject?) -> Unit> { answer ->
+            suggestions = answer
+            missed = answer == null
         }
-        val suggestions = told.value?.takeIf {
-            request != null && it.optString("request") == request && it.optString("text") == typed
+        LaunchedEffect(desk, place, proof, active) {
+            if (!active || proof == null) return@LaunchedEffect
+            snapshotFlow { latest }.reconcileLatest(
+                quietMs = 120,
+                wanted = { (words, id) ->
+                    id != null && id == latest.second && desk.sees(place) && desk.proven &&
+                        desk.live.main.now == proof && place.text.trim() == words
+                },
+                read = { (words, id), current ->
+                    val started = desk.feeds.tell("suggest", args("text" to words, "request" to id))
+                    if (!current() || started?.optBoolean("started") != true) null
+                    else withTimeoutOrNull(5_000) {
+                        snapshotFlow { told.value }.first {
+                            it != null && it.optString("request") == id && it.optString("text") == words
+                        }
+                    }
+                },
+                failed = { _, _ -> response(null) },
+                publish = { _, answer -> response(answer) }
+            )
         }
         val past = desk.prefs.searches.filter { field.text.isBlank() || it.contains(field.text.trim(), true) }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = room) {
@@ -108,6 +129,9 @@ fun SearchScreen(desk: Desk, place: Place.Search, room: PaddingValues) {
                         IconButton(Glyph.CLOSE, "Forget $one", color = muted, size = 18.dp) { desk.deletes { desk.forgets(one) } }
                     }
                 } }
+            }
+            if (missed && request != null) item("suggestion-failure") {
+                Label("Suggestions unavailable. Press Search to see results.", Modifier.padding(Gutter), 13, muted)
             }
             // Only the answer for exactly these words names a channel.
             val channel = suggestions?.takeIf { place.channel.isEmpty() }?.optJSONObject("channel")
