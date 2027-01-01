@@ -20,15 +20,15 @@ import androidx.compose.ui.unit.*
 
 /** Text whose links open here when this applet can show them. */
 @Composable
-fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 14, lines: Int = Int.MAX_VALUE, video: String = "") {
+fun Linked(desk: Desk, words: Words, modifier: Modifier = Modifier, size: Int = 14, lines: Int = Int.MAX_VALUE, video: String = "", current: () -> Boolean = { true }) {
     val tint = link
-    val text = remember(desk, words, tint, video) {
+    val text = remember(desk, words, tint, video, current) {
         buildAnnotatedString {
             append(words.text)
             for ((start, length, to) in words.links) {
                 if (!words.containsLink(start, length) || to.isEmpty() || video.isEmpty() && to.startsWith("#")) continue
                 addLink(LinkAnnotation.Clickable(to, TextLinkStyles(SpanStyle(color = tint))) {
-                    desk.followText(video, to)
+                    if (current()) desk.followText(video, to)
                 }, start, start + length)
             }
         }

@@ -73,6 +73,44 @@ class JourneysTest {
         assertEquals(Outcome.FAILED, receiptResult("rejected"))
     }
 
+    @Test fun aLocalOrderNeverFlashesSuppliedRowsOrConsumesTheTopRequestEarly() {
+        val old = Comment("old", Who("Person", "", ""), Words("first"), "2 years ago", "100", "", 0, false, "", false, false)
+        val recent = old.copy(key = "new", age = "1 minute ago", likes = "5")
+        val source = listOf(old, recent)
+        val selection = CommentSelection(RECENT_COMMENTS, moveFirst = true)
+        var resets = 0
+        selection.placed(1) { resets++ }
+        assertEquals(0, resets)
+        assertTrue(selection.rows(source).isEmpty())
+        val sorted = selection.rank(source, 1)
+        selection.accept(sorted, 1)
+        assertEquals(listOf(recent, old), selection.rows(source))
+        selection.placed(1) { resets++ }
+        selection.placed(1) { resets++ }
+        assertEquals(1, resets)
+
+        val newer = recent.copy(key = "newer", age = "3 seconds ago")
+        val edited = recent.copy(body = Words("updated"), canRate = false)
+        val next = listOf(old, edited, newer)
+        assertFalse(selection.ready(2))
+        assertEquals(listOf(edited, old), selection.rows(next))
+        assertSame(edited, selection.rows(next).first())
+        assertEquals(listOf(edited), selection.rows(listOf(edited, newer)))
+        selection.accept(selection.rank(next, 2), 2)
+        selection.accept(sorted, 2)
+        assertEquals(listOf(newer, edited, old), selection.rows(next))
+        selection.placed(2) { resets++ }
+        assertEquals(1, resets)
+
+        // A new order or another discussion gets no rows from the previous selection.
+        assertTrue(CommentSelection(LIKED_COMMENTS, moveFirst = true).rows(next).isEmpty())
+        assertTrue(CommentSelection(RECENT_COMMENTS).rows(next).isEmpty())
+        val site = CommentSelection(SUPPLIED, moveFirst = true)
+        assertSame(next, site.rows(next))
+        site.placed(2) { resets++ }
+        assertEquals(2, resets)
+    }
+
     @Test fun localCommentOrdersLeaveUnknownValuesLastAndTiesInOriginalOrder() {
         val first = Comment("first", Who("Person", "", ""), Words("a"), "2 years ago", "1.2K", "", 0, false, "", false, false)
         val second = first.copy(key = "second", age = "2 seconds ago", likes = "1,200")

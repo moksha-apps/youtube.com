@@ -10,9 +10,45 @@ import org.json.JSONObject
 /** A thread, sort menu or Shorts editor can temporarily replace the whole list. */
 internal class Discussion {
     val position = LazyListState()
-    var order by mutableStateOf(SUPPLIED)
+    var selection by mutableStateOf(CommentSelection(SUPPLIED))
+        private set
+    val order get() = selection.order
     var changing by mutableStateOf(false)
+
+    fun choose(order: String) { selection = CommentSelection(order, moveFirst = true) }
 }
+
+/** The listing belongs to one profile and video. Keep only its sort keys between reads and visits. */
+internal class CommentSelection(val order: String, private var moveFirst: Boolean = false) {
+    var ranked by mutableStateOf<RankedComments?>(null)
+        private set
+
+    fun rank(source: List<Entry>, revision: Int) = RankedComments(revision,
+        if (order == SUPPLIED) emptyList() else orderComments(source, order).map { it.key }, loadedOrders(source))
+
+    fun accept(next: RankedComments, revision: Int) {
+        if (next.revision == revision) ranked = next
+    }
+
+    /** Removed rows disappear immediately. Updated bodies and controls come from the current list. */
+    fun rows(source: List<Entry>): List<Entry> {
+        if (order == SUPPLIED) return source
+        val keys = ranked?.keys ?: return emptyList()
+        val current = source.associateBy { it.key }
+        return keys.mapNotNull(current::get)
+    }
+
+    fun ready(revision: Int) = order == SUPPLIED || ranked?.revision == revision
+
+    /** Only a deliberate order change starts at the top, after its rows reach the layout. */
+    fun placed(revision: Int, first: () -> Unit) {
+        if (!moveFirst || !ready(revision)) return
+        moveFirst = false
+        first()
+    }
+}
+
+internal class RankedComments(val revision: Int, val keys: List<String>, val local: List<String>)
 
 internal const val SUPPLIED = "YouTube order"
 internal const val RECENT_COMMENTS = "Newest first"
@@ -73,14 +109,12 @@ internal fun Desk.sortComments(video: String, list: Listing, sorts: List<Pair<St
         returnToDiscussion(video)
         if (selection == selected || view.changing) return@Option
         if (!selection.startsWith(SITE)) {
-            view.order = selection
-            view.position.requestScrollToItem(0)
+            view.choose(selection)
             return@Option
         }
         val title = selection.removePrefix(SITE)
         if (sorts.singleOrNull { it.first == title }?.second == true) {
-            view.order = SUPPLIED
-            view.position.requestScrollToItem(0)
+            view.choose(SUPPLIED)
             return@Option
         }
         val before = list.answers
@@ -97,8 +131,7 @@ internal fun Desk.sortComments(video: String, list: Listing, sorts: List<Pair<St
                 if (!current() || !watches(list.key)) return@launch
                 val actual = reported.singleOrNull { it.second } ?: around.info(list.key).value.orders().singleOrNull { it.second }
                 if (arrived && list.problem.isEmpty() && actual?.first == title) {
-                    view.order = SUPPLIED
-                    view.position.requestScrollToItem(0)
+                    view.choose(SUPPLIED)
                 } else app.tell("YouTube hasn’t confirmed that order", "Open page") {
                     if (player.id == video && following) app.website(player.path, "Comments")
                 }
