@@ -7,7 +7,7 @@ import { drawnControl, oneControl, underVideo } from './player.ts';
 import { posting, postStatus, preparePost } from './post.ts';
 import { playlistChooser, playlistOptions } from './playlistPicker.ts';
 import { feedbackEffect } from './feedback.ts';
-import { openVideoMenu, recommendation, rowIsCurrent } from './rows.ts';
+import { openVideoMenu, recommendation, rowIsCurrent, watchLaterAction } from './rows.ts';
 import { all, find, isVideo, source } from './values.ts';
 import { partOf, voteTarget } from './watch.ts';
 
@@ -132,6 +132,8 @@ function playlistButton(call: Call) {
     const button = oneControl([...choice.querySelectorAll<HTMLElement>('button, [role=menuitem]'), ...(choice.matches('[role=menuitem]') ? [choice] : [])]);
     if (button && (pressed(button) === 'false' || entry && pressed(button) === null) && available(button)) buttons.push(button);
   }
+  if (!removing && list === 'WL' && !buttons.length && call.page && !call.page.startsWith('watch:'))
+    return watchLaterAction(call.page, call.id);
   return oneControl(buttons);
 }
 

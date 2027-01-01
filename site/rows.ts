@@ -3,7 +3,7 @@ import { allowed, here } from './browse.ts';
 import { current, drawnControl, oneControl, underVideo } from './player.ts';
 import { editableList } from './fresh.ts';
 import { feedbackChoice, feedbackName } from './feedback.ts';
-import { all, isVideo, listIn, source, type Json } from './values.ts';
+import { all, isVideo, listIn, source, text, type Json } from './values.ts';
 
 const ROWS = 'ytm-playlist-video-renderer, ytm-compact-video-renderer, yt-lockup-view-model, ytm-video-with-context-renderer, ytm-video-card-renderer';
 
@@ -46,8 +46,8 @@ function byChannel(row: Json, channel: string) {
   return authors.length > 0 && authors.every(id => id === channel);
 }
 
-/** The open menu can cover the row and mark it aria-hidden. Only its own visible action can receive the press. */
-export function recommendation(path: string, id: string, effect: string, channel: string) {
+/** An open menu can make its own card aria-hidden. The card must still be attached and unique. */
+function menuOwner(path: string, id: string) {
   if (!isVideo(id) || !rowIsCurrent(path)) return null;
   const rows = [...document.querySelectorAll<HTMLElement>(ROWS)].filter(row => {
     if (!row.isConnected) return false;
@@ -63,8 +63,57 @@ export function recommendation(path: string, id: string, effect: string, channel
   if (matched.length !== 1) return null;
   const row = matched[0]!;
   const data = source(row);
+  return { row, data, rows, menu: recommendationMenu(data) };
+}
+
+/** Some mobile menus only expose the edit on the card. Bind the sheet to it through a unique sibling action.
+ * A visible label, a recent click, or matching option order cannot identify a menu on their own. */
+function linkedAction(owner: NonNullable<ReturnType<typeof menuOwner>>, action: Json, name: string) {
+  const { menu, row, rows } = owner;
+  const options = all(menu, 'listItemViewModel');
+  const named = options.filter(option => feedbackName(text(option.title)) === name);
+  if (named.length !== 1 || named[0] !== action) return null;
+  const buttons = [...document.querySelectorAll<HTMLElement>('bottom-sheet-container button[role=menuitem]')].filter(drawnControl);
+  const label = (item: HTMLElement) => feedbackName(item.getAttribute('aria-label') || item.textContent || '');
+  const matching = buttons.filter(item => label(item) === name);
+  if (matching.length !== 1 || buttons.length !== options.length) return null;
+  const button = matching[0]!;
+  const popup = button.closest('[role=menu]');
+  const model = button.closest('yt-list-item-view-model');
+  if (!popup || !model || source(model) || button.closest(':disabled, [aria-disabled=true], [aria-pressed=true]') ||
+      buttons.some(item => item.closest('[role=menu]') !== popup)) return null;
+  const values = all(menu, 'feedbackToken');
+  let linked = false;
+  for (const sibling of buttons) {
+    const data = source(sibling.closest('yt-list-item-view-model'));
+    for (const token of all(data, 'feedbackToken')) {
+      if (typeof token !== 'string' || !token || !values.includes(token)) return null;
+      if (values.filter(value => value === token).length === 1 &&
+          !rows.some(other => other !== row && all(recommendationMenu(source(other)), 'feedbackToken').includes(token))) linked = true;
+    }
+  }
+  return linked ? button : null;
+}
+
+/** Watch later is the only detached option with a known fixed list and direction. */
+export function watchLaterAction(path: string, id: string) {
+  const owner = menuOwner(path, id);
+  if (!owner) return null;
+  const edits = all(owner.menu, 'listItemViewModel').filter(item => {
+    const endpoints = all(item, 'playlistEditEndpoint');
+    const endpoint = endpoints.length === 1 && endpoints[0];
+    const edit = endpoint?.actions?.length === 1 && endpoint.actions[0];
+    return endpoint?.playlistId === 'WL' && edit?.action === 'ACTION_ADD_VIDEO' && edit.addedVideoId === id;
+  });
+  return edits.length === 1 ? linkedAction(owner, edits[0], 'save to watch later') : null;
+}
+
+/** The open menu can cover the row and mark it aria-hidden. Only its own visible action can receive the press. */
+export function recommendation(path: string, id: string, effect: string, channel: string) {
+  const owner = menuOwner(path, id);
+  if (!owner) return null;
+  const { row, data, rows, menu } = owner;
   if (effect === 'block' && !byChannel(data, channel)) return null;
-  const menu = recommendationMenu(data);
   const options = [...all(menu, 'menuServiceItemRenderer'), ...all(menu, 'listItemViewModel')]
     .map(feedbackChoice).filter(choice => choice?.effect === effect);
   const action = options.length === 1 && options[0];
