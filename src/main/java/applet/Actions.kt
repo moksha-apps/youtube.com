@@ -9,8 +9,11 @@ import computer.nirvana.moksha.client.ClientFailure
 import computer.nirvana.moksha.contracts.FailureCode
 import computer.nirvana.moksha.runtime.Submission
 import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 enum class Outcome { DONE, FAILED, UNSURE, WEBSITE, CHANNEL }
@@ -235,20 +238,44 @@ class Actions(private val desk: Desk) {
     /** The person wants to hear no more of this very try. It stays unconfirmed, and nothing about it is sent again. */
     fun hide(attempt: Submission) = desk.prefs.hide(attempt)
 
-    /** Tells the host that a write is over, and forgets it only then. */
-    private suspend fun settled(write: Submission, result: Outcome = Outcome.DONE): Boolean {
-        val main = desk.live.main.now ?: return false
-        val playing = desk.live.playing.now
-        fun current() = desk.proven && desk.live.main.now === main &&
-            (write.context == MAIN || write.context == PLAYER && desk.provenHere && desk.live.playing.now === playing)
-        if (!current() || !desk.prefs.reviewing(write, result) || !current()) return false
-        try { desk.live.session.markReviewed(write) } catch (failure: ClientFailure) {
-            // `conflict` means that it was reviewed already, or that the host never heard of it.
-            if (failure.code != FailureCode.conflict) return false
+    /** Open action sheets also refresh when a deferred review finishes without a new press. */
+    internal var receiptRevision by mutableLongStateOf(0L)
+        private set
+    private val reviews = ReceiptReviews(
+        proof = { context ->
+            if (desk.proven && !desk.live.guest) reviewProof(desk.owner, context, desk.live.main.now, desk.live.playing.now) else null
+        },
+        pending = { it in desk.prefs.unsettled() },
+        record = desk.prefs::reviewing,
+        acknowledge = ::acknowledge,
+        forget = { desk.prefs.settled(it); receiptRevision++ },
+    )
+
+    init {
+        desk.scope.launch {
+            // A previous window can have closed after recording the result but before the host replied.
+            val recorded = withContext(Dispatchers.IO) {
+                try {
+                    desk.prefs.unsettled().mapNotNull { write -> desk.prefs.reviewed(write)?.let { write to it } }
+                } catch (_: IllegalArgumentException) { emptyList() }
+            }
+            for ((write, result) in recorded) reviews.finish(write, result)
+            reviews.resume()
         }
-        desk.prefs.settled(write)
-        return true
     }
+
+    /** Only the same attempt whose final outcome is already durable may release the host receipt. */
+    private suspend fun acknowledge(write: Submission): Boolean = try {
+        val reply = desk.live.session.markReviewed(write)
+        reply?.submissionId == write.submissionId && reply.attemptId == write.attemptId && reply.status != "dispatched"
+    } catch (failure: ClientFailure) {
+        // The host can have consumed the receipt before its earlier answer was lost.
+        failure.code == FailureCode.conflict
+    }
+
+    // Closing a sheet cancels its reader. A final receipt belongs to the account until review completes.
+    private suspend fun settled(write: Submission, result: Outcome = Outcome.DONE) =
+        desk.scope.async { reviews.finish(write, result) }.await()
 
     private fun tell(text: String) { if (desk.app.desk === desk) desk.app.tell(text) }
 
@@ -349,7 +376,10 @@ class Actions(private val desk: Desk) {
         } catch (_: ClientFailure) { Outcome.UNSURE }
         if (!current() || result == Outcome.UNSURE || unsettled(change).singleOrNull() != write) return Outcome.UNSURE
         // The draft must outlive the receipt until the viewer discards that saved copy.
-        if (post && result == Outcome.DONE) return result
+        if (post && result == Outcome.DONE) {
+            confirmedPosts[change.key] = write
+            return result
+        }
         if (!settled(write, result) || !current()) return Outcome.UNSURE
         if (change.feedback && result == Outcome.DONE && change.target == write.target)
             chosen[change.key] = Picked("sent", System.currentTimeMillis())
@@ -363,8 +393,11 @@ class Actions(private val desk: Desk) {
         return result
     }
 
+    // A draft can take time to discard. Never look up a replacement attempt by destination alone.
+    private val confirmedPosts = mutableMapOf<String, Submission>()
     suspend fun finishPost(change: Change) {
-        if (desk.provenHere) unsettled(change).singleOrNull()?.let { settled(it) }
+        val write = confirmedPosts.remove(change.key) ?: return
+        if (unsettled(change).singleOrNull() == write) settled(write)
     }
 
     fun post(draft: Sheets.Draft, text: String, report: (Outcome) -> Unit) {
@@ -480,12 +513,14 @@ class Actions(private val desk: Desk) {
                 reply.status
             } catch (_: ClientFailure) { "uncertain" }
             if (status == "uncertain" && change.editsList && verifyList(write, arguments)) return Outcome.DONE
-            when (status) {
+            val result = when (status) {
                 "confirmed" -> { if (!post) settled(write); Outcome.DONE }
                 "uncertain" -> if (carried(write)) Outcome.DONE else Outcome.UNSURE
                 "rejected", "cancelled" -> { settled(write, Outcome.FAILED); Outcome.FAILED }
                 else -> Outcome.UNSURE
             }
+            if (post && result == Outcome.DONE) confirmedPosts[change.key] = write
+            result
         } catch (failure: ClientFailure) {
             if (sent) Outcome.UNSURE else Outcome.FAILED
         }

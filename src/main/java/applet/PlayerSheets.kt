@@ -243,7 +243,13 @@ internal fun There(desk: Desk, change: Change) {
         Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
         return
     }
-    val open = desk.actions.unsettled(change)
+    val open = remember(desk, change, desk.actions.busy, desk.actions.receiptRevision) { desk.actions.unsettled(change) }
+    val reviewing = remember(sheet) { open.isNotEmpty() }
+    if (reviewing && open.isEmpty()) {
+        SheetTitle("Review finished", "Nothing was sent again. Refresh to see the current state.")
+        Action("Close", Modifier.fillMaxWidth().padding(Gutter, 10.dp)) { if (here()) desk.sheet = null }
+        return
+    }
     SheetTitle(if (open.isEmpty()) change.title else "Check an earlier change",
         if (open.isEmpty()) change.how else "Check the result before trying again. This app won’t repeat the change.")
     val noted = open.filterNot(desk.prefs::hidden)

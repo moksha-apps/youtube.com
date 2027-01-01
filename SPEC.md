@@ -69,7 +69,7 @@ The applet tries to keep detected ads silent and leaves ad controls to YouTube. 
 
 Tap Like or Dislike to rate the open video. Tap the selected rating again to remove it. Subscribe uses the channel ID on the current video or channel header. While a change is pending the app shows progress. It updates the selection after YouTube confirms the change. When YouTube provides separate like counts for each state, the player switches counts after confirmation. Both figures come from the last page load.
 
-If the page cannot identify the control or current state, the app offers to open the original page. If confirmation is lost, **Check again** reads the original attempt for this account. It also works for saves, removals, comment ratings and feedback. A confirmed earlier change does not establish the current setting. The app checks the current state separately where possible. When no answer is available, check the original page before acting again. Hiding the notice leaves the action unresolved and blocks another in-app send.
+If the page cannot identify the control or current state, the app offers to open the original page. If account verification lapses after a final answer, the applet waits for the same account before finishing receipt review. This sends no new action. If confirmation is lost, **Check again** reads the original attempt for this account. It also works for saves, removals, comment ratings and feedback. A confirmed earlier change does not establish the current setting. The app checks the current state separately where possible. When no answer is available, check the original page before acting again. Hiding the notice leaves the action unresolved and blocks another in-app send.
 
 ### Details and player settings
 

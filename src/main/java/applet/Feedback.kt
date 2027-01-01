@@ -38,7 +38,7 @@ internal fun FeedbackOption(desk: Desk, sheet: Sheets.VideoMenu, effect: String)
     val change = remember(sheet, effect) { recommendation(sheet.video, from, effect) } ?: return
     val pending = desk.actions.pending(change.key)
     val sent = desk.actions.now(change.key, "", 0) == "sent"
-    val unsure = remember(sheet, pending) { desk.actions.unsettled(change).isNotEmpty() }
+    val unsure = remember(sheet, pending, desk.actions.receiptRevision) { desk.actions.unsettled(change).isNotEmpty() }
     val glyph = if (effect == "block") Glyph.PERSON_OFF else Glyph.HIDE
     val detail = when {
         pending -> "Sending…"

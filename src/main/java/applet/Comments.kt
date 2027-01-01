@@ -314,11 +314,11 @@ internal fun CommentDraft(desk: Desk, draft: Sheets.Draft) {
             } finally { checking = false }
         }
     }
-    LaunchedEffect(draft, primary, playing, pending) {
+    LaunchedEffect(draft, primary, playing, pending, desk.actions.receiptRevision) {
         if (!pending && desk.actions.unsettled(change).isNotEmpty()) {
             outcome = Outcome.UNSURE
             check()
-        }
+        } else if (!pending && outcome == Outcome.UNSURE) outcome = null
     }
     val website = outcome == Outcome.WEBSITE || channelNeeded || outcome == Outcome.CHANNEL
     var long by remember(it) { mutableStateOf(false) }

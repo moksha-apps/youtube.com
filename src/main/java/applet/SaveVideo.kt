@@ -60,7 +60,7 @@ internal fun SaveVideo(desk: Desk, sheet: Sheets.SaveVideo) {
         var inspecting by remember { mutableStateOf("WL") }
         var pick by remember { mutableStateOf<Selection?>(null) }
         val busy = desk.actions.busy
-        val attempts = remember(busy) { desk.prefs.unsettled() }
+        val attempts = remember(busy, desk.actions.receiptRevision) { desk.prefs.unsettled() }
         LaunchedEffect(sheet) {
             val result = withTimeoutOrNull(8_000) { desk.feeds.tell("savedLists", args("owner" to owner)) }
             if (!current()) return@LaunchedEffect
