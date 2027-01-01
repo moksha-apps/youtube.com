@@ -73,7 +73,11 @@ If the page cannot identify the control or current state, the app offers to open
 
 ### Details and player settings
 
-Open the description for supplied counts, dates, text, tags, mentioned channels and links. Select a chapter to play it and close the list. Tap a linked time in the description or a comment to seek within the current recording. A paused recording stays paused. The applet checks the video and duration again and skips these jumps during ads or live playback. A transcript follows playback until you drag the text. Search cues, clear the query, press Follow, tap a cue to seek or copy the transcript. Missing transcripts and failed loads have separate messages. Retry or open the original page where offered. Suggestions can page and show filters when the current video supplies them.
+Open the description for supplied counts, dates, text, tags, mentioned channels and links. Select a chapter to play it and close the list. Tap a linked time in the description or a comment to seek within the current recording. A paused recording stays paused. The applet checks the video and duration again and skips these jumps during ads or live playback.
+
+Shared YouTube video links, including youtu.be, live and embed links, can open in the player. The applet carries over a starting time, playlist position or highlighted comment when the link identifies one destination. Links with conflicting video IDs or a clip end time stay separate.
+
+A transcript follows playback until you drag the text. Search cues, clear the query, press Follow, tap a cue to seek or copy the transcript. Missing transcripts and failed loads have separate messages. Retry or open the original page where offered. Suggestions can page and show filters when the current video supplies them.
 
 Quality offers available levels and an automatic choice. A requested level can differ from the reported picture. Speed offers presets and finer steps for recordings. Captions can be off, use a supplied track or use a searchable translation where supported. Select an audio track when several exist. The applet can report refused changes. Stable volume, voice boost and annotations have no native controls. Caption style previews size, colour, background, font and edge. Reset restores cream text on a dark 85% background.
 

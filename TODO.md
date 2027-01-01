@@ -111,7 +111,7 @@ These results describe the checked part of each journey. A phone check covers on
 | Design journeys | Status | What was checked and what remains |
 | --- | --- | --- |
 | Browse, search and return (2.1, 2.8, 4.1, 11.1, 11.2) | Partial, phone checked | Search filtered to Videos, playback, pause and Back restored the same results and mini player. Two Samsung Dev checks of the motion change showed 17 late frames out of 20 and 17 out of 23 on Back. Opening the player still showed 107 late frames out of 139 and 91 out of 111. |
-| Chapters and timestamp links (4.3, 4.5, 8.1) | Partial, fixtures | The target must name this recording and a time before its end. Fixtures check zero, ads, stale video IDs and malformed targets. Check a live chapter and linked comment while paused. |
+| Chapters and timestamp links (4.3, 4.5, 8.1) | Partial, fixtures | The target must name this recording and a time before its end. Fixtures check zero, ads, stale video IDs and malformed targets. Check shared short links, embed links, a live chapter and a linked comment while paused. |
 | Watch later and playlist picker (2.5, 5.1, 12.6) | Partial, phone and fixtures | The picker loaded Watch later and a custom playlist on Samsung. Fixtures check exact removal receipts on paged lists, fresh membership after additions and refusal. No new live save or removal in this pass. |
 | Playlist library (12.4) | Partial, fixtures | A header must match the playlist and direction. Check the next live read after saving or removing a playlist. |
 | Recommendation feedback (2.6, 2.7) | Partial, fixtures | A receipt must identify one exact suggestion or channel. No live feedback, Undo or follow-up reason verified. |
@@ -434,7 +434,7 @@ See [Feed.kt](src/main/java/applet/Feed.kt), [Heads.kt](src/main/java/applet/Hea
 | Your channel `Mychannel` | Partial | Show a known channel. Open Studio to manage videos or edit. |
 | Edit channel `Editch` | Blocked | Edit the channel in Studio with a verified owner. |
 | Create a channel `Createch` | Blocked | Channel creation needs YouTube and remains deferred. |
-| History `History` | Partial | Read, search, filter and review removal for one exact video. Check the processed reply, stale menu, duplicate videos and refreshed list with disposable history before claiming live removal. |
+| History `History` | Partial | On Samsung, You, History, View all and a video menu opened the in-app review. Cancel returned to the same rows. Check the processed reply, stale menu, duplicate videos and refreshed list with disposable history before claiming live removal. |
 | Search history `Histsearch` | ✅ Done | Search available history entries. |
 | History empty `Histempty` | ✅ Done | Explain an empty history separately from load failure. |
 | History options `Histmenu` | Handoff | Open the relevant history controls on the site. |
