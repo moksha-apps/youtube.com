@@ -245,6 +245,8 @@ See [Welcome.kt](src/main/java/applet/Welcome.kt), [Cover.kt](src/main/java/appl
 
 ### Home and subscriptions
 
+- [ ] Stop a Home card beside Create. Check the four action targets with the mini player open and closed. Comments should open the correct video. Save and Share should preserve the current player and return position.
+
 See [Feed.kt](src/main/java/applet/Feed.kt), [Cards.kt](src/main/java/applet/Cards.kt), [Menus.kt](src/main/java/applet/Menus.kt), [Filters.kt](src/main/java/applet/Filters.kt), [Heads.kt](src/main/java/applet/Heads.kt), [Posts.kt](src/main/java/applet/Posts.kt), [Feeds.kt](src/main/java/applet/Feeds.kt).
 
 | Design screen | Status | Behaviour or remaining gap |

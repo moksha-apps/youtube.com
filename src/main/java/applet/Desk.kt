@@ -682,7 +682,7 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
     var watchSource by mutableStateOf<Pair<Video, From>?>(null)
         private set
 
-    fun play(video: Video, from: From? = null, tapped: Tapped? = null) {
+    fun play(video: Video, from: From? = null, tapped: Tapped? = null, comments: Boolean = false) {
         val list = from?.path?.let { Regex("^/playlist\\?list=([\\w-]+)").find(it)?.groupValues?.get(1) }
         if (video.unavailable) app.tell("This video is not available", open = true)
         // A card belongs to the account, so its Play does not wait for the account to be proven again.
@@ -690,7 +690,10 @@ class Desk(val app: App, val live: Live, val owner: String, context: Context) {
         else player.consent(video.id) {
             watchSource = if (from?.context == MAIN && (from.path == Actions.WATCH_LATER || video.acts.any { it.first == "later" })) video to from else null
             player.play(if (list == null) video else video.copy(set = list), tapped)
-            player.panel = Panel.NONE
+            if (player.id == video.id) {
+                player.thread = null
+                player.panel = if (comments) Panel.COMMENTS else Panel.NONE
+            }
         }
     }
 
