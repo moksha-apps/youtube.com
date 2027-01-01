@@ -48,6 +48,20 @@ internal enum class Destination(val title: String, val address: String, val deta
 internal fun accountReady(person: Person, phase: String, owner: String, held: Held?): Boolean =
     !person.guest && phase == "ready" && owner.isNotBlank() && held?.owner == owner
 
+private val channelHandle = Regex("@[\\p{L}\\p{M}\\p{N}_.-]{1,64}")
+
+/** The account label can also be an email address. Only a channel handle can identify a public page. */
+internal val Desk.ownHandle: String? get() = face.takeIf { proven && !it.guest && it.owner == owner }
+    ?.detail?.takeIf(channelHandle::matches)
+
+internal fun Desk.viewChannel(handle: String?, section: String = "", title: String = face.name) {
+    if (!canVisit()) return
+    if (handle == null) return visit(Destination.CHANNEL)
+    if (handle != ownHandle) return app.tell("The channel changed. Open it again.", open = true)
+    sheet = null
+    open(Place.Page("/$handle$section", title))
+}
+
 internal fun Desk.canVisit(): Boolean {
     if (app.desk !== this || app.live !== live || app.checking || live.over || live.website || !app.foreground) return false
     if (accountReady(live.person, live.phase.value, owner, live.main.held.value)) return true
@@ -87,9 +101,16 @@ internal fun CreatorOptions(desk: Desk, create: Boolean) {
             }
         }
     } else {
-        SheetTitle("YouTube Studio", "Studio opens separately. Check the signed-in account and channel before making changes.")
+        val handle = desk.ownHandle
+        SheetTitle("Your videos", if (handle != null) "Browse your channel here. Use Studio for private videos and editing."
+            else "Studio opens separately. Check the signed-in account and channel before making changes.")
+        if (handle != null) {
+            Line(Glyph.PLAY, "Videos", handle, chevron = true) { desk.viewChannel(handle, "/videos", "Videos") }
+            Line(Glyph.SHORTS, "Shorts", handle, chevron = true) { desk.viewChannel(handle, "/shorts", "Shorts") }
+            Line(Glyph.LIVE, "Live", handle, chevron = true) { desk.viewChannel(handle, "/streams", "Live") }
+        }
         for (short in listOf(false, true)) if (desk.hasDraft(short)) Line(if (short) Glyph.SHORTS else Glyph.EDIT, if (short) "Your draft of a Short" else "Your draft of a video", "Only on this phone. YouTube does not have it yet.") { desk.make(Place.Make(false, short)) }
-        DestinationLine(desk, Destination.VIDEOS)
+        Line(Glyph.WEB, "Manage videos in Studio", Destination.VIDEOS.detail) { desk.visit(Destination.VIDEOS) }
         DestinationLine(desk, Destination.ANALYTICS)
         DestinationLine(desk, Destination.CUSTOMIZE)
         DestinationLine(desk, Destination.COMMENTS)

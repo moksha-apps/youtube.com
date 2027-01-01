@@ -16,7 +16,8 @@ import org.json.JSONObject
 @Composable
 internal fun YouHead(desk: Desk, head: JSONObject?) = Column(Modifier.fillMaxWidth()) {
     val person = desk.face
-    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { if (person.detail.startsWith("@")) desk.open(Place.Page("/${person.detail}", person.name)) else desk.visit(Destination.CHANNEL) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+    val handle = desk.ownHandle
+    Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { desk.viewChannel(handle) }.padding(horizontal = Gutter, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         Face(person, size = 56.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Label(person.name.ifEmpty { head?.optString("title").orEmpty() }, Modifier.semantics { heading() }, 20, colors.title, FontWeight.Bold, roomy(1))
@@ -43,11 +44,11 @@ internal fun YouFoot(desk: Desk, rows: List<Entry>) = Column(Modifier.fillMaxWid
     if (!listed("/feed/playlists")) Line(Glyph.LIST, "Playlists", chevron = true) { desk.open(Place.Page("/feed/playlists", "Playlists")) }
     if (!playlist("WL")) Line(Glyph.CLOCK, "Watch later", chevron = true) { desk.open(Place.Page("/playlist?list=WL", "Watch later")) }
     if (!playlist("LL")) Line(Glyph.LIKE, "Liked videos", chevron = true) { desk.open(Place.Page("/playlist?list=LL", "Liked videos")) }
-    Line(Glyph.PLAY, "Your videos", if (desk.hasDraft(false) || desk.hasDraft(true)) "Your draft, and YouTube Studio" else "Opens YouTube Studio", chevron = true) { desk.sheet = Sheets.Studio }
+    Line(Glyph.PLAY, "Your videos", if (desk.ownHandle != null) "Your channel, drafts and Studio" else "Drafts and YouTube Studio", chevron = true) { desk.sheet = Sheets.Studio }
     Line(Glyph.DOWNLOAD, "Downloads", "Opens the original page", chevron = true) { desk.visit(Destination.DOWNLOADS) }
     Line(Glyph.CARD, "Courses and movies", "Opens the original page", chevron = true) { desk.visit(Destination.BILLING) }
     Line(Glyph.SETTINGS, "Settings", chevron = true) { desk.open(Place.Settings()) }
-    Line(Glyph.HELP, "Help and feedback", "Opens the original page", chevron = true) { desk.visit(Destination.FEEDBACK) }
+    Line(Glyph.HELP, "Help and feedback", chevron = true) { desk.settings(Part.HELP) }
 }
 
 internal fun canSharePlaylist(id: String, visibility: String, canSave: Boolean): Boolean {

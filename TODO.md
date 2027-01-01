@@ -2,7 +2,7 @@
 
 The applet can play a video, search its transcript and share a timed link. Viewers can save a video to Watch later and remove the same entry in the app. Ratings and subscriptions require a matching control on the site. The [product guide](SPEC.md) describes the current experience.
 
-The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 107 partial, 61 blocked and 10 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
+The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 108 partial, 60 blocked and 10 handoffs.** These are design classifications. A working screen can depend on a website response nobody has seen on a device. A handoff can still lack a secondary control. The [flow checklist](#flow-checklist) covers all 93 journeys separately.
 
 ## Due in priority order
 
@@ -76,6 +76,12 @@ The [screen inventory](#screen-inventory) covers 213 designs. **35 are done, 107
 Feed and player lists share the SDK batch policy within each context. A refused request now stops when the start attempts end. It does not wait for a reply nobody promised. A failed suggestion lookup leaves keyboard Search available. Recheck proof replacement during decode and a rejected start on a slow connection. Do not infer a complete player or upload workflow from these checks.
 
 ## Device evidence
+
+On Samsung, Help and feedback in You opened the applet’s help screen. Back restored the original scroll position. Account settings opened Watch history with the Videos and Shorts filters. This profile did not supply a channel handle. Your videos showed the Studio option. Verify the three public tabs on an account with an identified channel.
+
+A channel post opened its discussion and one reply thread. Back restored the parent comment at its previous offset and then the channel’s Posts tab. This check covered the menus and navigation only.
+
+One warm Home, More, Save to playlist and Back run on the starting Dev install had 40 janky frames out of 67. A run on `7fbcef9` had 33 out of 68. Median frame time was 19 ms and 15 ms respectively. Both 90th percentiles were 38 ms. These whole-process Android samples include sheet animation. They exclude first live content and cannot establish a general speed improvement.
 
 On the upgraded default Dev app, filtered a search to Videos, opened two different results and paused each. Back restored the filter and mini-player. Opened Share and Comments without submitting. Closed the mini-player, visited Subscriptions and You, returned to the filtered list and opened and paused Shorts. No account switch or write was tested in this pass.
 
@@ -479,7 +485,7 @@ See [Creating.kt](src/main/java/applet/Creating.kt), [Drafts.kt](src/main/java/a
 | You're live `Livenow` | Blocked | No local capture, encoder or broadcast controls. |
 | End stream `Liveendq` | Blocked | Stop the broadcast and confirm its end in Studio. |
 | Create a post `Postnew` | Partial | Draft text, poll or quiz. Media and publishing need YouTube and a channel. |
-| Your videos `Myvideos` | Blocked | The published inventory belongs to Studio. Local drafts remain separate. |
+| Your videos `Myvideos` | Partial | With a known handle, browse the channel’s Videos, Shorts or Live tabs. Private uploads and editing require Studio. Local drafts remain separate. |
 | Video numbers `Myvideo` | Blocked | Studio supplies analytics. |
 | Your video menu `Myvmenu` | Blocked | Use Studio to manage a published video. |
 | Delete video `Myvdel` | Blocked | Only Studio handles permanent deletion. |
@@ -496,7 +502,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | No notifications `Notifempty` | ✅ Done | Explain an empty list and offer settings or YouTube. |
 | Allow notifications `Pushask` | Blocked | No applet push registration or permission flow. |
 | Settings `Settings` | Partial | Local preferences sit beside site links. Family Center opens help. |
-| Account `Setacc` | Partial | The channel name can appear. The user ID needs the provider page. |
+| Account `Setacc` | Partial | Open the known channel and watch history here. The account ID needs the provider page. |
 | Google Account page `Googleacc` | Handoff | Open Google Account in the external browser. Check its identity separately. |
 | Time management `Settime` | ✅ Done | Compare rolling daily averages and set break or bedtime reminders. |
 | Shorts limit `Shlimitset` | ✅ Done | Choose a daily allowance or turn the limit off. |
@@ -519,7 +525,7 @@ See [Settings.kt](src/main/java/applet/Settings.kt), [Feed.kt](src/main/java/app
 | Language `Langpick` | Blocked | English text needs resources, translations and a decision on supported languages. |
 | Your data in YouTube `Yourdata` | Blocked | Open Google Account for YouTube data. |
 | Report history `Rephist` | Blocked | Open YouTube for report history. |
-| Help and feedback `Help` | Partial | Feedback leads to the account menu. Confirm a direct form. |
+| Help and feedback `Help` | Partial | You and Settings open the same help screen. Feedback still leads to the account menu. Confirm a direct form. |
 | Send feedback `Feedback` | Blocked | No verified feedback form or receipt here. |
 | Original page `Original` | Partial | The SDK owns browser options. |
 | About `About` | ✅ Done | Read app information and licence notices. |
