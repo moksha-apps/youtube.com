@@ -53,6 +53,7 @@ data class Change(val effect: String, val id: String, val now: String, val to: S
 
 /** Serialize changes so each observed answer belongs to just one pending press. */
 class Actions(private val desk: Desk) {
+    internal val directory = PlaylistDirectory()
     private var running by mutableStateOf<String?>(null)
     val busy get() = running != null
     fun pending(key: String) = running == key

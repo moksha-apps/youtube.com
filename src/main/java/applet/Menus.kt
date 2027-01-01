@@ -29,7 +29,10 @@ internal fun VideoMenu(desk: Desk, sheet: Sheets.VideoMenu) {
         val icon = if (watchLater) Glyph.DELETE else Glyph.CLOCK
         when {
             pending -> Line(icon, if (watchLater) "Removing…" else "Saving…", enabled = false) { }
-            done -> Line(Glyph.CHECK, if (watchLater) "Removed from Watch later" else "Saved to Watch later", enabled = false) { }
+            done && watchLater -> Line(Glyph.CHECK, "Removed from Watch later", enabled = false) { }
+            done -> Line(Glyph.CHECK, "Saved to Watch later", "Manage playlists", enabled = desk.proven && !desk.actions.busy) {
+                if (desk.sheet === sheet) desk.actions.save(video.id, video.title, card = sheet)
+            }
             desk.actions.unsettled(change).isNotEmpty() -> Line(Glyph.CLOCK, "Check Watch later", "Earlier change not confirmed") {
                 desk.sheet = Sheets.There(change.copy(path = Actions.WATCH_LATER, name = "Watch later"))
             }

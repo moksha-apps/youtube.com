@@ -196,8 +196,10 @@ private fun Buttons(desk: Desk, value: JSONObject?) {
                     desk.actions.unsettled(change).isNotEmpty() -> "Check Watch later"
                     else -> change.title
                 }
-                Pill(if (done) Glyph.CHECK else Glyph.CLOCK, label, !desk.actions.busy && !done) {
-                    if (player.id == id && desk.watchSource?.first === video) desk.actions.later(change, source)
+                Pill(if (done) Glyph.CHECK else Glyph.CLOCK, label, !desk.actions.busy && !(done && remove)) {
+                    if (player.id == id && desk.watchSource?.first === video) {
+                        if (done) desk.actions.save(id, player.title) else desk.actions.later(change, source)
+                    }
                 }
             }
         }
